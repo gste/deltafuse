@@ -46,7 +46,12 @@ def test_the_analyzed_gate_passes_after_a_gap_reopen_nobody_committed(tmp_path: 
     leash = leash_at_advance(builder.change_dir, tmp_path)
     assert leash is not None and leash["checked"], leash
     assert leash["violations"] == [], leash["violations"]
-    advance_change(builder.change_dir, "analyzed")
+    # 3.4 П9: the gap pass closes with `done` (the gate is recorded under the same leash, enforce).
+    from deltafuse.core.gates import fold
+    from deltafuse.core.protocol import done
+
+    data, code = done(builder.change_dir)
+    assert code == 0 and fold(builder.change_dir).last_gate == "analyzed", data
 
 
 def test_the_gap_pass_is_committed_after_the_analyzed_gate(tmp_path: Path, repo_root: Path):
@@ -61,7 +66,9 @@ def test_the_gap_pass_is_committed_after_the_analyzed_gate(tmp_path: Path, repo_
     apply_decision(builder.change_dir, status="reopened", gap="spec-gap", note="the catalogue row is missing")
     _git_commit_all(tmp_path)
 
-    advance_change(builder.change_dir, "analyzed")
+    from deltafuse.core.protocol import done
+
+    assert done(builder.change_dir)[1] == 0  # the gap pass's done records `analyzed` (3.4 П9)
     coverage = builder.change_dir / "coverage.yaml"
     coverage.write_text(coverage.read_text(encoding="utf-8") + "# refreshed\n", encoding="utf-8")
     steps = {env.get("step") for env in collect_chain_envelopes(tmp_path, dirty=git_dirty_paths(tmp_path))}

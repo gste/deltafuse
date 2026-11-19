@@ -242,9 +242,9 @@ class MockChangeBuilder:
             f"---\n\n# Spec Delta\nDetails\n"
         )
         (self.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
-        # The Core order: the analyzed gate, the proposal, the Human Gate.
+        # The Core order: the analyzed gate, each slice's Specify done (3.4 П9), the Human Gate.
         self._core_advance("analyzed")
-        self._update_change_yaml({"status": "specification-proposed"})
+        self.specify_slices()
         from deltafuse.core.decide import apply_decision
 
         result = apply_decision(self.change_dir, status="accepted", spec=True)
@@ -252,6 +252,14 @@ class MockChangeBuilder:
             # The minimal fixture artifacts need not pass the real gate; the
             # receipt still follows the order the Core enforces.
             self._core_advance("specified")
+        return self
+
+    def specify_slices(self) -> MockChangeBuilder:
+        """Each slice's Specify done (3.4 П9: the `done {step: specify, unit: S}` bit; on the П1
+        storage a slice `state` record) - what the human's acceptance waits for."""
+        for slice_file in sorted((self.change_dir / "slices").glob("*.md")):
+            record(self.change_dir, self.change_id, "state",
+                   {"artifact": "slice", "id": slice_file.stem, "to": "specified"})
         return self
 
     def step_decompose(self, tasks: list[dict[str, Any]] | None = None) -> MockChangeBuilder:
@@ -323,8 +331,11 @@ class MockChangeBuilder:
         return self
 
     def task_status(self, task_id: str = "TASK-001") -> str:
-        meta, _ = parse_frontmatter((self.change_dir / "tasks" / f"{task_id}.md").read_text(encoding="utf-8"))
-        return str(meta.get("status"))
+        """The task's state as the Core computes it (3.4 П9): pending, declared, implemented, blocked,
+        cancelled or superseded - never the frontmatter field."""
+        from deltafuse.core.gates import Ctx
+
+        return Ctx(self.change_dir).task_state(task_id)
 
     def close_task(self, task_id: str, status: str) -> MockChangeBuilder:
         """Close a task as the Core records it (audit 2026-11, FL-3): `cancelled` with the

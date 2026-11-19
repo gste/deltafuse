@@ -14,16 +14,27 @@ from pathlib import Path
 import pytest
 import yaml
 
-from deltafuse.core.archiver import archive_change
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import _active_change_ids, install
 from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import TransitionError, advance_change, receipt_chain_errors, set_artifact_status
+from deltafuse.core.gates import fold
+from deltafuse.core.transitions import TransitionError, advance_change, set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
+# Where each fixture stage leaves the Change, by the gate its records hold last (3.4 П9).
+_LAST_GATE = {"analyzing": "intake", "specified": "specified", "decomposed": "decomposed",
+              "declared": "declared", "implemented": "implemented"}
 
-def _status(change: Path) -> str:
-    return str(yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"])
+
+def _last_gate(change: Path) -> str | None:
+    return fold(change).last_gate
+
+
+def _archived(root: Path, cid: str) -> Path:
+    """Closing moves the Change to the archive (3.4 П9, decision 1)."""
+    found = list((root / "docs" / "archive" / "changes").glob(f"*-{cid}"))
+    assert len(found) == 1, found
+    return found[0]
 
 
 def _at(tmp_path: Path, repo_root: Path, status: str, cid: str = "CHG-780") -> MockChangeBuilder:
@@ -52,17 +63,20 @@ def _at(tmp_path: Path, repo_root: Path, status: str, cid: str = "CHG-780") -> M
 def test_the_human_closes_a_change_from_any_status_before_converged(tmp_path: Path, repo_root: Path, at: str, verdict: str):
     builder = _at(tmp_path, repo_root, at)
     change = builder.change_dir
-    assert _status(change) == at
+    assert _last_gate(change) == _LAST_GATE[at]
     assert _active_change_ids(tmp_path) == ["CHG-780"]  # what blocks `init --force`
 
     note = "replaced by CHG-999" if verdict == "superseded" else "abandoned"
     result = apply_decision(change, status=verdict, close=True, note=note)
-    assert result["ok"] and result["change_status"] == verdict and result["from"] == at
-    assert receipt_chain_errors(tmp_path, change) == []
+    assert result["ok"] and result["change_status"] == verdict and result["from"] == _LAST_GATE[at]
+    # Closing archives the Change at once: its journal ends with the verdict and the archive record.
+    assert not change.exists()
+    archived = _archived(tmp_path, "CHG-780")
+    state = fold(archived)
+    assert not state.chain_errors and state.closed is not None and state.archived is not None
     assert _active_change_ids(tmp_path) == []
     queue = build_work_queue(tmp_path)
-    assert not queue.blocked
-    assert archive_change(change, repo_root=tmp_path).is_dir()
+    assert not queue.blocked and not any(item.change_id == "CHG-780" for item in queue.ready)
 
 
 def test_the_other_verdicts_keep_their_conditions(tmp_path: Path, repo_root: Path):
@@ -73,15 +87,15 @@ def test_the_other_verdicts_keep_their_conditions(tmp_path: Path, repo_root: Pat
     change = builder.change_dir
     with pytest.raises(DecideError, match="other Change"):
         apply_decision(change, status="superseded", close=True, note="no longer needed")
-    with pytest.raises(DecideError, match="cannot become 'duplicate'"):
+    with pytest.raises(DecideError, match="cannot be closed as 'duplicate'"):
         apply_decision(change, status="duplicate", close=True, note="same as CHG-999")
     with pytest.raises(DecideError, match="no Red record shows"):
         apply_decision(change, status="not-reproduced", close=True, note="it works")
-    assert _status(change) == "declared"
+    assert _last_gate(change) == "declared" and fold(change).closed is None
 
     done =MockChangeBuilder(tmp_path, change_id="CHG-781", title="Done").step_through_decompose()
     done.step_declare().step_implement().step_verify()
-    with pytest.raises(DecideError, match="cannot become 'rejected'"):
+    with pytest.raises(DecideError, match="cannot be closed as 'rejected': it converged"):
         apply_decision(done.change_dir, status="rejected", close=True, note="too late")
 
 
@@ -110,9 +124,8 @@ def test_the_no_op_path_halts_with_a_command_that_closes_it(tmp_path: Path, repo
 
     closed = apply_decision(change, status="not-reproduced", close=True, note="the behaviour already exists")
     assert closed["change_status"] == "not-reproduced"
-    assert receipt_chain_errors(tmp_path, change) == []
+    assert not change.exists() and fold(_archived(tmp_path, "CHG-782")).archived is not None
     assert not build_work_queue(tmp_path).blocked
-    assert archive_change(change, repo_root=tmp_path).is_dir()
 
 
 def test_superseding_the_last_task_through_the_core_reaches_the_same_halt(tmp_path: Path, repo_root: Path):

@@ -391,12 +391,12 @@ def test_a_rejected_spec_returns_to_analyzed_with_a_receipt(tmp_path: Path, repo
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
         encoding="utf-8",
     )
-    assert main(["state", str(builder.change_dir), "--change", "--status", "specification-proposed"]) == 0
+    builder.specify_slices()  # 3.4 П9: the Human Gate answers once every slice is specified
 
     result = apply_decision(builder.change_dir, status="rejected", spec=True)
     assert result["change_status"] == "analyzed"
-    assert _read_status(builder.change_dir) == "analyzed"
     receipt = flat_records(builder.change_dir)[-1]
-    assert (receipt["kind"], receipt["from"], receipt["to"]) == ("decide", "specification-proposed", "analyzed")
-    assert (receipt["verdict"], receipt["status"]) == ("spec", "rejected")
+    # 3.4 П9: the verdict's one record voids `specified` on; no status is written.
+    assert (receipt["kind"], receipt["verdict"], receipt["status"]) == ("decide", "spec", "rejected")
+    assert receipt["void_from"] == "specified" and "to" not in receipt
     assert receipt_chain_errors(tmp_path, builder.change_dir) == []

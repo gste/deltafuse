@@ -96,7 +96,7 @@ def test_hand_written_spec_accepted_does_not_close_specified(tmp_path: Path, rep
     errs = check_gate(builder.change_dir, "specified")
     # 3.4 П9: the field is not the verdict - the gate waits for the human's `decide` record.
     assert any("specified.verdict" in e and "waits for the human's verdict" in e for e in errs), errs
-    builder._update_change_yaml({"status": "specification-proposed"})
+    builder.specify_slices()  # 3.4 П9: the human answers once every slice is specified
     spec_delta_proposed = spec_delta.replace("status: accepted", "status: proposed")
     (builder.change_dir / "spec-delta.md").write_text(spec_delta_proposed, encoding="utf-8")
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 0
@@ -112,7 +112,7 @@ def _spec_proposed(tmp_path: Path, repo_root: Path, change_id: str, delta_status
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
         encoding="utf-8",
     )
-    builder._update_change_yaml({"status": "specification-proposed"})
+    builder.specify_slices()  # every slice's Specify done: the Human Gate is next (3.4 П9)
     return builder
 
 
@@ -132,9 +132,12 @@ def test_decide_spec_accepted_applies_the_transition_with_a_receipt(tmp_path: Pa
     builder = _spec_proposed(tmp_path, repo_root, "CHG-076", "proposed")
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 0
 
-    assert _change_status(builder) == "specified"
-    last = [r for r in flat_records(builder.change_dir) if r.get("kind") == "transition"][-1]
-    assert (last["gate"], last["from"], last["to"]) == ("specified", "specification-proposed", "specified")
+    # 3.4 П9: the verdict, then the gate it lets through, recorded by the human's act.
+    rows = flat_records(builder.change_dir)
+    verdict = [r for r in rows if r.get("kind") == "decide"][-1]
+    last = [r for r in rows if r.get("kind") == "transition"][-1]
+    assert (verdict["verdict"], verdict["status"]) == ("spec", "accepted")
+    assert last["gate"] == "specified" and last["by"] == "human" and last["seq"] > verdict["seq"]
     assert receipt_chain_errors(tmp_path, builder.change_dir) == []
     assert main(["check-gate", str(builder.change_dir), "--gate", "specified"]) == 0
 
@@ -147,7 +150,9 @@ def test_advance_from_proposed_still_needs_the_spec_receipt(tmp_path: Path, repo
     assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
     _, err = capsys.readouterr()
     assert "waits for the human's verdict" in err  # 3.4 П9: the hand-set field is no verdict
-    assert _change_status(builder) == "specification-proposed"
+    from deltafuse.core.gates import fold
+
+    assert fold(builder.change_dir).held.get("specified") is None
 
 
 def _analyzed_with_delta(tmp_path: Path, repo_root: Path, change_id: str, delta: str):
@@ -231,11 +236,11 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
     assert _change_status(builder) == "analyzed"
 
     # Saying no is always available: a human must be able to reject a spec delta
-    # the machine checks reject, so the pre-write check guards acceptance only.
+    # the machine checks reject, so the pre-write check guards acceptance only. 3.4 П9: the
+    # verdict is the record (void_from specified); spec-delta.md is not rewritten.
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0
-    assert "status: rejected" in (
-        builder.change_dir / "spec-delta.md"
-    ).read_text(encoding="utf-8")
+    rejection = [r for r in records(builder.change_dir) if r.get("kind") == "decide"][-1]["act"]
+    assert (rejection["status"], rejection["void_from"]) == ("rejected", "specified")
 
 
 def test_decide_spec_reports_a_transition_that_did_not_land(tmp_path: Path, repo_root: Path, capsys):
@@ -248,8 +253,12 @@ def test_decide_spec_reports_a_transition_that_did_not_land(tmp_path: Path, repo
 
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 1
     _, err = capsys.readouterr()
-    assert "gate:" in err and "'added' is a required property" in err
-    assert _change_status(builder) == "specification-proposed"
+    # 3.4 П9: the acceptance is refused before anything is written - the delta's own errors come
+    # first (`open.package`), so the click cannot land on a Change that will not move.
+    assert "nothing was written" in err and "'added' is a required property" in err
+    from deltafuse.core.receipts import records
+
+    assert [r for r in records(builder.change_dir) if r.get("kind") == "decide"] == []
 
 
 def test_worker_cannot_advance_a_proposed_spec_past_the_human(tmp_path: Path, repo_root: Path, capsys):
@@ -262,8 +271,10 @@ def test_worker_cannot_advance_a_proposed_spec_past_the_human(tmp_path: Path, re
     assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
     _, err = capsys.readouterr()
     assert "waits for the human's verdict" in err
-    assert _change_status(builder) == "specification-proposed"
+    from deltafuse.core.gates import fold
+
+    assert fold(builder.change_dir).current == "specified"
 
     # The human's click is what moves it.
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 0
-    assert _change_status(builder) == "specified"
+    assert fold(builder.change_dir).held.get("specified") is not None

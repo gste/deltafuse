@@ -302,8 +302,8 @@ def test_specified_accepts_live_spec_and_catalog_without_code(tmp_path: Path, re
         "---\n\n# Spec Delta\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
-    # The Core order: the Worker proposes, then the human answers the gate.
-    builder._update_change_yaml({"status": "specification-proposed"})
+    # The Core order: each slice's Specify done (3.4 П9), then the human answers the gate.
+    builder.specify_slices()
     from deltafuse.core.decide import apply_decision
 
     apply_decision(builder.change_dir, status="accepted", spec=True)

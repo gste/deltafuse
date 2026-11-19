@@ -96,18 +96,22 @@ def test_the_superseded_tasks_test_must_still_pass_in_verification(tmp_path: Pat
 
 
 def test_a_claim_whose_superseded_task_has_no_already_green_red_is_not_covered(tmp_path: Path, repo_root: Path):
-    """The twin: `superseded` written by hand, with no Red (or a failing one) behind it."""
+    """The twin: `superseded` written by hand, with no Red (or a failing one) behind it. 3.4 П9:
+    superseded is a fact (an already-green Red on a task that changes no requirement), so the
+    hand-written status is not read - the task stays live and its claim still owes Green."""
     b = _two_slices(tmp_path, repo_root)
     t1 = b.change_dir / "tasks" / "TASK-001.md"
     t1.write_text(t1.read_text(encoding="utf-8").replace("status: pending", "status: superseded"), encoding="utf-8")
     errors = coverage_claim_errors(b.change_dir, "code")
     assert only(errors, "CR-001"), errors
-    assert only(errors, "already-green"), errors
+    assert any("CR-001" in e and "missing green" in e for e in errors), errors
 
 
 def test_a_claim_with_a_cancelled_only_task_still_has_no_task(tmp_path: Path, repo_root: Path):
-    """Cancelling is not meeting the requirement: the human decided the task is not done."""
+    """Cancelling is not meeting the requirement: the human decided the task is not done (3.4 П9:
+    cancelled is the human's verdict record, not a status)."""
+    from deltafuse.core.decide import apply_decision
+
     b = _two_slices(tmp_path, repo_root)
-    t1 = b.change_dir / "tasks" / "TASK-001.md"
-    t1.write_text(t1.read_text(encoding="utf-8").replace("status: pending", "status: cancelled"), encoding="utf-8")
+    apply_decision(b.change_dir, status="cancelled", task="TASK-001")
     assert only(coverage_claim_errors(b.change_dir, "code"), "claim 'CR-001' has no task")

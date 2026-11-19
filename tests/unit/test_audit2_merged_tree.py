@@ -80,13 +80,14 @@ def test_closing_a_change_from_any_status_passes_the_hook(product_at, stage):
     root, change = product_at(stage)
     code, out = cli("decide", change, "--close", "--status", "rejected", "--note", "not wanted", check=False)
     assert code == 0, out
-    assert _status(change) == "rejected"
+    # 3.4 П9 (decision 1): the close moves the Change to the archive in the same act.
+    assert not change.exists()
+    archived = next((root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}"))
+    from deltafuse.core.gates import fold
+
+    assert ((fold(archived).closed or {}).get("act") or {}).get("status") == "rejected"
     _clean(root)
-    _hooked(root, "the human closes the Change")
-    code, out = cli("archive", change, check=False)
-    assert code == 0, out
-    _clean(root)
-    _hooked(root, "archived")
+    _hooked(root, "the human closes the Change and it is archived")
 
 
 # --- archive: one rename, the intake sources moved -------------------------------------------

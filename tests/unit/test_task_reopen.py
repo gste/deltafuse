@@ -76,7 +76,7 @@ def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_r
 
     result = apply_decision(change, status="reopened", task="TASK-001", note="t=100 contradicts a 10 s penalty")
     assert result["ok"] and result["status"] == "reopened" and result["from"] == "blocked"
-    assert builder.task_status() == "pending"
+    assert builder.task_status() == "pending"  # computed: no Red, no standing block
     assert not (change / "evidence" / "red" / "TASK-001.yaml").exists()
     archive = change / "reopened" / "TASK-001.1"
     assert (archive / "red.yaml").is_file()
@@ -92,7 +92,6 @@ def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_r
 
     # Declare again with the Change past Declare: a new Red freezes the fixed oracle.
     assert _red(tmp_path, builder, FIXED_ORACLE).payload["result"] == "expected-failure"
-    set_artifact_status(change, status="declared", task_id="TASK-001")
     ready = build_work_queue(tmp_path).ready
     # The reopen voided `declared` (3.4 П9): with the Red back, that gate holds and is recorded again.
     assert ready and ready[0].step == "declare" and "holds" in ready[0].reason
@@ -107,7 +106,11 @@ def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_r
 
     # A second block and reopen archives under the next number.
     record_green_attempt(change, "TASK-001")
-    set_artifact_status(change, status="blocked", task_id="TASK-001")
+    # The Worker's `done --blocked` (on the П1 storage a task `state` record; the file's own field
+    # says `blocked` since the first block - decide no longer writes statuses).
+    from tests.fixtures.change_builder import record
+
+    record(change, "CHG-180", "state", {"artifact": "task", "id": "TASK-001", "to": "blocked"})
     apply_decision(change, status="reopened", task="TASK-001")
     assert (change / "reopened" / "TASK-001.2" / "red.yaml").is_file()
 

@@ -53,17 +53,20 @@ def test_the_writer_no_longer_takes_intent(tmp_path: Path, repo_root: Path, caps
 
 
 def test_intent_edited_after_intake_is_refused_and_the_recorded_one_decides(tmp_path: Path, repo_root: Path):
-    """The same relabel by hand: the gate goes by the intake receipt, and says the field moved."""
+    """The same relabel by hand: the gates go by the intake record (3.4 П9: the edit of change.yaml
+    is not read at all, so it has nothing to be refused for), and a feature still needs its verdict."""
+    from deltafuse.core.gates import Ctx
+
     builder = _analyzed(tmp_path, repo_root, intent="feature")
     builder._update_change_yaml({"intent": "bugfix"})
     spec = tmp_path / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + NEW_REQUIREMENT, encoding="utf-8")
     _tasks_without_advance(builder)
 
+    assert Ctx(builder.change_dir).intent == "feature"
     errors = check_gate(builder.change_dir, "decomposed")
-    assert any("Intake closed with 'feature'" in e for e in errors), errors
-    assert any("specification Human Gate" in e for e in errors), errors
-    with pytest.raises(TransitionError, match="specification Human Gate"):
+    assert any("not accepted by the human" in e for e in errors), errors
+    with pytest.raises(TransitionError, match="not accepted by the human"):
         advance_change(builder.change_dir, "decomposed")
     # The queue does not offer the bugfix shortcut either.
     assert select_next(build_work_queue(tmp_path)).step == "specify"

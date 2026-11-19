@@ -64,7 +64,7 @@ def _proposed_into_draft(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
         f"added: [{ref}]\nmodified: []\nremoved: []\n---\n\n# Spec Delta\n",
         encoding="utf-8",
     )
-    set_artifact_status(builder.change_dir, status="specification-proposed", change_status=True)
+    builder.specify_slices()  # every slice's Specify done: the Human Gate is next (3.4 П9)
     return builder
 
 
@@ -77,8 +77,9 @@ def _status(tmp_path: Path, name: str) -> str:
 def test_accepting_the_spec_activates_the_draft_it_routes_into(tmp_path: Path, repo_root: Path, capsys):
     builder = _proposed_into_draft(tmp_path, repo_root)
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 0, capsys.readouterr()
-    change = yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))
-    assert change["status"] == "specified"
+    from deltafuse.core.gates import fold
+
+    assert fold(builder.change_dir).held.get("specified") is not None
     assert _status(tmp_path, "monitoring.usage_stats") == "active"
     assert _status(tmp_path, "monitoring.other") == "draft"
 

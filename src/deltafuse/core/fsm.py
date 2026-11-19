@@ -1605,8 +1605,8 @@ def _spec_delta_changes_spec(spec_delta_file: Path) -> bool:
 
 
 _PROPOSE = (
-    "propose spec-delta.md with `deltafuse state <change-dir> --change --status "
-    "specification-proposed` and wait for the human's `deltafuse decide <change-dir> --spec`"
+    "specify it - `deltafuse next` names each slice's Specify - and wait for the human's "
+    "`deltafuse decide <change-dir> --spec`"
 )
 
 

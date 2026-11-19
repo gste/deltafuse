@@ -123,7 +123,7 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
     assert (selected.skill, selected.task) == ("implement", "TASK-001")
     assert _answer(tmp_path)["requirement"]["id"] == "implemented.current"
     assert "record it again on the current tree" in selected.reason
-    assert any("re-run it on the current tree" in e for e in check_gate(change, "implemented"))
+    assert any("record it again on the current tree" in e for e in check_gate(change, "implemented"))
     for phase in ("green", "regression"):
         run_evidence(
             change,
@@ -241,13 +241,14 @@ def test_a_feature_cannot_skip_the_spec_human_gate_to_decompose(tmp_path: Path, 
     builder._core_advance = lambda gate: None  # the Worker writes tasks; the Core advances
     builder.step_decompose()
 
+    # 3.4 П9: `decomposed.spec` - only the specification the human accepted lets Decompose close.
     errors = check_gate(builder.change_dir, "decomposed")
-    assert any("specification Human Gate" in e for e in errors), errors
+    assert any("not accepted by the human" in e for e in errors), errors
     import pytest
 
     from deltafuse.core.transitions import TransitionError
 
-    with pytest.raises(TransitionError, match="specification Human Gate"):
+    with pytest.raises(TransitionError, match="not accepted by the human"):
         advance_change(builder.change_dir, "decomposed")
 
 
@@ -263,8 +264,6 @@ def test_a_bugfix_that_changes_the_spec_goes_through_specify(tmp_path: Path, rep
 
 
 def test_converged_and_archive_need_the_accepted_spec_delta(tmp_path: Path, repo_root: Path):
-    from deltafuse.core.archiver import ArchivalError, archive_change
-
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-994", title="Feature").step_intake().step_analyze()
     builder.step_decompose().step_declare().step_implement().step_verify()  # receipts forged past Specify
@@ -274,10 +273,9 @@ def test_converged_and_archive_need_the_accepted_spec_delta(tmp_path: Path, repo
     delta.write_text(_DELTA.format(cid="CHG-994").replace("added: [docs/spec/core.md#REQ-01]", "added: []"), encoding="utf-8")
     errors = check_gate(builder.change_dir, "converged")
     assert any("spec-delta.md" in e and "accepted" in e for e in errors), errors
-    import pytest
-
-    with pytest.raises(ArchivalError, match="spec-delta.md"):
-        archive_change(builder.change_dir, repo_root=tmp_path)
+    # 3.4 П9: a recorded gate is not checked again on the way to the archive - the converged gate
+    # is where the accepted specification is asked; receipts forged past Specify are the
+    # documented limitation of unkeyed records (docs/contracts/leash.md), not the archive's to catch.
 
     # Accepted by hand, with no receipt from deltafuse decide: still not the human's.
     delta.write_text(delta.read_text(encoding="utf-8").replace("status: proposed", "status: accepted"), encoding="utf-8")

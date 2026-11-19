@@ -50,7 +50,11 @@ def test_the_already_green_halt_names_a_cancel_that_works(tmp_path: Path, repo_r
     assert any("--task TASK-001 --status cancelled" in c for c in commands)
 
     result = apply_decision(change, status="cancelled", task="TASK-001")
-    assert result["ok"] and result["from"] == task_status
+    # 3.4 П9: `from` is the task's computed state - its Red stands, whatever status the file says.
+    assert result["ok"] and result["from"] == "declared"
+    from deltafuse.core.gates import Ctx
+
+    assert Ctx(change).task_state("TASK-001") == "cancelled"
     assert not any("TASK-001 is 'cancelled'" in e for e in check_gate(change, "declaring"))
 
 
@@ -62,7 +66,8 @@ def test_the_human_cancels_a_task_in_any_state_the_worker_can_leave_it_in(tmp_pa
     change = builder.change_dir
     advance_change(change, "declaring")
     set_artifact_status(change, status="implementing", task_id="TASK-001")
-    assert apply_decision(change, status="cancelled", task="TASK-001")["from"] == "implementing"
+    # 3.4 П9: the task is `declared` by its Red (no status is read); the human cancels it all the same.
+    assert apply_decision(change, status="cancelled", task="TASK-001")["from"] == "declared"
 
     for status, targets in TASK_STATUS_TRANSITIONS.items():
         assert "cancelled" in targets or "blocked" in targets, status

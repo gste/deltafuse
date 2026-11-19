@@ -4,7 +4,6 @@ from pathlib import Path
 import yaml
 from deltafuse.core.fsm import validate_change_package
 from deltafuse.core.installer import install
-from deltafuse.core.archiver import archive_change
 from deltafuse.core.decide import apply_decision
 from tests.fixtures.change_builder import MockChangeBuilder
 
@@ -19,14 +18,11 @@ def test_rejected_change_lifecycle_and_archival(tmp_path: Path, repo_root: Path)
     # terminal status no longer archives).
     apply_decision(builder.change_dir, status="rejected", close=True, note="Out of scope")
 
-    # Package is valid in terminal status without decomposed tasks
-    errs = validate_change_package(builder.change_dir)
-    assert errs == []
-
-    # Can be safely archived
-    archived_path = archive_change(builder.change_dir, repo_root=tmp_path)
-    assert archived_path.is_dir()
+    # 3.4 П9 (decision 1): the close archives the Change; the package is valid there without
+    # decomposed tasks.
     assert not builder.change_dir.exists()
+    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-301")
+    assert validate_change_package(archived_path) == []
 
 
 def test_duplicate_change_lifecycle_and_archival(tmp_path: Path, repo_root: Path):
@@ -37,9 +33,6 @@ def test_duplicate_change_lifecycle_and_archival(tmp_path: Path, repo_root: Path
 
     apply_decision(builder.change_dir, status="duplicate", close=True, note="Duplicate of CHG-301")
 
-    errs = validate_change_package(builder.change_dir)
-    assert errs == []
-
-    archived_path = archive_change(builder.change_dir, repo_root=tmp_path)
-    assert archived_path.is_dir()
     assert not builder.change_dir.exists()
+    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-302")
+    assert validate_change_package(archived_path) == []

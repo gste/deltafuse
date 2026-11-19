@@ -157,18 +157,19 @@ def test_f03_spec_rejection_returns_change_to_analyzed(
         "---\n\n# Spec Delta\nDetails\n",
         encoding="utf-8",
     )
-    builder._update_change_yaml({"status": "specification-proposed"})
+    builder._core_advance("analyzed")
+    builder.specify_slices()
 
     apply_decision(builder.change_dir, status="rejected", spec=True)
 
-    data = yaml.safe_load(
-        (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    )
-    assert data["status"] == "analyzed"
-    delta_meta, _ = parse_frontmatter(
-        (builder.change_dir / "spec-delta.md").read_text(encoding="utf-8")
-    )
-    assert delta_meta["status"] == "rejected"
+    # 3.4 П9: the rejection voids `specified` on - the Change is back at Specify by its records, every
+    # slice specified again (decision 4); nothing spins on a stored status.
+    from deltafuse.core.gates import fold
+
+    state = fold(builder.change_dir)
+    assert state.last_gate == "analyzed" and state.current == "specified"
+    assert state.bit("specify", "SLICE-01") is None
+    assert (state.spec_verdict()["act"] or {})["status"] == "rejected"
 
 
 # ---------------------------------------------------------------- F-04 (P1)

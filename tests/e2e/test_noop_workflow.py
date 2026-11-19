@@ -71,13 +71,10 @@ def test_noop_not_reproduced_lifecycle(tmp_path: Path, repo_root: Path):
     )
     assert closed["ok"] and closed["change_status"] == "not-reproduced"
 
-    # Package is valid in terminal not-reproduced state
-    assert validate_change_package(builder.change_dir) == []
-
-    # Archive the terminal package
-    dest = archive_change(builder.change_dir, repo_root=tmp_path)
-    assert dest.is_dir()
+    # 3.4 П9 (decision 1): the close archives the package; it is valid there.
     assert not builder.change_dir.exists()
+    [dest] = (tmp_path / "docs" / "archive" / "changes").glob(f"*-{builder.change_id}")
+    assert validate_change_package(dest) == []
 
 
 def test_not_reproduced_transitions_from_analyzing_and_verifying(tmp_path: Path, repo_root: Path):

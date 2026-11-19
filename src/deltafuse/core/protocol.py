@@ -604,8 +604,11 @@ def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, An
         if state.chain_errors:
             raise ProtocolError(f"the journal of {state.change_id} is damaged: " + "; ".join(state.chain_errors[:3]))
         if state.archived is not None or state.closed is not None or state.current is None:
-            recorded += _finish_close(change_dir, state)
-            if not recorded:
+            try:
+                recorded += _finish_close(change_dir, state)
+            except Refused as ex:
+                refused = ex.errors
+            if not recorded and not refused:
                 raise ProtocolError(f"{state.change_id} is closed")
         else:
             ctx = gates.Ctx(change_dir, state=state)
@@ -648,6 +651,13 @@ def _finish_close(change_dir: Path, state: gates.Fold) -> list[str]:
 
     if Path(change_dir).parent.name != "changes" or "archive" in Path(change_dir).parts[-4:-1]:
         return []
+    if state.closed is None:
+        # A converged Change still stands on answered Decisions (FL-5): the prefix is asked again
+        # before it leaves (a Decision accepted by hand after `converged` stops the archive).
+        unmet = gates.first_unmet(gates.Ctx(change_dir, state=state), None)
+        if unmet is not None:
+            raise Refused(f"{state.change_id} is not archived: {unmet.id}: "
+                          + "; ".join(unmet.outcome.errors or [unmet.outcome.instruction]))
     try:
         dest = archive_change(change_dir)
     except ArchivalError as ex:

@@ -136,7 +136,8 @@ def test_green_goes_stale_when_code_under_a_code_root_moves(tmp_path: Path, repo
     set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert check_gate(builder.change_dir, "implemented") == []
     write(tmp_path / code_rel, "def cooldown():\n    return 0\n")  # the product is broken again
-    assert only(check_gate(builder.change_dir, "implemented"), "stale evidence")
+    # 3.4 П9: a Green and regression on an older tree are `implemented.current`'s to name.
+    assert only(check_gate(builder.change_dir, "implemented"), "predates later changes")
 
 
 def test_the_base_revision_covers_tests_and_ignores_caches_and_build_products(tmp_path: Path):

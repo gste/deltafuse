@@ -44,10 +44,12 @@ def _implemented_then_reopened_from_a_gap(tmp_path: Path, repo_root: Path, cid: 
 
     (change / "verification.md").write_text("# V\n\n- Outcome: spec-gap\n", encoding="utf-8")
     apply_decision(change, status="reopened", gap="spec-gap", note="a row is missing")
-    advance_change(change, "analyzed")
-    set_artifact_status(change, status="specified", slice_id="SLICE-01")
-    set_artifact_status(change, status="specification-proposed", change_status=True)
-    assert apply_decision(change, status="accepted", spec=True)["change_status"] == "declared"
+    from deltafuse.core.protocol import done
+
+    assert done(change)[1] == 0  # the gap pass: `analyzed` again
+    builder.specify_slices()
+    assert apply_decision(change, status="accepted", spec=True)["change_status"] == "specified"
+    assert done(change)[1] == 0  # Decompose's done: decomposed, and declared on the Red that stands
     walked = [r for r in flat_records(change) if r.get("kind") == "transition" and r.get("gate") == "declaring"]
     assert len(walked) == 2  # the declaring gate was passed a second time
     return change
@@ -59,7 +61,11 @@ def test_the_second_declaring_gate_keeps_the_first_snapshot(tmp_path: Path, repo
 
     # Implement again; the oracle proves wrong, the task is blocked, the human reopens it.
     record_green_attempt(change, "TASK-001")
-    set_artifact_status(change, status="blocked", task_id="TASK-001")
+    # The Worker's `done --blocked` (3.4 П9; on the П1 storage a task `state` record - the old
+    # `state` command replays a chain the verdicts' void_from no longer writes).
+    from tests.fixtures.change_builder import record
+
+    record(change, "CHG-810", "state", {"artifact": "task", "id": "TASK-001", "to": "blocked"})
     result = apply_decision(change, status="reopened", task="TASK-001", note="oracle wrong")
     assert "src/core.py" in result["written"]
     assert (tmp_path / "src" / "core.py").read_bytes() == BEFORE.encode()

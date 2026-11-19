@@ -102,9 +102,6 @@ def test_a_feature_goes_from_intake_to_the_archive_by_next_and_done(tmp_path: Pa
     accept = next(c["command"] for c in data["halt"]["choices"] if c["id"].startswith("accept"))
     assert accept.endswith("--spec --status accepted")
 
-    from deltafuse.core.transitions import set_artifact_status  # the П1 decide waits for a proposal
-
-    set_artifact_status(change, status="specification-proposed", change_status=True)
     assert main(["decide", change.as_posix(), "--spec", "--status", "accepted"]) == 0
     capsys.readouterr()
 

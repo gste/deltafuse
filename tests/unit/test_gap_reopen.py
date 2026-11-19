@@ -16,7 +16,8 @@ from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
 from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import advance_change, receipt_chain_errors, set_artifact_status
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import done
 from tests.fixtures.change_builder import REGRESSION_TEST, MockChangeBuilder
 
 
@@ -81,17 +82,18 @@ def test_the_reopened_gap_walks_back_through_analyze_and_specify(tmp_path: Path,
     change = builder.change_dir
 
     result = apply_decision(change, status="reopened", gap="spec-gap", note="audit.md lacks the row")
-    assert result["ok"] and result["change_status"] == "analyzing"
-    assert _status(change / "change.yaml") == "analyzing"
-    assert _status(change / "slices" / "SLICE-01.md") == "draft"
-    assert _status(change / "tasks" / "TASK-001.md") == "declared"
-    assert _status(change / "spec-delta.md") == "proposed"
+    assert result["ok"]
+    # 3.4 П9: the verdict voids from `analyzed` - its gates, the Specify bits, the acceptance; no
+    # slice, task or spec-delta file is rewritten.
+    state = fold(change)
+    assert state.current == "analyzed" and state.last_gate == "intake"
+    assert state.bit("specify", "SLICE-01") is None and state.spec_verdict() is None
     archive = change / "reopened" / "verify.1"
     assert (archive / "verification.md").is_file() and not (change / "verification.md").exists()
     assert (archive / "evidence" / "green" / "TASK-001.yaml").is_file()
     assert not (change / "evidence" / "green" / "TASK-001.yaml").exists()
     assert (change / "evidence" / "red" / "TASK-001.yaml").is_file()
-    assert receipt_chain_errors(tmp_path, change) == []
+    assert not state.chain_errors
 
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "analyze" and ready[0].analyze_pass == "gap"
@@ -106,17 +108,18 @@ def test_the_reopened_gap_walks_back_through_analyze_and_specify(tmp_path: Path,
     skill = (repo_root / "process" / "skills" / "analyze" / "SKILL.md").read_text(encoding="utf-8")
     assert "If `analyze_pass` is `coverage` or `gap`, close with `deltafuse advance" in skill
 
-    advance_change(change, "analyzed")
+    assert done(change)[1] == 0 and fold(change).last_gate == "analyzed"  # the gap pass's done
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "specify" and ready[0].specify_pass == "slice"
 
-    set_artifact_status(change, status="specified", slice_id="SLICE-01")
-    set_artifact_status(change, status="specification-proposed", change_status=True)
+    builder.specify_slices()
     accepted = apply_decision(change, status="accepted", spec=True)
     assert accepted["ok"], accepted
-    # decomposed and declaring pass on what is on disk; implemented waits for a fresh Green
-    assert _status(change / "change.yaml") == "declared"
-    assert receipt_chain_errors(tmp_path, change) == []
+    # The Worker says `done` in Decompose once (section 5): decomposed and declared hold on what is
+    # on disk; implemented waits for a fresh Green.
+    assert fold(change).last_gate == "specified"
+    assert done(change)[1] == 0 and fold(change).last_gate == "declared"
+    assert not fold(change).chain_errors
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "implement" and ready[0].task == "TASK-001"
 
@@ -137,8 +140,7 @@ def test_tasks_missing_goes_back_to_analyze_to_route_its_claims(tmp_path: Path, 
     assert any("--gap tasks-missing --status reopened" in c for c in _halt_commands(tmp_path))
 
     result = apply_decision(change, status="reopened", gap="tasks-missing", note="CR-008 is tested by TASK-001")
-    assert result["ok"] and result["change_status"] == "analyzing"
-    assert receipt_chain_errors(tmp_path, change) == []
+    assert result["ok"] and fold(change).current == "analyzed" and not fold(change).chain_errors
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "analyze" and ready[0].analyze_pass == "gap"
     assert "Route each claim the gap names" in ready[0].reason
@@ -165,14 +167,12 @@ def test_tasks_missing_leaves_decompose_its_turn_for_a_slice_with_no_task(tmp_pa
         "# Verification\n\n- Outcome: tasks-missing\n\nCR-002 (SLICE-02) has no task.\n", encoding="utf-8"
     )
     apply_decision(change, status="reopened", gap="tasks-missing", note="SLICE-02 needs a task")
-    advance_change(change, "analyzed")
-    for slice_id in ("SLICE-01", "SLICE-02"):
-        set_artifact_status(change, status="specified", slice_id=slice_id)
-    set_artifact_status(change, status="specification-proposed", change_status=True)
+    assert done(change)[1] == 0 and fold(change).last_gate == "analyzed"
+    builder.specify_slices()
     accepted = apply_decision(change, status="accepted", spec=True)
     assert accepted["ok"], accepted
 
-    assert _status(change / "change.yaml") == "specified"
+    assert fold(change).last_gate == "specified"
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "decompose" and "SLICE-02" in ready[0].reason, ready
 
@@ -182,8 +182,7 @@ def test_tasks_missing_leaves_decompose_its_turn_for_a_slice_with_no_task(tmp_pa
         .replace("status: declared", "status: pending"),
         encoding="utf-8",
     )
-    assert advance_change(change, "decomposed")["to"] == "decomposed"
-    assert receipt_chain_errors(tmp_path, change) == []
+    assert done(change)[1] == 0 and fold(change).last_gate == "decomposed"
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "declare" and ready[0].task == "TASK-002", ready
     # Declare records the task's Red first: since audit 3 (A-13) `declared` needs it.
@@ -193,4 +192,4 @@ def test_tasks_missing_leaves_decompose_its_turn_for_a_slice_with_no_task(tmp_pa
         "result": "expected-failure", "failure_category": "behavioral-mismatch", "summary": "failed",
         "changed_paths": ["tests/test_task-002.py"], "spec_status": "unchanged",
     })
-    assert set_artifact_status(change, status="declared", task_id="TASK-002")["to"] == "declared"
+    assert done(change)[1] == 0 and fold(change).last_gate == "declared"

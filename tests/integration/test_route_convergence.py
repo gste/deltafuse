@@ -66,9 +66,14 @@ def test_human_rejected_archives_without_converged_gate(tmp_path: Path, repo_roo
     builder = MockChangeBuilder(tmp_path, change_id="CHG-941", title="Rejected").step_intake().step_analyze()
     apply_decision(builder.change_dir, status="rejected", close=True, note="Unfeasible")
 
-    dest = archive_change(builder.change_dir, repo_root=tmp_path)
-    data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
-    assert data["status"] == "archived"
+    # 3.4 П9 (decision 1): the human's close archives the Change in one act - no converged gate,
+    # the verdict and the archive record in its journal.
+    assert not builder.change_dir.exists()
+    [dest] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-941")
+    from deltafuse.core.gates import fold
+
+    state = fold(dest)
+    assert state.closed is not None and state.archived is not None and state.held.get("converged") is None
 
 
 def test_force_cannot_skip_converged_gate_on_hand_set_converged(

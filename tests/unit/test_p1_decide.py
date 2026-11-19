@@ -30,17 +30,16 @@ def test_a_gap_reopen_is_one_record_with_every_byte_it_moved_or_rewrote(tmp_path
     [record] = rows[before:]
     act, paths = record["act"], record["paths"]
     assert (record["kind"], record["by"]) == ("decide", "human")
-    assert (act["verdict"], act["status"], act["rewind"], act["from"], act["to"]) == (
-        "gap", "reopened", "gap", "implemented", "analyzing")
+    # 3.4 П9: the verdict voids from `analyzed`; no status is written.
+    assert (act["verdict"], act["status"], act["void_from"], act["gap"]) == ("gap", "reopened", "analyzed", "spec-gap")
+    assert "to" not in act and "rewind" not in act
     rel = "docs/changes/CHG-730"
     assert paths[f"{rel}/verification.md"] == receipts.DELETED
     assert paths[f"{rel}/reopened/verify.1/verification.md"] == receipts.file_digest(
         change / "reopened" / "verify.1" / "verification.md")
     assert paths[f"{rel}/evidence/green/TASK-001.yaml"] == receipts.DELETED
-    assert paths[f"{rel}/tasks/TASK-001.md"] == receipts.file_digest(change / "tasks" / "TASK-001.md")
-    assert paths[f"{rel}/change.yaml"] == receipts.file_digest(change / "change.yaml")
-    assert set(record["tree"]) == {"code", "spec", "change"}
-    assert receipt_chain_errors(tmp_path, change) == []
+    # Nothing else is rewritten: no task, slice, spec-delta or change.yaml status.
+    assert f"{rel}/tasks/TASK-001.md" not in paths and f"{rel}/change.yaml" not in paths
 
 
 def test_a_close_is_one_record_that_names_change_yaml(tmp_path: Path, repo_root: Path):
@@ -48,12 +47,12 @@ def test_a_close_is_one_record_that_names_change_yaml(tmp_path: Path, repo_root:
     builder = MockChangeBuilder(tmp_path, change_id="CHG-731", title="Close").step_intake().step_analyze()
     before = len(receipts.records(builder.change_dir))
     apply_decision(builder.change_dir, status="rejected", close=True, note="not wanted")
-    [record] = receipts.records(builder.change_dir)[before:]
-    assert record["act"]["verdict"] == "close" and record["act"]["to"] == "rejected"
-    rel = "docs/changes/CHG-731/change.yaml"
-    assert verdict_stands(builder.change_dir, rel=rel, verdict="close", status="rejected",
-                          artifact=builder.change_dir / "change.yaml")
-    assert receipt_chain_errors(tmp_path, builder.change_dir) == []
+    # 3.4 П9 (decision 1): the verdict, then the archive record; the journal went with the Change.
+    [archived] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-731")
+    verdict, moved = receipts.records(archived)[before:]
+    assert (verdict["kind"], verdict["act"]["verdict"], verdict["act"]["status"]) == ("decide", "close", "rejected")
+    assert "to" not in verdict["act"] and moved["kind"] == "archive"
+    assert receipts.chain_errors(archived) == []
 
 
 def test_a_verdict_no_longer_stands_once_its_file_changed(tmp_path: Path, repo_root: Path):
@@ -62,6 +61,10 @@ def test_a_verdict_no_longer_stands_once_its_file_changed(tmp_path: Path, repo_r
     builder.step_specify()
     delta = builder.change_dir / "spec-delta.md"
     rel = "docs/changes/CHG-732/spec-delta.md"
+    assert verdict_stands(builder.change_dir, rel=rel, verdict="spec", status="accepted", artifact=delta)
+    # 3.4 П9: decide no longer rewrites spec-delta.md, so the fixture's own bytes stand; make them LF
+    # first, then give them a CRLF checkout.
+    delta.write_bytes(delta.read_bytes().replace(b"\r\n", b"\n"))
     assert verdict_stands(builder.change_dir, rel=rel, verdict="spec", status="accepted", artifact=delta)
     delta.write_bytes(delta.read_bytes().replace(b"\n", b"\r\n"))  # a checkout's line endings: still it
     assert verdict_stands(builder.change_dir, rel=rel, verdict="spec", status="accepted", artifact=delta)

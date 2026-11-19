@@ -809,6 +809,14 @@ def _glob_covers(task_glob: str, slice_glob: str) -> bool:
     """True when task_glob is bounded by slice_glob (path-prefix semantics)."""
     norm = lambda g: g.replace("\\", "/").strip().lstrip("/")
     task, sl = norm(task_glob), norm(slice_glob)
+    if any(ch in sl for ch in "*?["):
+        # A bound with a wildcard segment (`workflow.code_roots: ["*/src/**"]`) is matched segment by
+        # segment; it was compared as text, and `svc/src/x.py` read as outside `*/src/**`.
+        path = task[:-3] if task.endswith("/**") else task
+        parts = path.split("/")
+        return _segments_match(parts, sl.split("/")) or (
+            sl.endswith("/**") and _segments_match(parts, sl[:-3].split("/"))
+        )
     if sl.endswith("/**"):
         base = sl[:-3]
         return task == base or task.startswith(base + "/")  # task == sl starts with base + "/"

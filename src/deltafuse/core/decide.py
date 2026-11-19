@@ -13,33 +13,17 @@ from deltafuse.core.artifact_lock import ProductMutationLock
 from deltafuse.core.artifact_storage import atomic_create, atomic_replace
 from deltafuse.core.frontmatter import FrontmatterParseError, parse_frontmatter, replace_frontmatter
 
-from deltafuse.core.fsm import can_transition, check_gate, find_repo_root, verification_gap
-from deltafuse.core import gate_password, receipts
+from deltafuse.core.fsm import find_repo_root, verification_gap
+from deltafuse.core import gates, gate_password, receipts
 from deltafuse.core.receipts import ReceiptError
-from deltafuse.core.integrity import list_proposed_decisions_for_change
 from deltafuse.core.queue import load_product_root
 from deltafuse.core.task_snapshot import apply_restore, restore_plan
 from deltafuse.core.transitions import (
     CLOSE_STATUSES,
     CLOSE_VERDICT,
-    GAP_REOPEN_FROM,
-    GAP_REOPEN_TO,
-    GATE_TARGETS,
-    SPEC_REJECT_FROM,
-    SPEC_REJECT_TO,
-    SPEC_REJECTED_GAP,
-    REWIND_GAP,
-    REWIND_SPEC_REJECTED,
-    REWIND_TASK_REOPEN,
-    TASK_REOPEN_FROM,
-    TASK_REOPEN_TO,
     TransitionError,
     _artifact_file,
-    advance_change,
-    open_gap_reopen,
-    record_change_status,
     record_decide,
-    set_artifact_status,
 )
 
 DECIDE_STATUSES = ("accepted", "rejected")
@@ -88,15 +72,6 @@ def find_decision_file(product_root: Path, decision: str) -> Path:
         raise DecideError(f"Decision id '{raw}' is ambiguous: {names}")
     exact = [p for p in matches if p.stem == raw or p.name.startswith(f"{raw}-") or p.stem.startswith(raw)]
     return exact[0] if exact else matches[0]
-
-
-def _unblocks(product_root: Path, change_id: str, change_dir: Path) -> bool:
-    """Whether answering a Decision returns its Change from `blocked-on-decision` to `analyzing`:
-    no other proposed Decision is left bound to it."""
-    change_file = change_dir / "change.yaml"
-    if not change_file.is_file() or list_proposed_decisions_for_change(change_id, product_root):
-        return False
-    return _load_yaml_mapping(change_file).get("status") == "blocked-on-decision"
 
 
 def _change_id_from_dir(change_dir: Path) -> str | None:
@@ -184,6 +159,16 @@ def _result(
     return {**head, **ids, "written": written, "change_status": change_status, "gate_errors": gate_errors or []}
 
 
+def _fold(change_dir: Path) -> gates.Fold:
+    state = gates.fold(change_dir)
+    if state.chain_errors:
+        raise DecideError(f"the journal of {state.change_id} is damaged, nothing was written: "
+                          + "; ".join(state.chain_errors[:3]))
+    if state.closed is not None or state.archived is not None:
+        raise DecideError(f"{state.change_id} is closed; nothing was written")
+    return state
+
+
 def cancel_task(
     change_dir: Path,
     task: str,
@@ -192,27 +177,29 @@ def cancel_task(
 ) -> dict[str, Any]:
     """The human cancels a task: what it promised is dropped from the Change.
 
-    The Worker cannot (`deltafuse state` refuses `cancelled`); a task it cannot do it marks
-    `blocked`, and this is one of the human's answers to that halt.
+    The Worker cannot; a task it cannot do it reports with `done --blocked`, and this is one of the
+    human's answers to that halt. 3.4 П9: the verdict is the record - no status is written.
     """
     _require_change_dir(change_dir, "--task")
     product_root = find_repo_root(change_dir)
-    human_check = _check_password(product_root, password_prompt)
     try:
-        moved = set_artifact_status(change_dir, status="cancelled", task_id=task, human=True, record=False)
+        task_file, task_id = _artifact_file(change_dir / "tasks", task, "task")
     except TransitionError as ex:
         raise DecideError(str(ex)) from ex
-    task_file, task_id = _artifact_file(change_dir / "tasks", task, "task")
-    rel = _rel(product_root, task_file)
-    if not moved.get("unchanged"):
+    _fold(change_dir)
+    state_now = gates.Ctx(change_dir).task_state(task_id)
+    if state_now == "implemented":
+        raise DecideError(f"task {task_id} is implemented: its Green stands; nothing was written")
+    human_check = _check_password(product_root, password_prompt)
+    if state_now != "cancelled":
         with ProductMutationLock(product_root):
             _record(
                 change_dir,
-                act={"verdict": "task", "status": "cancelled", "id": task_id, "task_from": moved.get("from")},
-                paths={moved["path"]: moved["digest"]},
+                act={"verdict": "task", "status": "cancelled", "id": task_id, "task_from": state_now},
                 human_check=human_check,
             )
-    return _result("task", "cancelled", human_check, {"task": task_id, "from": moved.get("from")}, [rel])
+    rel = _rel(product_root, task_file)
+    return _result("task", "cancelled", human_check, {"task": task_id, "from": state_now}, [rel])
 
 
 REOPEN_NOTE_MAX = 4000
@@ -290,31 +277,27 @@ def reopen_task(
     """The human reopens a blocked task: its declared oracle was wrong, Declare runs again.
 
     ref-m01-352 (2026-10-08): the Worker declared a Red test no code could pass, found it in
-    Implement and marked the task blocked, as the skill says. Cancelling was the only answer,
-    and it dropped the task's whole promise. Reopening archives the task's evidence under
-    `reopened/<task>.<n>/` (the frozen oracle goes with its Red record), returns the task to
-    `pending`, and records a `reopened` receipt; the Core then lets that task, and only it,
-    be declared again while its Change is past Declare. `note` is what the human passes on.
+    Implement and blocked the task. Reopening archives the task's evidence under
+    `reopened/<task>.<n>/` (the frozen oracle goes with its Red record), puts its product files back
+    as the declaring gate found them, and records the verdict with `void_from: declared` (3.4 П9,
+    section 3.5): `declared` and every later gate are recorded again, the task declared first.
+    `note` is what the human passes on.
     """
     _require_change_dir(change_dir, "--task")
     _check_note(note)
     product_root = find_repo_root(change_dir)
-    task_file, task_id = _artifact_file(change_dir / "tasks", task, "task")
+    try:
+        task_file, task_id = _artifact_file(change_dir / "tasks", task, "task")
+    except TransitionError as ex:
+        raise DecideError(str(ex)) from ex
+    state = _fold(change_dir)
+    if task_id not in state.blocked:
+        raise DecideError(f"only a blocked task is reopened; {task_id} is not blocked (no standing `done --blocked`)")
     meta, _ = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-    if not isinstance(meta, dict) or meta.get("status") != "blocked":
-        raise DecideError(
-            f"only a blocked task is reopened; {task_id} is "
-            f"'{meta.get('status') if isinstance(meta, dict) else None}'"
-        )
-    change_id = _change_id_from_dir(change_dir) or change_dir.name
-    plan, problems = restore_plan(product_root, change_dir, meta)
+    plan, problems = restore_plan(product_root, change_dir, meta if isinstance(meta, dict) else {})
     if problems:
         raise DecideError("cannot reopen: " + "; ".join(problems) + "; nothing was written")
     human_check = _check_password(product_root, password_prompt)
-    try:
-        moved = set_artifact_status(change_dir, status="pending", task_id=task_id, human=True, record=False)
-    except TransitionError as ex:
-        raise DecideError(str(ex)) from ex
     rel = _rel(product_root, task_file)
     with ProductMutationLock(product_root):
         archive = _new_archive(change_dir, task_id)
@@ -336,29 +319,17 @@ def reopen_task(
             "note": note or None,
         }
         _write_reopen_info(archive, info)
-        # One record for the act: the task file, the evidence it moved, reopen.yaml and the
-        # product files it put back - what the leash vouches for until the human commits.
-        paths = {moved["path"]: moved["digest"], **_moved(product_root, pairs)}
+        # One record for the act: the evidence it moved, reopen.yaml and the product files it put
+        # back - what the leash vouches for until the human commits.
+        paths = _moved(product_root, pairs)
         paths.update(receipts.digests_of(product_root, [archive / "reopen.yaml", *restored]))
-        act: dict[str, Any] = {"verdict": "task", "status": "reopened", "id": task_id,
-                               "task_from": moved.get("from"), "archive": _rel(product_root, archive)}
+        act: dict[str, Any] = {"verdict": "task", "status": "reopened", "id": task_id, "task_from": "blocked",
+                               "archive": _rel(product_root, archive), "void_from": "declared"}
         if note:
             act["note"] = note
-        change_status = None
-        current = _load_yaml_mapping(change_dir / "change.yaml").get("status")
-        if current in TASK_REOPEN_FROM:
-            # FL-8: the task was blocked after the `implemented` gate. `next` sent it to Declare,
-            # and `state --status declared` refused it - a task may not run behind its Change
-            # either. The gate it passed has to be passed again with the new oracle, so the
-            # Change returns to `declared`; only cancelling had led out.
-            act["rewind"] = REWIND_TASK_REOPEN
-            change_status = TASK_REOPEN_TO
-        _record(change_dir, act=act, paths=paths, human_check=human_check, to=change_status)
+        _record(change_dir, act=act, paths=paths, human_check=human_check)
     written = [rel, _rel(product_root, archive), *restored]
-    if change_status:
-        written.append(_rel(product_root, change_dir / "change.yaml"))
-    ids = {"task": task_id, "from": moved.get("from")}
-    return _result("task", "reopened", human_check, ids, written, change_status=change_status)
+    return _result("task", "reopened", human_check, {"task": task_id, "from": "blocked"}, written)
 
 
 # Gaps a human can send back today, and where to: spec-gap needs the slice bounds Analyze
@@ -366,7 +337,7 @@ def reopen_task(
 # tasks-missing needs the claim routing Analyze writes (2026-10-27, an owner's service: three
 # claims routed to a slice that got no task, though the other slices' tasks tested them) - or a
 # slice Decompose then gives a task, which comes after Analyze too.
-GAP_ROUTES = {"spec-gap": GAP_REOPEN_TO, "tasks-missing": GAP_REOPEN_TO}
+GAP_ROUTES = {"spec-gap": "analyzed", "tasks-missing": "analyzed"}
 
 
 def reopen_gap(
@@ -379,12 +350,11 @@ def reopen_gap(
     """The human sends a Change whose Verify recorded a gap back to Analyze.
 
     ref-m04-365-2 (2026-10-11) and Fuse-Back J03 (2026-10-09): Verify recorded `spec-gap`
-    honestly, the `converged` gate refused it, and no command led back - the queue chose Verify
-    again and again. Reopening archives verification.md and the verification run under
-    `reopened/verify.<n>/`, returns every slice to `draft` (so Specify passes over them again),
-    and rewinds the Change to `analyzing` with a `gap-reopen` receipt the chain replays. Analyze
-    then gets a pass that names the gap; once the specification is accepted again the Core walks
-    the gates the tasks had already passed.
+    honestly, the `converged` gate refused it, and no command led back. Reopening archives
+    verification.md, the verification run and every Green and regression under
+    `reopened/verify.<n>/`, and records the verdict with `void_from: analyzed` (3.4 П9): Analyze,
+    each slice's Specify, the human's acceptance and Decompose are done again, the gates the
+    facts still hold are recorded again by `done` (a Red stands, a Green is re-recorded).
     """
     if gap not in GAP_ROUTES:
         raise DecideError(
@@ -393,10 +363,12 @@ def reopen_gap(
     _require_change_dir(change_dir, "--gap")
     _check_note(note)
     product_root = find_repo_root(change_dir)
-    data = _load_yaml_mapping(change_dir / "change.yaml")
-    current = data.get("status")
-    if current not in GAP_REOPEN_FROM:
-        raise DecideError(f"a gap is reopened from {sorted(GAP_REOPEN_FROM)}; the Change is '{current}'")
+    state = _fold(change_dir)
+    if state.held.get("implemented") is None or state.held.get("converged") is not None:
+        raise DecideError(
+            f"a gap is reopened once `implemented` is recorded and before `converged`; the last gate of "
+            f"{state.change_id} is {state.last_gate!r}"
+        )
     recorded = verification_gap(change_dir)
     if recorded != gap:
         found = repr(recorded) if recorded else "no gap"
@@ -404,36 +376,29 @@ def reopen_gap(
     human_check = _check_password(product_root, password_prompt)
     change_id = _change_id_from_dir(change_dir) or change_dir.name
     with ProductMutationLock(product_root):
-        archive, drafted = _rewind_to_specify(
-            change_dir, product_root, change_id, human_check=human_check, current=str(current), gap=gap,
-            note=note, to_status=GAP_ROUTES[gap], reset_delta=True,
+        archive = _archive_verification(
+            change_dir, product_root, change_id, human_check=human_check, gap=gap, note=note,
+            act={"verdict": "gap", "status": "reopened", "id": change_id, "gap": gap, "void_from": "analyzed"},
         )
-    written = [_rel(product_root, archive), *drafted, _rel(product_root, change_dir / "change.yaml")]
-    ids = {"gap": gap, "from": current}
-    return _result("gap", "reopened", human_check, ids, written, change_status=GAP_ROUTES[gap])
+    written = [_rel(product_root, archive)]
+    return _result("gap", "reopened", human_check, {"gap": gap, "from": state.last_gate}, written)
 
 
-def _rewind_to_specify(
+def _archive_verification(
     change_dir: Path,
     product_root: Path,
     change_id: str,
     *,
     human_check: str,
-    current: str,
     gap: str,
     note: str | None,
-    to_status: str,
-    reset_delta: bool,
-    act: dict[str, Any] | None = None,
+    act: dict[str, Any],
     paths: dict[str, str] | None = None,
-) -> tuple[Path, list[str]]:
-    """Send a Change back before Specify: what a reopened gap and a rejected accepted
-    specification (owner decision R8, FL-6) share. The caller holds the mutation lock.
-
-    Archives verification.md, the verification run and every Green and regression record under
-    `reopened/verify.<n>/`, returns every slice to `draft` and every implemented task to
-    `declared`, and rewinds the Change with a `gap-reopen` receipt the chain replays.
-    """
+) -> Path:
+    """What a reopened gap and a rejected accepted specification (R8, FL-6) share: verification.md,
+    the verification run and every Green and regression go to `reopened/verify.<n>/` - they
+    predate the specification change Analyze and Specify will make - and one `decide` record names
+    them. The caller holds the mutation lock."""
     archive = _new_archive(change_dir, "verify")
     pairs: list[tuple[Path, Path]] = []
     archived = _move_into(
@@ -444,9 +409,6 @@ def _rewind_to_specify(
         ],
         pairs,
     )
-    # Green and regression predate the specification change Analyze and Specify will make,
-    # and every gate checks them against the current tree: they go with the verification,
-    # and the tasks are declared again - Implement re-records them on the code already there.
     for phase in ("green", "regression"):
         for record in sorted((change_dir / "evidence" / phase).glob("*.yaml")):
             target = archive / "evidence" / phase / record.name
@@ -454,61 +416,22 @@ def _rewind_to_specify(
             record.replace(target)
             archived.append(f"evidence/{phase}/{record.name}")
             pairs.append((record, target))
-
-    def core_rewrite(path: Path, fields: dict[str, Any], label: str) -> bool:
-        # The record names these bytes, so the leash does not read the Core's rewrite as a hand
-        # edit.
-        try:
-            text = path.read_text(encoding="utf-8")
-            meta, _ = parse_frontmatter(text)
-        except (OSError, FrontmatterParseError):
-            return False
-        if not isinstance(meta, dict) or all(meta.get(k) == v for k, v in fields.items()):
-            return False
-        atomic_replace(path, replace_frontmatter(text, fields).encode("utf-8"))
-        return True
-
-    drafted: list[str] = []
-    for slice_file in sorted((change_dir / "slices").glob("*.md")):
-        if core_rewrite(slice_file, {"status": "draft"}, slice_file.stem):
-            drafted.append(_rel(product_root, slice_file))
-    for task_file in sorted((change_dir / "tasks").glob("*.md")):
-        try:
-            tmeta, _ = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-        except (OSError, FrontmatterParseError):
-            continue
-        if isinstance(tmeta, dict) and tmeta.get("status") in {"implemented", "verified"}:
-            if core_rewrite(task_file, {"status": "declared"}, task_file.stem):
-                drafted.append(_rel(product_root, task_file))
-    delta = change_dir / "spec-delta.md"
-    if reset_delta and delta.is_file() and core_rewrite(delta, {"status": "proposed"}, "spec-delta"):
-        drafted.append(_rel(product_root, delta))
     info = {
         "change": change_id,
         "gap": gap,
         "reopened": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "from": current,
         "archived": archived,
-        "drafted": drafted,
         "note": note or None,
     }
     _write_reopen_info(archive, info)
     written = dict(paths or {})
     written.update(_moved(product_root, pairs))
-    written.update(receipts.digests_of(product_root, [archive / "reopen.yaml", *drafted]))
-    record = {
-        "verdict": "spec" if gap == SPEC_REJECTED_GAP else "gap",
-        "status": "rejected" if gap == SPEC_REJECTED_GAP else "reopened",
-        "id": change_id,
-        **(act or {}),
-        "rewind": REWIND_SPEC_REJECTED if gap == SPEC_REJECTED_GAP else REWIND_GAP,
-        "gap": gap,
-        "archive": _rel(product_root, archive),
-    }
+    written.update(receipts.digests_of(product_root, [archive / "reopen.yaml"]))
+    record = {**act, "archive": _rel(product_root, archive)}
     if note:
         record["note"] = note
-    _record(change_dir, act=record, paths=written, human_check=human_check, to=to_status)
-    return archive, drafted
+    _record(change_dir, act=record, paths=written, human_check=human_check)
+    return archive
 
 
 _CHANGE_REF = re.compile(r"\bCHG-[0-9]{3,}(?:-[a-z0-9-]+)?\b")
@@ -523,13 +446,17 @@ def verification_outcome(change_dir: Path) -> str | None:
     return verification_verdict(Path(change_dir))
 
 
-def _not_reproduced_proof(change_dir: Path, current: str) -> str | None:
+def _not_reproduced_proof(change_dir: Path, state: gates.Fold) -> str | None:
     """Why `not-reproduced` lacks its proof (docs/state-machine.md), or None.
 
-    From Analyze the human's note is the diagnosis; from Declare a Red record shows the oracle
-    did not fail; from Verify verification.md records the verdict.
+    From Analyze the human's note is the diagnosis; from Declare and Implement a Red record shows
+    the oracle did not fail; once `implemented` is recorded, verification.md records the verdict.
     """
-    if current in {"decomposed", "declaring", "declared", "implementing"}:
+    if state.held.get("implemented") is not None:
+        if verification_outcome(change_dir) != "not-reproduced":
+            return "verification.md does not record `- Outcome: not-reproduced`"
+        return None
+    if state.held.get("decomposed") is not None:
         for record in sorted((change_dir / "evidence" / "red").glob("*.yaml")):
             try:
                 data = yaml.safe_load(record.read_text(encoding="utf-8"))
@@ -538,8 +465,25 @@ def _not_reproduced_proof(change_dir: Path, current: str) -> str | None:
             if isinstance(data, dict) and data.get("result") in _NOT_REPRODUCED_RED:
                 return None
         return "no Red record shows the defect did not reproduce (result not-reproduced or already-green)"
-    if current in {"implemented", "verifying"} and verification_outcome(change_dir) != "not-reproduced":
-        return "verification.md does not record `- Outcome: not-reproduced`"
+    return None
+
+
+def _close_allowed(status: str, state: gates.Fold) -> str | None:
+    """Why the human may not close the Change with this status now (docs/state-machine.md), or None.
+
+    `rejected` and `superseded` close a Change at any point before `converged` (owner decision R8);
+    `duplicate` while its specification is not accepted; `not-reproduced` from Analyze on, except
+    between Analyze and Decompose, where nothing was tried to reproduce it with."""
+    if state.current is None:
+        return "it converged; it is closed by its archive"
+    held = state.held
+    if status == "duplicate" and held.get("specified") is not None:
+        return "`duplicate` closes a Change before its specification is accepted"
+    if status == "not-reproduced":
+        if held.get("intake") is None:
+            return "`not-reproduced` needs Intake closed first"
+        if held.get("analyzed") is not None and held.get("decomposed") is None:
+            return "`not-reproduced` needs a Red that did not fail (Declare) or the human's note in Analyze"
     return None
 
 
@@ -552,39 +496,31 @@ def close_change(
 ) -> dict[str, Any]:
     """The human closes a Change without converging it: rejected, duplicate, superseded, not-reproduced.
 
-    No command wrote these statuses: they were set by hand, archived with no check and lifted the
-    `init --force` guard (df-gates #6). The verdict needs what docs/state-machine.md asks - a
-    rationale (the note), the other Change for `duplicate`/`superseded`, the proof for
-    `not-reproduced` - and records one `decide` record in the Change's journal, which names
-    change.yaml as written and which `archive` and the upgrade guard check.
+    The verdict needs what docs/state-machine.md asks - a rationale (the note), the other Change for
+    `duplicate`/`superseded`, the proof for `not-reproduced` - and is one `decide` record; the Core
+    then moves the Change to the archive (3.4 П9, decision 1) with its `archive` record.
     """
+    from deltafuse.core.archiver import ArchivalError, archive_change
+
     if status not in CLOSE_STATUSES:
         raise DecideError(f"--close takes --status {', '.join(sorted(CLOSE_STATUSES))}, got {status!r}")
     _require_change_dir(change_dir, "--close")
     _check_note(note)
     if not (note or "").strip():
         raise DecideError(f"--close --status {status} needs --note with the rationale; nothing was written")
-    change_file = change_dir / "change.yaml"
-    data = _load_yaml_mapping(change_file)
     change_id = _change_id_from_dir(change_dir) or change_dir.name
-    current = str(data.get("status"))
-    # Owner decision R8 (FL-10): `rejected` and `superseded` close a Change from any status
-    # before `converged` - the table says so for each. `_gate_reachable` would also step over an
-    # in-flight status, which is right for a gate and wrong here: it let nothing through past
-    # Specify, while that Change blocked `init --force`.
-    if not can_transition(current, status):
-        raise DecideError(
-            f"a Change at '{current}' cannot become '{status}' (docs/state-machine.md); `rejected` and "
-            "`superseded` close a Change from any status before `converged`"
-        )
+    state = _fold(change_dir)
+    refused = _close_allowed(status, state)
+    if refused:
+        raise DecideError(f"{change_id} cannot be closed as '{status}': {refused}; nothing was written")
     if status in {"duplicate", "superseded"}:
         others = [ref for ref in _CHANGE_REF.findall(note or "") if ref != change_id]
         if not others:
             raise DecideError(f"--note must name the other Change (CHG-NNN) this one is {status} by")
     if status == "not-reproduced":
-        missing = _not_reproduced_proof(change_dir, current)
+        missing = _not_reproduced_proof(change_dir, state)
         if missing:
-            raise DecideError(f"cannot close as not-reproduced from '{current}': {missing}")
+            raise DecideError(f"cannot close as not-reproduced: {missing}")
     product_root = find_repo_root(change_dir)
     human_check = _check_password(product_root, password_prompt)
     with ProductMutationLock(product_root):
@@ -592,47 +528,20 @@ def close_change(
             change_dir,
             act={"verdict": CLOSE_VERDICT, "status": status, "id": change_id, "note": note.strip()},
             human_check=human_check,
-            to=status,
         )
+        try:
+            dest = archive_change(change_dir)
+        except ArchivalError as ex:
+            # The verdict stands; `deltafuse done <change-dir>` finishes the move (FL-15).
+            raise DecideError(f"closed as '{status}', but the move to the archive failed: {ex}") from ex
     return _result(
-        "change", status, human_check, {"from": current}, [_rel(product_root, change_file)], change_status=status
+        "change", status, human_check, {"from": state.last_gate}, [_rel(product_root, dest)], change_status=status
     )
 
 
 def latest_gap_reopen(change_dir: Path) -> dict[str, Any] | None:
     """The newest `reopened/verify.<n>/reopen.yaml`, with its `path` relative to the Change."""
     return _latest_run(change_dir, "verify")
-
-
-def _walk_gates_after_gap(change_dir: Path) -> list[str]:
-    """After a reopened gap's spec is accepted again: the gates the tasks had already passed.
-
-    Every task was done before the gap was found; decomposed and declaring pass on what is on
-    disk. The walk stops at the first gate that refuses - typically `implemented`, whose Green
-    and regression predate the specification change and are re-run in Implement, as the queue
-    then says.
-
-    A `tasks-missing` gap pass that left a slice with no task leaves the walk to Decompose:
-    walking `decomposed` and `declaring` on the old tasks closed Decompose before it could give
-    that slice its task, which then could never be declared (df-gates #5).
-    """
-    from deltafuse.core.gates import Ctx, _decomposed_tasks
-
-    product_root = find_repo_root(change_dir)
-    change_id = _change_id_from_dir(change_dir) or change_dir.name
-    reopen = open_gap_reopen(change_dir, until_gate="converged")
-    if reopen is None:
-        return []
-    if reopen.get("gap") == "tasks-missing" and _decomposed_tasks(Ctx(change_dir)) is not None:
-        return []
-    walked: list[str] = []
-    for gate in ("decomposed", "declaring", "implemented"):
-        try:
-            advance_change(change_dir, gate)
-        except TransitionError:
-            break
-        walked.append(gate)
-    return walked
 
 
 def apply_decision(
@@ -680,137 +589,7 @@ def apply_decision(
         raise DecideError("Pass exactly one of --decision or --spec")
     start_path = Path(start).resolve()
     if spec:
-        _require_change_dir(start_path, "--spec")
-        change_dir = start_path
-        product_root = find_repo_root(change_dir)
-        human_check = _check_password(product_root, password_prompt)
-        with ProductMutationLock(product_root):
-            delta = change_dir / "spec-delta.md"
-            if not delta.is_file():
-                raise DecideError(f"spec-delta.md is missing in {change_dir.as_posix()}")
-            change_file = change_dir / "change.yaml"
-            proposed = _load_yaml_mapping(change_file).get("status") == "specification-proposed"
-            if not proposed and status == "accepted":
-                # Proposing is what runs the machine checks on a spec delta
-                # (transitions.set_artifact_status). A Change that never proposed
-                # has had nothing checked, and recording the verdict first while
-                # reporting the errors afterwards wrote an `accepted` receipt and
-                # exited 0 - the same case that check was added for: a format
-                # error in front of the human, who can neither accept it nor fix
-                # it. Rejection is deliberately not guarded: a human must always
-                # be able to say no.
-                pre_errors = check_gate(
-                    change_dir,
-                    "specified",
-                    assume_status="specification-proposed",
-                    human=False,
-                )
-                raise DecideError(
-                    "this Change never reached 'specification-proposed', so there is no "
-                    "proposal for the Human Gate to answer; nothing was written - the Worker "
-                    "proposes with `deltafuse state <change-dir> --change --status "
-                    "specification-proposed`"
-                    + (
-                        "; the proposal will be refused until these are fixed: "
-                        + "; ".join(pre_errors)
-                        if pre_errors
-                        else ""
-                    )
-                )
-            try:
-                text = replace_frontmatter(delta.read_text(encoding="utf-8"), {"status": status})
-            except FrontmatterParseError as ex:
-                raise DecideError(f"spec-delta.md: {ex}") from ex
-
-            written = [_rel(product_root, delta)]
-            change_id = _change_id_from_dir(change_dir)
-            act: dict[str, Any] = {"verdict": "spec", "status": status, "id": change_id or change_dir.name}
-            if status == "accepted":
-                # Owner decision R3 (FL-13): the verdict is on the text of the cited requirements,
-                # not only on the list of anchors in spec-delta.md.
-                from deltafuse.core.spec_acceptance import cited_spec_refs, section_digests
-
-                act["spec_sections"] = section_digests(product_root, cited_spec_refs(change_dir))
-            before = delta.read_bytes()
-            atomic_replace(delta, text.encode("utf-8"))
-            paths = {written[0]: receipts.content_digest(text.encode("utf-8"))}
-            change_status = None
-            try:
-                if status == "accepted" and proposed:
-                    # A-4: the acceptance answers the drafts this Change routes into as well - the
-                    # `specified` gate checks exactly those - so the Core makes them active here.
-                    from deltafuse.core.analyze import routing_primary_capabilities
-                    from deltafuse.core.capability import CATALOG_REL, CapabilityError, activate_capabilities
-
-                    try:
-                        activated = activate_capabilities(product_root, routing_primary_capabilities(change_dir))
-                    except CapabilityError as ex:
-                        raise DecideError(f"spec accepted, but the capability catalog was not updated: {ex}") from ex
-                    if activated:
-                        act["capabilities"] = sorted(k.split("#", 1)[1] for k in activated if "#" in k)
-                        paths.update(activated)
-                        written.append(CATALOG_REL)
-                current = str(_load_yaml_mapping(change_file).get("status"))
-                if status == "rejected" and current in SPEC_REJECT_FROM:
-                    # Owner decision R8 (FL-6): the verdict was recorded and nothing else happened -
-                    # the Change went on to Implement on a specification the human had rejected.
-                    archive, drafted = _rewind_to_specify(
-                        change_dir, product_root, change_id or change_dir.name, human_check=human_check,
-                        current=current, gap=SPEC_REJECTED_GAP, note=None, to_status=SPEC_REJECT_TO,
-                        reset_delta=False, act=act, paths=paths,
-                    )
-                    change_status = SPEC_REJECT_TO
-                    written += [_rel(product_root, archive), *drafted, _rel(product_root, change_file)]
-                elif status == "rejected" and proposed:
-                    # The rejected proposal returns to analyzed in the verdict's own record, like
-                    # every other Core status write (roadmap item 1: it was a bare write).
-                    _record(change_dir, act=act, paths=paths, human_check=human_check, to="analyzed")
-                    change_status = "analyzed"
-                    written.append(_rel(product_root, change_file))
-                else:
-                    _record(change_dir, act=act, paths=paths, human_check=human_check)
-            except DecideError:
-                if change_status is None:
-                    atomic_replace(delta, before)  # no verdict without its record
-                raise
-
-        # The accepted verdict moves the Change through advance_change, which
-        # journals the transition receipt the chain replay requires. Writing
-        # 'specified' into change.yaml directly left a status with no receipt:
-        # every later Core command then refused the chain, and no step existed
-        # to repair it. advance_change takes the mutation lock itself, and the
-        # lock is not reentrant, so this runs after the block above.
-        gate_errors: list[str] = []
-        transition_failed = False
-        if status == "accepted":
-            if proposed:
-                try:
-                    advance_change(change_dir, "specified")
-                except TransitionError as ex:
-                    # The acceptance is recorded, but the Change did not move.
-                    # Reporting success here left the same Human Gate showing
-                    # forever; the caller must see that the click did not land.
-                    gate_errors = [str(ex)]
-                    transition_failed = True
-                else:
-                    change_status = "specified"
-                    written.append(_rel(product_root, change_file))
-                    walked = _walk_gates_after_gap(change_dir)
-                    if walked:
-                        change_status = GATE_TARGETS[walked[-1]]
-            else:
-                gate_errors = check_gate(change_dir, "specified")
-        return _result(
-            "spec",
-            status,
-            human_check,
-            {},
-            written,
-            ok=not transition_failed,
-            change_status=change_status,
-            gate_errors=gate_errors,
-        )
-
+        return _decide_spec(start_path, status, password_prompt)
     product_root = load_product_root(start_path)
     human_check = _check_password(product_root, password_prompt)
     with ProductMutationLock(product_root):
@@ -846,11 +625,7 @@ def apply_decision(
         change_status = None
         try:
             if change_dir is not None and change_id:
-                # V3-FIX-009: the unblock is part of the verdict's one record, status written second.
-                change_status = "analyzing" if _unblocks(product_root, change_id, change_dir) else None
-                _record(change_dir, act=act, paths=paths, human_check=human_check, to=change_status)
-                if change_status:
-                    written.append(_rel(product_root, change_dir / "change.yaml"))
+                _record(change_dir, act=act, paths=paths, human_check=human_check)
             elif receipts.find_change_dir(product_root, change_id) is not None:
                 # The Decision's Change is archived: its journal still holds the verdict.
                 _record(receipts.find_change_dir(product_root, change_id), act=act, paths=paths,
@@ -865,3 +640,83 @@ def apply_decision(
                 atomic_replace(dec_path, before)  # no verdict without its record
             raise DecideError(f"the human's verdict was not recorded, nothing changed: {ex}") from ex
         return _result("decision", status, human_check, {"decision": dec_id}, written, change_status=change_status)
+
+
+def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], str] | None) -> dict[str, Any]:
+    """The human's verdict on the specification (3.4 П9).
+
+    Accepted: only when `specified.verdict` is the first requirement that does not hold - every slice
+    specified, the delta through the machine checks - the verdict is recorded on spec-delta.md's
+    bytes and the sections it cites (R3), the drafts it routes into become active (A-4), and the
+    gates that now hold are recorded by the loop `done` runs (by the human). Rejected: at any point
+    from Specify until `converged`; the record voids `specified` on (decision 4: each slice is
+    specified again), and past `specified` the verification and the Green and regression records go
+    to `reopened/` as they predate the specification that follows (R8, FL-6). A human can always
+    say no; spec-delta.md itself is never rewritten.
+    """
+    from deltafuse.core.protocol import Refused, record_gates
+
+    _require_change_dir(change_dir, "--spec")
+    product_root = find_repo_root(change_dir)
+    state = _fold(change_dir)
+    delta = change_dir / "spec-delta.md"
+    if not delta.is_file():
+        raise DecideError(f"spec-delta.md is missing in {change_dir.as_posix()}")
+    ctx = gates.Ctx(change_dir, state=state)
+    if status == "accepted":
+        answer = gates.first_unmet(ctx)
+        if state.current != "specified" or answer is None or answer.id != "specified.verdict":
+            if answer is None or state.current != "specified":
+                why = f"the Change is not at its specification (current gate {state.current!r})"
+            else:
+                why = f"{answer.id} comes first: " + "; ".join(answer.outcome.errors or [answer.outcome.instruction])
+            raise DecideError(f"there is no specification for the Human Gate to answer yet - {why}; nothing was written")
+    elif state.current not in gates.GATES[gates.gate_index("specified"):]:
+        raise DecideError(f"the Change has no specification to reject yet (current gate {state.current!r})")
+    human_check = _check_password(product_root, password_prompt)
+    change_id = state.change_id
+    rel = _rel(product_root, delta)
+    written = [rel]
+    act: dict[str, Any] = {"verdict": "spec", "status": status, "id": change_id}
+    paths = {rel: receipts.file_digest(delta)}
+    gate_errors: list[str] = []
+    recorded: list[str] = []
+    with ProductMutationLock(product_root):
+        if status == "accepted":
+            # Owner decision R3 (FL-13): the verdict is on the text of the cited requirements.
+            from deltafuse.core.spec_acceptance import cited_spec_refs, section_digests
+
+            act["spec_sections"] = section_digests(product_root, cited_spec_refs(change_dir))
+            # A-4: the acceptance answers the drafts this Change routes into as well.
+            from deltafuse.core.analyze import routing_primary_capabilities
+            from deltafuse.core.capability import CATALOG_REL, CapabilityError, activate_capabilities
+
+            try:
+                activated = activate_capabilities(product_root, routing_primary_capabilities(change_dir))
+            except CapabilityError as ex:
+                raise DecideError(f"the capability catalog was not updated, nothing was written: {ex}") from ex
+            if activated:
+                act["capabilities"] = sorted(k.split("#", 1)[1] for k in activated if "#" in k)
+                paths.update(activated)
+                written.append(CATALOG_REL)
+            _record(change_dir, act=act, paths=paths, human_check=human_check)
+            try:
+                recorded = record_gates(change_dir, by="human")
+            except Refused as ex:
+                # The verdict is recorded; the gate is not - `deltafuse done` records it once the
+                # write leash passes. The click landed, the gate did not: say so.
+                gate_errors = ex.errors
+        else:
+            act["void_from"] = "specified"
+            if state.held.get("specified") is not None:
+                archive = _archive_verification(
+                    change_dir, product_root, change_id, human_check=human_check, gap="spec-rejected", note=None,
+                    act=act, paths=paths,
+                )
+                written.append(_rel(product_root, archive))
+            else:
+                _record(change_dir, act=act, paths=paths, human_check=human_check)
+    return _result(
+        "spec", status, human_check, {"recorded": recorded}, written, ok=not gate_errors,
+        change_status=gates.fold(change_dir).last_gate, gate_errors=gate_errors,
+    )

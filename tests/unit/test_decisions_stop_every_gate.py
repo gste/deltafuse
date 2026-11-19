@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from deltafuse.core.archiver import ArchivalError, archive_change
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
@@ -55,7 +54,8 @@ def test_a_proposed_decision_stops_the_gates_after_specify(tmp_path: Path, repo_
     assert check_gate(builder.change_dir, gate) == []
     _decision(tmp_path, "proposed", "CHG-740")
     errors = check_gate(builder.change_dir, gate)
-    assert any("blocked-on-decision" in e and "DEC-0001-delete.md" in e for e in errors), errors
+    # 3.4 П9: `open.decisions` stands before every gate's own requirements.
+    assert any("DEC-0001-delete.md" in e and "'proposed'" in e for e in errors), errors
 
 
 def test_a_decision_accepted_by_hand_stops_converged_archive_and_the_queue(tmp_path: Path, repo_root: Path):
@@ -64,8 +64,15 @@ def test_a_decision_accepted_by_hand_stops_converged_archive_and_the_queue(tmp_p
     _decision(tmp_path, "accepted", "CHG-741")
     errors = check_gate(builder.change_dir, "converged")
     assert any("accepted without deltafuse decide" in e for e in errors), errors
-    with pytest.raises(ArchivalError, match="without deltafuse decide"):
-        archive_change(builder.change_dir, repo_root=tmp_path)
+
+
+def test_a_decision_accepted_by_hand_stops_the_archive(tmp_path: Path, repo_root: Path):
+    from deltafuse.core.protocol import done
+
+    builder = _verified(tmp_path, repo_root, "CHG-743")
+    _decision(tmp_path, "accepted", "CHG-743")
+    _, code = done(builder.change_dir)
+    assert code == 1 and builder.change_dir.is_dir()
 
 
 def test_the_queue_halts_on_a_hand_accepted_decision_and_names_the_way_out(tmp_path: Path, repo_root: Path):

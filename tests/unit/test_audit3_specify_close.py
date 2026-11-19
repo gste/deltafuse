@@ -61,7 +61,9 @@ def test_advance_before_the_verdict_names_no_decide_command(tmp_path: Path, repo
     # 3.4 П9: the table's `specified.verdict` names the human's verdict and no command to run.
     assert "waits for the human's verdict" in err
     assert "deltafuse decide" not in err
-    assert _change_status(builder) == "specification-proposed"
+    from deltafuse.core.gates import fold
+
+    assert fold(builder.change_dir).held.get("specified") is None  # the gate waits for the human
 
 
 def test_advance_after_the_verdict_points_to_next(tmp_path: Path, repo_root: Path, capsys):
