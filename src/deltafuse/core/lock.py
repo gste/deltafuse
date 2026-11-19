@@ -114,6 +114,11 @@ def product_pin_errors(product_root: Any) -> list[str]:
         "`deltafuse init <product-root> --force`"
     )
     errors: list[str] = []
+    from deltafuse.core.receipts import legacy_refusal
+
+    legacy = legacy_refusal(root)
+    if legacy:
+        errors.append(legacy)
     try:
         ArtifactRegistry(root).verify_product_lock(root)
     except (ArtifactRegistryError, AssetError) as ex:

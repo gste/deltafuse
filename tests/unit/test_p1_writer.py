@@ -24,7 +24,7 @@ def test_a_write_is_one_record_of_its_change_without_absolute_paths(tmp_path: Pa
     assert record["act"]["result_sha256"] == receipt["result_sha256"]
     assert record["paths"] == {"docs/changes/CHG-740/tasks/TASK-009.md": receipts.file_digest(task)}
     assert str(tmp_path).replace("\\", "/") not in receipts.canonical(record).decode("utf-8")
-    assert not (tmp_path / ".deltafuse" / "receipts").exists()  # no tx-*.json any more
+    assert not list((tmp_path / ".deltafuse" / "receipts").glob("tx-*.json"))  # no receipt files any more
     # The Worker still gets the receipt it always got.
     assert receipt["outcome"] == "committed" and receipt["target"].endswith("tasks/TASK-009.md")
 

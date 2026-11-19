@@ -76,7 +76,7 @@ def test_bootstrap_decision_with_null_change(tmp_path: Path, repo_root: Path):
     assert meta["status"] == "accepted"
     from deltafuse.core.receipts import product_records
 
-    [record] = product_records(tmp_path)
+    [record] = [r for r in product_records(tmp_path) if r["kind"] == "decide"]
     assert record["kind"] == "decide" and record["change"] is None
     assert record["act"] == {"verdict": "decision", "status": "accepted", "id": "DEC-0001"}
 

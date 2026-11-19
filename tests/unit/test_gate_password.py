@@ -9,6 +9,10 @@ import pytest
 
 from deltafuse.cli import main
 from deltafuse.core import gate_password, receipts
+
+
+def _verdicts(root):
+    return [r for r in receipts.product_records(root) if r["kind"] == "decide"]
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import install
 from deltafuse.core.leash import check_paths
@@ -78,7 +82,7 @@ def test_decide_without_password_records_none(tmp_path: Path, repo_root: Path):
     result = apply_decision(root, status="accepted", decision="DEC-0009")
 
     assert result["human_check"] == "none"
-    assert receipts.product_records(root)[-1]["human_check"] == "none"
+    assert _verdicts(root)[-1]["human_check"] == "none"
 
 
 @pytest.mark.parametrize("prompt", [None, lambda: "wrong password"])
@@ -91,7 +95,7 @@ def test_decide_refused_before_any_write(tmp_path: Path, repo_root: Path, prompt
         apply_decision(root, status="accepted", decision="DEC-0009", password_prompt=prompt)
 
     assert _decision(root).read_bytes() == before
-    assert receipts.product_records(root) == []
+    assert _verdicts(root) == []
 
 
 def test_decide_with_password_records_the_check(tmp_path: Path, repo_root: Path):
@@ -103,7 +107,7 @@ def test_decide_with_password_records_the_check(tmp_path: Path, repo_root: Path)
     )
 
     assert result["ok"] and result["human_check"] == "password"
-    receipt = receipts.product_records(root)[-1]
+    receipt = _verdicts(root)[-1]
     assert receipt["human_check"] == "password" and receipt["by"] == "human"
 
 
@@ -151,7 +155,8 @@ def test_journal_json_carries_no_secret(tmp_path: Path, repo_root: Path):
     root = _product(tmp_path, repo_root)
     gate_password.set_password(root, PASSWORD)
     apply_decision(root, status="accepted", decision="DEC-0009", password_prompt=lambda: PASSWORD)
-    [path] = sorted((root / receipts.PRODUCT_DIR).glob("*.json"))
+    [path] = [p for p in sorted((root / receipts.PRODUCT_DIR).glob("*.json"))
+              if json.loads(p.read_text(encoding="utf-8"))["kind"] == "decide"]
     journal = path.read_text(encoding="utf-8")
     assert PASSWORD not in journal
     assert json.loads(journal)

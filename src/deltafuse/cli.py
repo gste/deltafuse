@@ -595,6 +595,13 @@ def _main(argv: list[str] | None = None) -> int:
                 print("Host instruction files were preserved; activate DeltaFuse explicitly with /run or deltafuse next --json.")
             if result.adapter_mode == "link":
                 print("Adapter skills are relative links into the nested framework checkout.")
+            if result.moved_legacy:
+                print(f"Moved the 3.3 journals as they are to docs/archive/legacy-3.3/ ({len(result.moved_legacy)} files).")
+            if result.record is not None:
+                rel = result.record.relative_to(result.target_dir).as_posix()
+                print(f"Recorded what init wrote in {rel}: commit it with the upgrade "
+                      f"(`git add -f {rel}` when .deltafuse/ is excluded from git) - the hook passes the "
+                      "upgrade commit by it, no --no-verify.")
             # The installed product is checked here, where it was made: lock, config, adapter
             # skills against the lock; `deltafuse validate-layout` runs the same check on request.
             errors = validate_product_layout(result.target_dir)

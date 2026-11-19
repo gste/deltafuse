@@ -29,6 +29,10 @@ class InstallResult(NamedTuple):
     adapter_mode: str
     agents_md_mode: str
     agents_md_target: Path | None
+    # The `init` record in .deltafuse/receipts/ (3.4 П1): what this run wrote and moved.
+    record: Path | None = None
+    # The 3.3 journals moved to docs/archive/legacy-3.3/ by this run (the hard switch).
+    moved_legacy: tuple[str, ...] = ()
 
 
 class InstallationError(Exception):
@@ -59,6 +63,66 @@ def _active_change_ids(target_root: Path) -> list[str]:
         if data.get("status") not in CLOSE_STATUSES or terminal_status_errors(target_root, path.parent):
             out.append(str(data.get("id") or path.parent.name))
     return out
+
+
+def _pending_transactions(target_root: Path) -> list[str]:
+    """Writer transactions the 3.3 Core left open in its write-ahead log."""
+    import json
+
+    folder = target_root / ".deltafuse" / "journal"
+    out: list[str] = []
+    for record in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            data = json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            out.append(record.name)
+            continue
+        if not isinstance(data, dict) or data.get("state") not in ("committed", "cancelled", "ambiguous_stopped"):
+            out.append(record.name)
+    return out
+
+
+def _legacy_sources(target_root: Path) -> list[str]:
+    """What the hard switch moves to docs/archive/legacy-3.3/: the shared journals, the Writer's
+    receipt files and the declaring snapshots of 3.3, product-relative."""
+    from deltafuse.core import receipts
+
+    out = [rel for rel in receipts.LEGACY_JOURNALS if (target_root / rel).is_file()]
+    for folder in (receipts.PRODUCT_DIR, ".deltafuse/snapshots"):
+        base = target_root / folder
+        if not base.is_dir():
+            continue
+        for path in sorted(p for p in base.rglob("*") if p.is_file()):
+            rel = path.relative_to(target_root).as_posix()
+            if folder == receipts.PRODUCT_DIR and receipts.product_name_ok(path.name):
+                continue  # a 3.4 record stays where it is
+            out.append(rel)
+    return out
+
+
+def _move_legacy(target_root: Path, sources: list[str]) -> dict[str, str]:
+    """Move each 3.3 record byte for byte under docs/archive/legacy-3.3/ (owner's decision 3);
+    return the `paths` of the move (the source `deleted`, the copy by its digest)."""
+    from deltafuse.core import receipts
+
+    moved: dict[str, str] = {}
+    for rel in sources:
+        source = target_root / rel
+        dest = target_root / receipts.LEGACY_HOME / rel.removeprefix(".deltafuse/")
+        if dest.exists():
+            raise InstallationError(
+                f"Cannot move {rel} to {dest.relative_to(target_root).as_posix()}: it already exists; nothing "
+                "older is ever overwritten"
+            )
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(source, dest)
+        moved[rel] = receipts.DELETED
+        moved[dest.relative_to(target_root).as_posix()] = receipts.file_digest(dest)
+    for folder in (".deltafuse/snapshots", receipts.PRODUCT_DIR):
+        base = target_root / folder
+        if base.is_dir() and not any(base.rglob("*")):
+            shutil.rmtree(base)
+    return moved
 
 
 TEMPLATE_MAPPINGS = [
@@ -289,6 +353,26 @@ def install(
                     "never re-signed."
                 )
 
+    # 3.4 П1 hard switch: the 3.3 shared journals, receipt files and snapshots go to the archive
+    # as they are, and the Writer's 3.3 write-ahead log is finished or refused first.
+    from deltafuse.core import receipts
+
+    legacy = _legacy_sources(target_root)
+    if legacy:
+        pending = _pending_transactions(target_root)
+        if pending:
+            raise InstallationError(
+                "The Artifact Writer of the Core this product pins left transactions open in "
+                f".deltafuse/journal/ ({', '.join(pending)}); finish them with that Core (any `deltafuse "
+                "artifact write` does), then upgrade"
+            )
+    watched = sorted({".gitignore", ".deltafuse/config.yaml", ".deltafuse/lock.yaml", "AGENTS.md",
+                      "AGENTS.override.md", *(dst for _, dst in TEMPLATE_MAPPINGS)})
+    before = {rel: receipts.file_digest(target_root / rel) for rel in watched}
+    moved = _move_legacy(target_root, legacy) if legacy else {}
+    if legacy and (target_root / ".deltafuse" / "journal").is_dir():
+        shutil.rmtree(target_root / ".deltafuse" / "journal")  # every transaction closed: local only
+
     # Create target directories
     for d in DIRECTORIES_TO_CREATE:
         (target_root / d).mkdir(parents=True, exist_ok=True)
@@ -442,6 +526,20 @@ def install(
 
     sync_leash_hook(target_root, load_leash_mode(target_root))
 
+    # The `init` record: what this run wrote and moved, so the commit of an upgrade passes the
+    # leash by it - no `--no-verify` (3.4 П1; .gitignore lines 3.3.14 added were refused by its
+    # own hook).
+    written = dict(moved)
+    for rel in watched:
+        now = receipts.file_digest(target_root / rel)
+        if now != before[rel]:
+            written[rel] = now
+    record_path = None
+    if written:
+        record_path, _ = receipts.write_product_record(
+            target_root, kind="init", act={"version": version, "content_hash": content_hash}, paths=written, by="human"
+        )
+
     return InstallResult(
         target_dir=target_root,
         version=version,
@@ -450,4 +548,6 @@ def install(
         adapter_mode=actual_mode,
         agents_md_mode=agents_md_mode,
         agents_md_target=agents_md_target,
+        record=record_path,
+        moved_legacy=tuple(legacy),
     )
