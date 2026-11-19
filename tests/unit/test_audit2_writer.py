@@ -68,9 +68,11 @@ def test_each_kind_still_writes_its_own_file(product_at):
 # --- FW-14 ------------------------------------------------------------------------------
 
 def _open_transactions(root) -> list[str]:
+    import json as _json
+
     journal = root / ".deltafuse" / "journal"
-    receipts = root / ".deltafuse" / "receipts"
-    return [f.name for f in journal.glob("*.json") if not (receipts / f.name).exists()] if journal.is_dir() else []
+    return [f.name for f in journal.glob("*.json")
+            if _json.loads(f.read_text(encoding="utf-8")).get("state") != "committed"] if journal.is_dir() else []
 
 
 def test_a_second_create_under_another_file_name_is_refused_cleanly(product_at):

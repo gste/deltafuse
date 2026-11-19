@@ -169,7 +169,12 @@ class ArtifactService:
     @property
     def transaction_mgr(self) -> TransactionManager:
         if self._transaction_mgr is None:
-            self._transaction_mgr = TransactionManager(self.product_root)
+            change_dir = self.change_dir if (self.change_dir / "change.yaml").is_file() else None
+            if change_dir is None and self.auth_context is not None:
+                from deltafuse.core import receipts
+
+                change_dir = receipts.find_change_dir(self.product_root, getattr(self.auth_context, "change_id", None))
+            self._transaction_mgr = TransactionManager(self.product_root, change_dir)
         return self._transaction_mgr
 
     def _resolve_target_path(self, kind: str, identity_or_target: str | Path) -> Path:
@@ -302,7 +307,22 @@ class ArtifactService:
         """The receipt of an already committed request, or None; a reused id with another payload is refused."""
         existing_tx = self.transaction_mgr.find_transaction_by_request_id(req_id)
         if existing_tx is None:
-            return None
+            # Another clone wrote it: its WAL is local, the Change's journal is not.
+            recorded = self.transaction_mgr.recorded_write(req_id)
+            if recorded is None:
+                return None
+            act = recorded.get("act") or {}
+            if act.get("request_sha256") != f"sha256:{raw_req_hash}":
+                raise ArtifactTransactionError(
+                    f"Request ID '{req_id}' re-used with different payload",
+                    code="idempotency_conflict",
+                )
+            return {"request_id": req_id, "transaction_id": act.get("transaction_id"),
+                    "operation": act.get("operation"), "kind": act.get("artifact"),
+                    "target": next(iter(recorded.get("paths") or {}), None),
+                    "previous_sha256": act.get("previous"), "result_sha256": act.get("result_sha256"),
+                    "changed": act.get("changed"), "outcome": act.get("outcome"), "timestamp": recorded.get("ts"),
+                    "digest": recorded.get("digest")}
         if existing_tx.get("raw_request_hash") != raw_req_hash:
             raise ArtifactTransactionError(
                 f"Request ID '{req_id}' re-used with different payload",

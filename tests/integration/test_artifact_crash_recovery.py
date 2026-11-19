@@ -106,9 +106,13 @@ def test_crash_after_publish_finalizes_committed_receipt(tmp_path: Path):
     assert len(outcomes) == 1
     assert outcomes[0]["outcome"] == "recovered_published"
 
-    # Durable receipt file written under .deltafuse/receipts/
-    receipts = list((root / ".deltafuse" / "receipts").glob("*.json"))
-    assert len(receipts) == 1
+    # 3.4 П1: no receipt file; the write-ahead record is closed (a Change journal records the
+    # write when the target lies in a Change - here there is none).
+    assert not (root / ".deltafuse" / "receipts").exists()
+    import json as _json
+
+    [record] = [_json.loads(p.read_text(encoding="utf-8")) for p in (root / ".deltafuse" / "journal").glob("*.json")]
+    assert record["state"] == "committed" and record["outcome"] == "committed"
 
 
 def test_ambiguous_external_edit_stops_recovery_without_overwrite(tmp_path: Path):
@@ -344,10 +348,9 @@ def test_real_subprocess_hard_kill_publish_boundary_recovery(tmp_path: Path):
     assert len(outcomes) == 1
     assert outcomes[0]["outcome"] == "recovered_published"
 
-    # Invariant: target file has new bytes and durable receipt is written
+    # Invariant: target file has new bytes and the write is committed
     assert target.read_bytes() == new_bytes
-    receipts = list((root / ".deltafuse" / "receipts").glob("*.json"))
-    assert len(receipts) == 1
+    assert not (root / ".deltafuse" / "receipts").exists()
 
 
 
@@ -367,14 +370,21 @@ def test_the_next_write_finishes_a_write_cut_after_publish(tmp_path: Path, repo_
     journal = tmp_path / ".deltafuse" / "journal"
     (record_file,) = [p for p in journal.glob("*.json") if "TASK-009" in p.read_text(encoding="utf-8")]
     record = _json.loads(record_file.read_text(encoding="utf-8"))
-    receipt = tmp_path / ".deltafuse" / "receipts" / f"{record['transaction_id']}.json"
-    assert record["state"] == "committed" and receipt.is_file()
+    journal_file = builder.change_dir / "receipts.jsonl"
 
-    # The crash: the file is published, the receipt was never written.
+    def recorded() -> bool:
+        return any(row["kind"] == "write" and row["act"]["transaction_id"] == record["transaction_id"]
+                   for row in (_json.loads(line) for line in journal_file.read_text(encoding="utf-8").splitlines()))
+
+    assert record["state"] == "committed" and recorded()
+
+    # The crash: the file is published, the record was never written (the journal's last line).
     record["state"] = "published"
     record_file.write_text(_json.dumps(record), encoding="utf-8")
-    receipt.unlink()
+    lines = journal_file.read_text(encoding="utf-8").splitlines()
+    journal_file.write_text("".join(line + "\n" for line in lines[:-1]), encoding="utf-8")
+    assert not recorded()
 
     write_artifact(builder.change_dir, "task", identity="TASK-010", fields=dict(TASK), body="Prose.\n")
     assert _json.loads(record_file.read_text(encoding="utf-8"))["state"] == "committed"
-    assert receipt.is_file()
+    assert recorded()

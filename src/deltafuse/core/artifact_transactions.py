@@ -1,7 +1,10 @@
 """Durable receipts, idempotency and crash recovery (AW-09).
 
-Provides transaction journal logging, receipt generation and validation against receipt.schema.yaml,
-idempotent request handling, and recovery for crashed transaction boundaries.
+Provides transaction journal logging (the local write-ahead log in `.deltafuse/journal/`), the
+receipt the Writer returns, idempotent request handling, and recovery for crashed transaction
+boundaries. What the Writer wrote is recorded once, as a `write` record in the journal of its
+Change (core/receipts.py, 3.4 П1): no `.deltafuse/receipts/tx-*.json` file and no absolute path
+are kept (B-12); the receipt returned to the Worker is unchanged.
 """
 
 from __future__ import annotations
@@ -89,22 +92,47 @@ def _write_atomic_json(target_path: Path, content_dict: dict[str, Any]) -> None:
 class TransactionManager:
     """Core transaction manager for artifact updates, receipts, and crash recovery."""
 
-    def __init__(self, product_root: Path):
+    def __init__(self, product_root: Path, change_dir: Path | None = None):
         self.product_root = Path(product_root)
+        self.change_dir = Path(change_dir) if change_dir is not None else None
         self.journal_dir = self.product_root / ".deltafuse" / "journal"
-        self.receipts_dir = self.product_root / ".deltafuse" / "receipts"
 
     def _ensure_dirs(self) -> None:
         self.journal_dir.mkdir(parents=True, exist_ok=True)
-        self.receipts_dir.mkdir(parents=True, exist_ok=True)
 
     def get_receipt(self, transaction_id: str) -> dict[str, Any] | None:
-        receipt_file = self.receipts_dir / f"{transaction_id}.json"
-        if receipt_file.is_file():
-            try:
-                return json.loads(receipt_file.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                pass
+        """The receipt of a committed transaction, rebuilt from its write-ahead record."""
+        record_file = self.journal_dir / f"{transaction_id}.json"
+        if not record_file.is_file():
+            return None
+        try:
+            rec = json.loads(record_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
+        if not isinstance(rec, dict) or rec.get("state") != "committed":
+            return None
+        return self._receipt_dict(rec, rec.get("outcome", "committed"), rec.get("changed", True))
+
+    def _change_dir_of(self, rec: dict[str, Any]) -> Path | None:
+        """The Change whose journal records this write: the one the Writer named, else by id."""
+        from deltafuse.core import receipts
+
+        named = rec.get("change_dir")
+        if isinstance(named, str) and (self.product_root / named / "change.yaml").is_file():
+            return self.product_root / named
+        change_id = (rec.get("authorization_context") or {}).get("change_id")
+        return receipts.find_change_dir(self.product_root, change_id) if isinstance(change_id, str) else None
+
+    def recorded_write(self, request_id: str) -> dict[str, Any] | None:
+        """The `write` record of this request in the Change's journal, when its WAL is gone (another
+        clone): idempotency holds within the Change."""
+        from deltafuse.core import receipts
+
+        if self.change_dir is None:
+            return None
+        for row in reversed(receipts.records(self.change_dir)):
+            if row.get("kind") == "write" and (row.get("act") or {}).get("request_id") == request_id:
+                return row
         return None
 
     def _find_record(self, request_id: str) -> tuple[Path, dict[str, Any]] | None:
@@ -168,9 +196,16 @@ class TransactionManager:
         except ValueError:
             relative_target = str(target_path).replace("\\", "/")
 
+        change_rel = None
+        if self.change_dir is not None and (self.change_dir / "change.yaml").is_file():
+            try:
+                change_rel = self.change_dir.resolve().relative_to(self.product_root.resolve()).as_posix()
+            except ValueError:
+                change_rel = None
         record = {
             "transaction_id": transaction_id,
             "request_id": request_id,
+            "change_dir": change_rel,
             "kind": kind,
             "target": relative_target,
             "target_abs_path": str(target_path),
@@ -193,6 +228,7 @@ class TransactionManager:
                 "work_item": getattr(auth_context, "work_item", "unknown"),
                 "stage": getattr(auth_context, "stage", "unknown"),
                 "fingerprint": getattr(auth_context, "fingerprint", "unknown"),
+                "change_id": getattr(auth_context, "change_id", None),
             },
             "validation_scopes": _default_validation_scopes(),
         }
@@ -218,27 +254,8 @@ class TransactionManager:
         except Exception:
             pass
 
-    def _validate_receipt_against_schema(self, receipt_dict: dict[str, Any]) -> None:
-        try:
-            import yaml
-            import jsonschema
-            from deltafuse.core.artifact_registry import ArtifactRegistry
-            reg = ArtifactRegistry(self.product_root)
-            ops_dir = reg._resolve_operations_dir()
-            receipt_schema_file = ops_dir / "receipt.schema.yaml"
-            if receipt_schema_file.is_file():
-                schema = yaml.safe_load(receipt_schema_file.read_text(encoding="utf-8"))
-                jsonschema.Draft202012Validator(schema).validate(receipt_dict)
-        except Exception as ex:
-            raise ArtifactTransactionError(f"Generated receipt failed schema validation: {ex}", code="invalid_receipt") from ex
-
-    def finalize_receipt(
-        self,
-        transaction_id: str,
-        durable_outcome: str = "committed",
-        changed: bool = True,
-    ) -> dict[str, Any]:
-        record_file, rec = self._journal_record(transaction_id)
+    def _receipt_dict(self, rec: dict[str, Any], durable_outcome: str, changed: bool) -> dict[str, Any]:
+        """The receipt the Writer returns, from its write-ahead record (deterministic)."""
         raw_prev = rec.get("previous_sha256")
         receipt_dict = {
             "request_id": rec["request_id"],
@@ -271,18 +288,57 @@ class TransactionManager:
             },
             "validation_scopes": rec.get("validation_scopes") or _default_validation_scopes(),
         }
-
         digest = compute_receipt_digest(receipt_dict)
         receipt_dict["receipt_sha256"] = digest
         receipt_dict["digest"] = digest
+        return receipt_dict
 
-        self._validate_receipt_against_schema(receipt_dict)
+    def finalize_receipt(
+        self,
+        transaction_id: str,
+        durable_outcome: str = "committed",
+        changed: bool = True,
+    ) -> dict[str, Any]:
+        """Close the transaction: one `write` record in the Change's journal, then the WAL state.
 
-        receipt_file = self.receipts_dir / f"{transaction_id}.json"
-        _write_atomic_json(receipt_file, receipt_dict)
+        The record names the target with the digest of what is on disk (line-ending normalised),
+        and no absolute path (B-12). A write whose Change cannot be found (no Change directory) is
+        recorded in the local WAL only.
+        """
+        from deltafuse.core import receipts
+
+        record_file, rec = self._journal_record(transaction_id)
+        receipt_dict = self._receipt_dict(rec, durable_outcome, changed)
+        change_dir = self._change_dir_of(rec)
+        if change_dir is not None:
+            target = self.product_root / rec["target"]
+            change_id = (rec.get("authorization_context") or {}).get("change_id")
+            try:
+                receipts.append(
+                    change_dir,
+                    change=str(change_id or change_dir.name),
+                    kind="write",
+                    act={
+                        "request_id": rec["request_id"],
+                        "transaction_id": rec["transaction_id"],
+                        "operation": rec["operation"],
+                        "artifact": rec["kind"],
+                        "request_sha256": receipt_dict["request_sha256"],
+                        "payload_sha256": receipt_dict["payload_sha256"],
+                        "previous": receipt_dict["previous_sha256"],
+                        "result_sha256": receipt_dict["result_sha256"],
+                        "outcome": durable_outcome,
+                        "changed": changed,
+                    },
+                    paths={rec["target"]: receipts.file_digest(target)},
+                    by="worker",
+                )
+            except receipts.ReceiptError as ex:
+                raise ArtifactTransactionError(str(ex), code="receipt_finalization_failed") from ex
 
         rec["state"] = "committed"
-        rec["receipt_file"] = str(receipt_file)
+        rec["outcome"] = durable_outcome
+        rec["changed"] = changed
         _write_atomic_json(record_file, rec)
 
         return receipt_dict
