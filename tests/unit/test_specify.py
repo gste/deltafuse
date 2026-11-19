@@ -5,9 +5,9 @@ import yaml
 from deltafuse.cli import main
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue, select_next
+from deltafuse.core.protocol import exit_code, next_payload
 from deltafuse.core.specify import next_specify_pass
-from tests.fixtures.change_builder import MockChangeBuilder
+from tests.fixtures.change_builder import MockChangeBuilder, record
 
 
 def _set_slice_status(change_dir: Path, slice_id: str, status: str) -> None:
@@ -66,78 +66,64 @@ def test_next_specify_pass_second_slice_then_close(tmp_path: Path, repo_root: Pa
     assert "docs/spec/**" not in cursor.allowed_write
 
 
-def test_next_after_analyze_selects_specify_slice(tmp_path: Path, repo_root: Path):
+def _analyzed(tmp_path: Path, repo_root: Path, change_id: str, title: str) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-072", title="Queue specify")
-        .step_intake()
-        .step_analyze()
-    )
+    builder = MockChangeBuilder(tmp_path, change_id=change_id, title=title).step_intake().step_analyze()
     builder._core_advance("analyzed")
-    selected = select_next(build_work_queue(tmp_path))
-    assert selected is not None
-    assert selected.skill == "specify"
-    assert selected.specify_pass == "slice"
-    assert selected.slice_id == "SLICE-01"
-    assert selected.capability == "system.core"
-    assert selected.spec_refs == ["docs/spec/core.md#REQ-01"]
-    assert "docs/spec/core.md" in selected.allowed_read
-    assert "docs/spec/**" not in selected.allowed_read
-    assert selected.path == builder.change_dir.relative_to(tmp_path).as_posix()
+    return builder
+
+
+def test_next_after_analyze_selects_specify_slice(tmp_path: Path, repo_root: Path):
+    builder = _analyzed(tmp_path, repo_root, "CHG-072", "Queue specify")
+    data, code = next_payload(tmp_path)
+    assert exit_code(data) == 0
+    assert data["skill"] == "specify"
+    assert data["requirement"] == {"id": "specified.slice", "owner": "worker", "unit": "SLICE-01"}
+    assert "system.core" in data["instruction"] and "docs/spec/core.md" in data["instruction"]
+    assert "docs/spec/core.md" in data["read"]
+    assert "docs/spec/**" not in data["read"]
+    assert data["path"] == builder.change_dir.relative_to(tmp_path).as_posix()
 
 
 def test_next_specify_json_omits_spec_tree(tmp_path: Path, repo_root: Path, capsys):
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-073", title="Specify json")
-        .step_intake()
-        .step_analyze()
-    )
-    builder._core_advance("analyzed")
     import json
 
+    builder = _analyzed(tmp_path, repo_root, "CHG-073", "Specify json")
     before = (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    ret = main(["next", str(tmp_path), "--step", "specify", "--json"])
+    ret = main(["next", str(builder.change_dir), "--json"])
     out, _ = capsys.readouterr()
     assert ret == 0
     data = json.loads(out)
-    selected = data["selected"]
-    assert selected["skill"] == "specify"
-    assert selected["specify_pass"] == "slice"
-    assert selected["slice_id"] == "SLICE-01"
-    assert "docs/spec/**" not in selected["allowed_read"]
-    assert "docs/spec/core.md" in selected["allowed_read"]
+    assert data["skill"] == "specify"
+    assert data["requirement"]["id"] == "specified.slice" and data["requirement"]["unit"] == "SLICE-01"
+    assert "docs/spec/**" not in data["read"]
+    assert "docs/spec/core.md" in data["read"]
+    assert "docs/spec/**" not in data["write"]
+    assert "docs/spec/core.md" in data["write"]
     assert (builder.change_dir / "change.yaml").read_text(encoding="utf-8") == before
 
 
 def test_next_specify_close_when_slices_specified(tmp_path: Path, repo_root: Path):
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-074", title="Specify close")
-        .step_intake()
-        .step_analyze()
-    )
-    builder._core_advance("analyzed")
+    """Every slice's Specify recorded (its bit; on the П1 storage a slice `state` record - a status
+    set by hand in the slice file is no bit), and no spec delta: the machine checks name it."""
+    builder = _analyzed(tmp_path, repo_root, "CHG-074", "Specify close")
     _set_slice_status(builder.change_dir, "SLICE-01", "specified")
-    selected = select_next(build_work_queue(tmp_path))
-    assert selected is not None
-    assert selected.specify_pass == "close"
-    assert selected.skill == "specify"
+    data, _ = next_payload(tmp_path)
+    assert data["requirement"]["id"] == "specified.slice"  # the hand-set status records nothing
+    record(builder.change_dir, builder.change_id, "state",
+           {"artifact": "slice", "id": "SLICE-01", "from": "draft", "to": "specified"})
+    data, _ = next_payload(tmp_path)
+    assert data["skill"] == "specify"
+    assert data["requirement"]["id"] == "specified.delta"
+    assert any("spec-delta.md is missing" in e for e in data["errors"])
 
 
 def test_next_human_specify_slice_skips_specified_gate(tmp_path: Path, repo_root: Path, capsys):
-    install(target_dir=tmp_path, framework_root=repo_root)
-    (
-        MockChangeBuilder(tmp_path, change_id="CHG-075", title="Human specify")
-        .step_intake()
-        .step_analyze()
-        ._core_advance("analyzed")
-    )
-    ret = main(["next", str(tmp_path), "--human", "--step", "specify"])
+    builder = _analyzed(tmp_path, repo_root, "CHG-075", "Human specify")
+    ret = main(["next", str(builder.change_dir), "--human"])
     out, _ = capsys.readouterr()
     assert ret == 0
-    assert "specify_pass: slice" in out
-    assert "slice_id: SLICE-01" in out
-    assert "Do not run `advance --gate specified` yet" in out
-    assert "docs/spec/**" not in out
+    assert "requirement: specified.slice (worker) unit SLICE-01" in out
+    assert "advance" not in out
+    assert "read: docs/spec/**" not in out
     assert "docs/spec/core.md" in out

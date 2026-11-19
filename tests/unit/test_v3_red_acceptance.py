@@ -308,11 +308,11 @@ def test_sec04_task_envelope_cannot_escape_slice(tmp_path: Path, repo_root: Path
     )
     task_file.write_text(expanded, encoding="utf-8")
 
-    item = select_next(build_work_queue(tmp_path))
-    assert item is None, "a task that expands its envelope must not be ready"
-
     errors = check_gate(builder.change_dir, "decomposed")
     assert errors, "decomposed gate must flag task paths outside the slice"
+
+    item = select_next(build_work_queue(tmp_path))
+    assert item is None, "a task that expands its envelope must not be ready"
 
 
 # ---------------------------------------------------------------- C-01 (P0)

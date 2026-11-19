@@ -6,6 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 from jsonschema.validators import validator_for
 
@@ -41,9 +42,22 @@ def _assert_valid_envelope(envelope: dict, repo_root: Path) -> None:
 
 
 def _next_json(product: Path, capsys) -> tuple[int, dict]:
+    """`next --json` (schema 2), with the write envelope it hands out as the leash's contract reads it:
+    `read`/`write` of the answer are that envelope (3.4 П9)."""
     ret = main(["next", str(product), "--json"])
     out, _ = capsys.readouterr()
-    return ret, json.loads(out)
+    data = json.loads(out)
+    unit = (data.get("requirement") or {}).get("unit")
+    data["envelope"] = {
+        "step": data["step"],
+        "change": data["change"],
+        "task": unit if isinstance(unit, str) and unit.startswith("TASK-") else None,
+        "write": data["write"],
+        "read": data["read"],
+    } if data.get("write") else None
+    return ret, data
+
+
 
 
 def _leash_json(product: Path, capsys, files: list[str] | None = None) -> tuple[int, dict]:
@@ -108,7 +122,8 @@ def test_next_json_intake_envelope_excludes_src(tmp_path: Path, repo_root: Path,
 
 def test_next_json_analyze_has_envelope_halt_null(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
-    MockChangeBuilder(tmp_path, change_id="CHG-090", title="Envelope").step_intake()
+    # E5 (3.4 П9): Analyze comes once Intake is recorded.
+    MockChangeBuilder(tmp_path, change_id="CHG-090", title="Envelope").step_intake()._core_advance("intake")
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 0
     assert data["halt"] is None

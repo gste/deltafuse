@@ -57,10 +57,13 @@ def test_a_star_in_a_change_glob_is_one_segment(product_at):
 def test_next_names_the_changes_own_directory(product_at):
     root, _ = product_at("converged")
     _second_change(root)
-    _, out = cli("next", root, "--json")
-    envelope = json.loads(out)["envelope"]
-    assert envelope["write"], envelope
-    assert all(not g.startswith("docs/changes/") or g.startswith(NEW + "/") for g in envelope["write"]), envelope
+    # The converged CHG-701 is still in docs/changes/ (its close is a Worker's `done`, picked first by
+    # id), so the second Change's envelope is asked of it directly (3.4 П9: `write` is the envelope).
+    _, out = cli("next", root / NEW, "--json")
+    data = json.loads(out)
+    assert data["change"] == "CHG-702-second"
+    assert data["write"], data
+    assert all(not g.startswith("docs/changes/") or g.startswith(NEW + "/") for g in data["write"]), data
 
 
 def test_a_converged_changes_verify_envelope_is_closed(product_at):

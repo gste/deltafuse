@@ -32,6 +32,19 @@ def _next(product: Path):
     return select_next(build_work_queue(product))
 
 
+def _answer(product: Path) -> dict:
+    """`deltafuse next --json` (schema 2) for the product."""
+    from deltafuse.core.protocol import next_payload
+
+    return next_payload(product)[0]
+
+
+def _gate_holds(product: Path, gate: str) -> bool:
+    """`next` names no requirement: every one of `gate` holds and `done` would record it."""
+    data = _answer(product)
+    return data["gate"] == gate and data["requirement"] is None and data["do"][-1].startswith("deltafuse done ")
+
+
 def _oracle(product: Path, task_id: str) -> str:
     """A public oracle: the task's feature flag in src/core.py."""
     name = task_id.lower().replace("-", "_")
@@ -84,8 +97,7 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
         )
         assert red.authentic, red.payload
         set_artifact_status(change, status="declared", task_id=task_id)
-    selected = _next(tmp_path)
-    assert selected.skill == "declare" and "close the declaring gate" in selected.reason
+    assert _gate_holds(tmp_path, "declared")
     assert check_gate(change, "declaring") == []
     assert advance_change(change, "declaring")["to"] == "declared"
 
@@ -109,7 +121,8 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
     # the code the gate closes over: the queue sends the Worker to re-run it.
     selected = _next(tmp_path)
     assert (selected.skill, selected.task) == ("implement", "TASK-001")
-    assert "re-run it on the current tree" in selected.reason
+    assert _answer(tmp_path)["requirement"]["id"] == "implemented.current"
+    assert "record it again on the current tree" in selected.reason
     assert any("re-run it on the current tree" in e for e in check_gate(change, "implemented"))
     for phase in ("green", "regression"):
         run_evidence(
@@ -119,8 +132,7 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
             argv=[sys.executable, oracles["TASK-001"]],
             changed_paths=["src/core.py"],
         )
-    selected = _next(tmp_path)
-    assert selected.skill == "implement" and "close the implemented gate" in selected.reason
+    assert _gate_holds(tmp_path, "implemented")
     assert check_gate(change, "implemented") == []
     assert advance_change(change, "implemented")["to"] == "implemented"
 
@@ -141,8 +153,10 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
     assert advance_change(change, "converged")["to"] == "converged"
 
     assert receipt_chain_errors(tmp_path, change) == []
-    remaining = _next(tmp_path)
-    assert remaining is None or remaining.change_id != "CHG-990"
+    # 3.4 П9: a converged Change still in docs/changes/ is named for its close, not dropped (O7).
+    remaining = _answer(tmp_path)
+    assert remaining["change"] == "CHG-990" and remaining["requirement"] is None
+    assert "moves it to the archive" in remaining["instruction"]
 
 
 def test_bugfix_goes_from_analyzed_to_decomposed_through_the_core(tmp_path: Path, repo_root: Path):
@@ -155,8 +169,9 @@ def test_bugfix_goes_from_analyzed_to_decomposed_through_the_core(tmp_path: Path
     builder = MockChangeBuilder(tmp_path, change_id="CHG-991", title="Bug").step_intake(intent="bugfix").step_analyze()
     assert advance_change(builder.change_dir, "analyzed")["to"] == "analyzed"
 
-    selected = _next(tmp_path)
-    assert selected.skill == "decompose"
+    # Specify is not needed (a bugfix on an unchanged specification): its gate holds as it stands,
+    # and `done` records it `skipped` on the way to Decompose.
+    assert _gate_holds(tmp_path, "specified")
     builder._core_advance = lambda gate: None  # the Worker writes tasks; the Core advances
     builder.step_decompose()
     assert check_gate(builder.change_dir, "decomposed") == []
@@ -188,7 +203,7 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
     assert (selected.skill, selected.task) == ("declare", "TASK-001")
     run_evidence(change, phase="red", task="TASK-001", argv=oracle, changed_paths=["docs/ops/runbook.md"])
     set_artifact_status(change, status="declared", task_id="TASK-001")
-    assert "close the declaring gate" in _next(tmp_path).reason
+    assert _gate_holds(tmp_path, "declared")
     advance_change(change, "declaring")
 
     assert (_next(tmp_path).skill, _next(tmp_path).task) == ("implement", "TASK-001")
@@ -196,7 +211,7 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
     runbook.write_text("RUNBOOK\n", encoding="utf-8")
     run_evidence(change, phase="green", task="TASK-001", argv=oracle, changed_paths=["docs/ops/runbook.md"])
     set_artifact_status(change, status="implemented", task_id="TASK-001")
-    assert "close the implemented gate" in _next(tmp_path).reason
+    assert _gate_holds(tmp_path, "implemented")
     advance_change(change, "implemented")
 
     assert _next(tmp_path).skill == "verify"

@@ -55,7 +55,10 @@ def test_reopening_after_the_implemented_gate_returns_the_change_to_declared(tmp
     # The step `next` names can be carried out: Red again, declared again, then implemented again.
     record_red(change)
     set_artifact_status(change, status="declared", task_id="TASK-001")
-    assert select_next(build_work_queue(tmp_path)).step == "implement"
+    # 3.4 П9: the reopen voided the `declared` gate; with the new Red it holds again and `done`
+    # records it before Implement.
+    again = select_next(build_work_queue(tmp_path))
+    assert (again.step, again.gate) == ("declare", "declared") and "holds" in again.reason
     set_artifact_status(change, status="implemented", task_id="TASK-001")
     assert receipt_chain_errors(tmp_path, change) == []
 

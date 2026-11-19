@@ -10,8 +10,20 @@ from jsonschema.validators import validator_for
 
 from deltafuse.cli import main
 from deltafuse.core.installer import install
-from tests.fixtures.change_builder import MockChangeBuilder
+from tests.fixtures.change_builder import MockChangeBuilder, record
 from tests.unit.test_queue import _write_proposed_dec
+
+
+def _specify_done(builder: MockChangeBuilder) -> None:
+    """Every slice specified (its Specify bit, on the П1 storage a slice `state` record) and a
+    spec delta proposed: what the human's verdict waits for."""
+    (builder.change_dir / "spec-delta.md").write_text(
+        f"---\nchange: {builder.change_id}\nstatus: proposed\nslices: [SLICE-01]\nadded: []\n"
+        "modified: []\nremoved: []\n---\n\n# Spec Delta\nDetails\n",
+        encoding="utf-8",
+    )
+    record(builder.change_dir, builder.change_id, "state",
+           {"artifact": "slice", "id": "SLICE-01", "from": "draft", "to": "specified"})
 
 
 def _halt_schema(repo_root: Path) -> dict:
@@ -62,15 +74,14 @@ def test_next_json_done_halt_matches_contract(tmp_path: Path, repo_root: Path, c
 
 def test_next_json_decision_halt_matches_contract(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-080", title="Halt dec").step_intake()
-    builder._update_change_yaml({"status": "blocked-on-decision"})
+    MockChangeBuilder(tmp_path, change_id="CHG-080", title="Halt dec").step_intake()
     _write_proposed_dec(tmp_path, "CHG-080", title="Pick a store")
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 1
     halt = data["halt"]
     assert halt["kind"] == "decision"
     _assert_valid_halt(halt, repo_root)
-    assert data["envelope"] is None
+    assert data["write"] == [] and data["do"] == []
     assert any("deltafuse decide" in (row["command"] or "") and "--decision" in (row["command"] or "") for row in halt["choices"])
 
 
@@ -79,27 +90,34 @@ def test_next_json_spec_halt_matches_contract(tmp_path: Path, repo_root: Path, c
     builder = MockChangeBuilder(tmp_path, change_id="CHG-081", title="Halt spec").step_intake().step_analyze()
     # specification-proposed is reached from analyzed (intake + analyzed receipts).
     builder._core_advance("analyzed")
-    builder._update_change_yaml({"status": "specification-proposed"})
+    _specify_done(builder)
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 1
+    assert data["requirement"] == {"id": "specified.verdict", "owner": "human", "unit": None}
     halt = data["halt"]
     assert halt["kind"] == "spec"
     _assert_valid_halt(halt, repo_root)
-    assert data["envelope"] is None
+    assert data["write"] == [] and data["do"] == []
     assert any("--spec" in (row["command"] or "") for row in halt["choices"])
 
 
 def test_next_json_blocked_halt_matches_contract(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-083", title="Halt blocked").step_through_decompose()
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: pending", "status: blocked"), encoding="utf-8")
+    # A task is blocked by the Worker's record (`done --blocked`; on the П1 storage a task `state`
+    # record), not by a status in its file (3.4 П9).
+    record(builder.change_dir, builder.change_id, "state",
+           {"artifact": "task", "id": "TASK-001", "from": "pending", "to": "blocked"})
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 1
+    assert data["requirement"]["id"] == "open.blocked"
     halt = data["halt"]
     assert halt["kind"] == "blocked"
     _assert_valid_halt(halt, repo_root)
-    assert all(row["command"] is None for row in halt["choices"])
+    # Contract v1 addition (3.4 П9): a blocked halt names the `decide` that answers it.
+    commands = [row["command"] for row in halt["choices"] if row["command"]]
+    assert any("--task TASK-001 --status cancelled" in c for c in commands)
+    assert any("--task TASK-001 --status reopened" in c for c in commands)
 
 
 def test_halt_schema_rejects_push_and_inspect_command(repo_root: Path):
@@ -126,7 +144,7 @@ def test_ready_step_has_null_halt(tmp_path: Path, repo_root: Path, capsys):
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 0
     assert data["halt"] is None
-    assert data["selected"]["skill"] == "analyze"
+    assert data["skill"] == "intake" and data["requirement"]["owner"] == "worker"
 
 
 def test_installer_adapters_do_not_vendor_oracle(tmp_path: Path, repo_root: Path):
@@ -151,6 +169,8 @@ def _spec_halt_product(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-082", title="Halt human check").step_intake().step_analyze()
     builder._core_advance("analyzed")
+    _specify_done(builder)
+    # The П1 `decide` still answers only a proposed Change (until step 5).
     builder._update_change_yaml({"status": "specification-proposed"})
     return builder
 

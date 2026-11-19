@@ -1,6 +1,6 @@
 """One run of the write leash: the diff since a base against the covering envelopes.
 
-`deltafuse leash` and `deltafuse advance` share it. The leash used to be a
+`deltafuse leash` and the gate records share it. The leash used to be a
 command the Worker chose to run (or a git hook that only fires on commit), and no
 gate asked whether it had run, so an unwatched write envelope was the default
 (audit F7). `advance` now runs the same check itself, before it writes the
@@ -40,13 +40,7 @@ from deltafuse.core.leash import (
     step_base,
     verdict_leash_mode,
 )
-from deltafuse.core.queue import (
-    QueueError,
-    build_work_queue,
-    load_product_root,
-    queue_snapshot,
-    select_next,
-)
+from deltafuse.core.queue import QueueError, load_product_root
 
 
 def run_leash(
@@ -135,16 +129,17 @@ def run_leash(
     envelope_base = ENVELOPE_BASE.set(base or "HEAD")
     try:
         with config_as_of(root, base_config) if base_config is not None else contextlib.nullcontext():
-            queue = build_work_queue(target, only_change=only)
-            selected = select_next(queue)
-            snapshot = queue_snapshot(queue, selected=selected, product_root=root)
-            envelope = snapshot.get("envelope")
-            halt = snapshot.get("halt")
+            from deltafuse.core.leash import build_envelope
+            from deltafuse.core.protocol import ready_items
+
+            # The step every active Change is on, from the gate table (3.4 П9).
+            items, halted = ready_items(root, only)
+            envelope = build_envelope(items[0], root) if items else None
             # Ready envelopes name only the next step; the receipt chain adds the
             # steps already worked since the base, so a finished step's writes
             # are not judged against the step after it. A halt stops new work,
             # not the record of work done, so the chain applies either way.
-            covering = collect_ready_envelopes(queue, root, halt, head=head) + collect_chain_envelopes(
+            covering = collect_ready_envelopes(items, root, halted, head=head) + collect_chain_envelopes(
                 root, base=base, dirty=dirty, head=head
             )
             errors = check_paths(

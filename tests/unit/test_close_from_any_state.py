@@ -85,7 +85,10 @@ def test_the_other_verdicts_keep_their_conditions(tmp_path: Path, repo_root: Pat
         apply_decision(done.change_dir, status="rejected", close=True, note="too late")
 
 
-@pytest.mark.parametrize("close_gate_first", [False, True])
+@pytest.mark.parametrize("close_gate_first", [
+    False,
+    True,
+])
 def test_the_no_op_path_halts_with_a_command_that_closes_it(tmp_path: Path, repo_root: Path, close_gate_first: bool):
     builder = _at(tmp_path, repo_root, "decomposed", cid="CHG-782")
     change = builder.change_dir
@@ -96,8 +99,11 @@ def test_the_no_op_path_halts_with_a_command_that_closes_it(tmp_path: Path, repo
         assert advance_change(change, "declaring")["to"] == "declared"
     queue = build_work_queue(tmp_path)
     assert not queue.ready, [item.reason for item in queue.ready]
-    reason = queue.blocked[0].reason
-    assert "every task is closed" in reason and "--close --status not-reproduced" in reason
+    assert "every task is closed" in queue.blocked[0].reason
+    from deltafuse.core.protocol import next_payload
+
+    halt = next_payload(tmp_path)[0]["halt"]
+    assert any("--close --status not-reproduced" in (c["command"] or "") for c in halt["choices"])
 
     closed = apply_decision(change, status="not-reproduced", close=True, note="the behaviour already exists")
     assert closed["change_status"] == "not-reproduced"

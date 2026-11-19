@@ -19,7 +19,8 @@ import pytest
 
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue, select_next
+from deltafuse.core import gates
+from deltafuse.core.protocol import exit_code, next_payload
 from deltafuse.core.transitions import TransitionError, set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
 
@@ -48,23 +49,25 @@ def _already_green_red(tmp_path: Path, builder: MockChangeBuilder) -> None:
         builder.change_dir,
         phase="red",
         task="TASK-001",
-        argv=[sys.executable, "tests/test_task-001.py"],
+        # The product's runner, which reports its tests: the package check (open.package) refuses a
+        # bare interpreter's record before any gate requirement is read (3.4 П9).
+        argv=[sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_task-001.py"],
         changed_paths=["tests/test_task-001.py"],
     )
     assert red.payload["result"] == "already-green"
 
 
 def test_a_task_already_met_is_named_by_the_queue_and_superseded(tmp_path: Path, repo_root: Path):
+    """3.4 П9: superseded is a fact the Core computes (an already-green Red on a task that changes no
+    requirement), not a status the Worker sets - declare never selects that task again."""
     builder = _decomposed(tmp_path, repo_root, delta="none")
     _already_green_red(tmp_path, builder)
 
-    item = select_next(build_work_queue(tmp_path))
-    assert item is not None and item.step == "declare" and item.task == "TASK-001"
-    assert "--task TASK-001 --status superseded" in item.reason  # a new step learns the way out
-
-    set_artifact_status(builder.change_dir, status="superseded", task_id="TASK-001")
-    after = select_next(build_work_queue(tmp_path))
-    assert not (after is not None and after.task == "TASK-001" and after.step == "declare")
+    assert gates.Ctx(builder.change_dir).task_state("TASK-001") == "superseded"
+    data, _ = next_payload(tmp_path)
+    assert not (data["step"] == "declare" and (data["requirement"] or {}).get("unit") == "TASK-001")
+    # Its only task is superseded, so nothing is left to implement: the human closes the Change (E6).
+    assert data["requirement"]["id"] == "declared.live" and data["halt"]["kind"] == "blocked"
 
 
 def test_superseded_needs_an_already_green_red(tmp_path: Path, repo_root: Path):
@@ -79,10 +82,11 @@ def test_a_task_that_promised_a_delta_halts_for_the_human(tmp_path: Path, repo_r
 
     with pytest.raises(TransitionError, match="the human's to settle"):
         set_artifact_status(builder.change_dir, status="superseded", task_id="TASK-001")
-    queue = build_work_queue(tmp_path)
-    assert not any(i.step == "declare" and i.task == "TASK-001" for i in queue.ready)
-    halt = [i for i in queue.blocked if i.task == "TASK-001"]
-    assert halt and "The human decides" in halt[0].reason and "--status cancelled" in halt[0].reason
+    data, code = next_payload(tmp_path)
+    assert exit_code(data) == 1
+    assert data["requirement"] == {"id": "declared.contradiction", "owner": "human", "unit": "TASK-001"}
+    assert "The human decides" in data["instruction"]
+    assert any("--task TASK-001 --status cancelled" in (row["command"] or "") for row in data["halt"]["choices"])
 
 
 def test_the_evidence_command_names_the_way_out(tmp_path: Path, repo_root: Path):
@@ -106,9 +110,9 @@ def test_a_blocked_task_halts_the_queue_and_says_why(tmp_path: Path, repo_root: 
     builder = _decomposed(tmp_path, repo_root, delta="added")
     record_green_attempt(builder.change_dir, "TASK-001")
     set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
-    queue = build_work_queue(tmp_path)
-    assert not queue.ready
-    assert queue.blocked and "waits for the human" in queue.blocked[0].reason
+    data, _ = next_payload(tmp_path)
+    assert exit_code(data) == 1 and data["requirement"]["id"] == "open.blocked"
+    assert "waits for the human" in data["instruction"]
 
 
 def test_red_is_not_taken_again_after_declare(tmp_path: Path, repo_root: Path):

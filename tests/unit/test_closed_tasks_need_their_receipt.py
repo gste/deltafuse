@@ -62,10 +62,10 @@ def test_a_task_closed_by_hand_stops_the_gates_and_the_queue(tmp_path: Path, rep
     change = builder.change_dir
     _hand_set(change / "tasks" / "TASK-002.md", status=closed)
 
-    blocked = build_work_queue(tmp_path).blocked
-    assert blocked and "TASK-002" in blocked[0].reason and closed in blocked[0].reason
-
     builder.step_declare("TASK-001")
+    # 3.4 П9: a status written by hand closes nothing - `next` still sends TASK-002 to Declare.
+    ready = build_work_queue(tmp_path).ready
+    assert ready and (ready[0].step, ready[0].task) == ("declare", "TASK-002")
     errors = check_gate(change, "declaring")
     assert any("TASK-002" in e and f"'{closed}'" in e for e in errors), errors
     with pytest.raises(TransitionError, match="TASK-002"):

@@ -108,14 +108,12 @@ def test_next_json_implement_envelope_names_the_module(tmp_path: Path, repo_root
     builder = _module_product(tmp_path, repo_root, ["svc/src/**"])
     builder.step_decompose(tasks=[MODULE_TASK]).step_declare()
     builder._core_advance("declaring")
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: declared", "status: implementing"), encoding="utf-8")
     assert main(["next", str(tmp_path), "--json"]) == 0
     data = json.loads(capsys.readouterr()[0])
-    envelope = data["envelope"]
-    assert envelope["step"] == "implement"
-    assert "svc/src/**" in envelope["read"] and "src/**" not in envelope["read"]
-    assert "svc/src/main/java/A.java" in envelope["write"]
+    # 3.4 П9: `read`/`write` of the answer are the step's envelope.
+    assert data["step"] == "implement" and data["requirement"]["unit"] == "TASK-001"
+    assert "svc/src/**" in data["read"] and "src/**" not in data["read"]
+    assert "svc/src/main/java/A.java" in data["write"]
 
 
 def test_the_module_change_passes_decomposed(tmp_path: Path, repo_root: Path):

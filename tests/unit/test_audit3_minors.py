@@ -69,13 +69,17 @@ def test_next_names_the_archive_of_a_converged_change(tmp_path: Path, repo_root:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-354", title="Done").step_intake().step_analyze()
     builder.step_specify().step_decompose().step_declare().step_implement().step_verify()
-    main(["next", str(tmp_path)])
+    # O7: `next` named no step for a converged Change left in docs/changes/. Now its close is the
+    # Worker's next requirement, by command (3.4 П9: `done` moves it to the archive).
+    assert main(["next", str(tmp_path)]) == 0
     out, err = capsys.readouterr()
     rel = builder.change_dir.relative_to(tmp_path).as_posix()
-    assert f"deltafuse archive {rel}" in out + err
+    assert f"deltafuse done {rel}" in out
     main(["next", str(tmp_path), "--json"])
     payload = json.loads(capsys.readouterr()[0])
-    assert any(f"deltafuse archive {rel}" in w for w in payload["warnings"]), payload["warnings"]
+    assert payload["change"] == "CHG-354" and payload["halt"] is None
+    assert payload["do"] == [f"deltafuse done {rel}"]
+    assert "archive" in payload["instruction"]
 
 
 # --- control characters in a stored path ----------------------------------------------------------

@@ -62,8 +62,12 @@ def test_the_worker_cannot_leave_blocked(tmp_path: Path, repo_root: Path):
         set_artifact_status(builder.change_dir, status="pending", task_id="TASK-001")
     assert "--task TASK-001 --status reopened" in str(exc_info.value)
     assert builder.task_status() == "blocked"
-    reason = build_work_queue(tmp_path).blocked[0].reason
-    assert "--status cancelled" in reason and "--status reopened" in reason
+    assert "is blocked" in build_work_queue(tmp_path).blocked[0].reason
+    from tests.unit.test_gap_reopen import _halt_commands
+
+    commands = _halt_commands(tmp_path)
+    assert any("--task TASK-001 --status cancelled" in c for c in commands)
+    assert any("--task TASK-001 --status reopened" in c for c in commands)
 
 
 def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_root: Path):
@@ -90,7 +94,8 @@ def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_r
     assert _red(tmp_path, builder, FIXED_ORACLE).payload["result"] == "expected-failure"
     set_artifact_status(change, status="declared", task_id="TASK-001")
     ready = build_work_queue(tmp_path).ready
-    assert ready and ready[0].step == "implement"
+    # The reopen voided `declared` (3.4 П9): with the Red back, that gate holds and is recorded again.
+    assert ready and ready[0].step == "declare" and "holds" in ready[0].reason
     with pytest.raises(EvidenceRunError, match="Red is not taken again"):
         _red(tmp_path, builder, FIXED_ORACLE)
     # The archive sits outside evidence/: no gate reads it as a live record.

@@ -73,7 +73,9 @@ def test_a_bugfix_that_adds_a_requirement_does_not_skip_specify(tmp_path: Path, 
     """The reproduction with an honest label: `bugfix` from Intake on, no spec-delta.md, and the
     requirement written straight into docs/spec."""
     builder = _analyzed(tmp_path, repo_root, intent="bugfix")
-    assert select_next(build_work_queue(tmp_path)).step == "decompose"
+    # 3.4 П9: Specify is not needed - its gate holds as it stands (`done` records it skipped).
+    first = select_next(build_work_queue(tmp_path))
+    assert first.gate == "specified" and first.specify_pass is None and "holds" in first.reason
     spec = tmp_path / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + NEW_REQUIREMENT, encoding="utf-8")
     _tasks_without_advance(builder)
@@ -82,7 +84,8 @@ def test_a_bugfix_that_adds_a_requirement_does_not_skip_specify(tmp_path: Path, 
     assert any("docs/spec/** changed since this Change's Intake" in e and "docs/spec/core.md (modified)" in e for e in errors), errors
     with pytest.raises(TransitionError, match="docs/spec"):
         advance_change(builder.change_dir, "decomposed")
-    assert select_next(build_work_queue(tmp_path)).step == "specify"
+    after = select_next(build_work_queue(tmp_path))
+    assert after.step == "specify" and after.specify_pass == "slice"  # the spec moved: Specify is needed
 
 
 def test_a_specification_edit_in_analyze_is_still_seen(tmp_path: Path, repo_root: Path):

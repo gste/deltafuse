@@ -40,11 +40,13 @@ def test_a_hand_set_status_halts_the_queue(tmp_path: Path, repo_root: Path, stat
     builder._update_change_yaml({"status": status})
 
     assert receipt_chain_errors(tmp_path, builder.change_dir)
+    # 3.4 П9: `next` reads the Change from its records, so the hand-set status neither ends nor
+    # blocks it - it is where its last gate left it (Implement), and `next` does not read as "done".
     for queue in (build_work_queue(tmp_path), build_work_queue(tmp_path, only_change=builder.change_dir)):
-        assert not queue.ready
-        assert queue.blocked and status in queue.blocked[0].reason, queue.blocked
-    # `next` does not read as "done", and no Core command builds on the status.
-    assert main(["next", str(tmp_path)]) == 1
+        assert not queue.blocked
+        assert queue.ready and (queue.ready[0].gate, queue.ready[0].task) == ("implemented", "TASK-001")
+    assert main(["next", str(tmp_path)]) == 0
+    # No Core command builds on the status.
     with pytest.raises(ArchivalError):
         archive_change(builder.change_dir, repo_root=tmp_path)
     with pytest.raises(TransitionError):
@@ -55,8 +57,9 @@ def test_a_change_the_core_converged_is_still_done(tmp_path: Path, repo_root: Pa
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-761", title="Done").step_through_decompose()
     builder.step_declare().step_implement().step_verify()
+    # Converged and not archived: `next` names the archive as the step left (O7, 3.4 П9).
     queue = build_work_queue(tmp_path)
-    assert not queue.ready and not queue.blocked
+    assert not queue.blocked and queue.ready[0].change_id == "CHG-761" and "archive" in queue.ready[0].reason
     assert receipt_chain_errors(tmp_path, builder.change_dir) == []
 
 

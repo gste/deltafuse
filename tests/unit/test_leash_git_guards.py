@@ -56,7 +56,8 @@ def product(tmp_path: Path, repo_root: Path, *, intake: bool = True) -> Path:
     git(root, "add", "-A")
     git(root, "commit", "-q", "--no-verify", "-m", "scaffold")
     if intake:
-        MockChangeBuilder(root, change_id="CHG-001", title="t").step_intake()
+        # Intake closed (3.4 П9: Intake is a step of its own), so the ready step is Analyze.
+        MockChangeBuilder(root, change_id="CHG-001", title="t").step_intake()._core_advance("intake")
         git(root, "add", "-A")
         git(root, "commit", "-q", "--no-verify", "-m", "intake")
     sync_leash_hook(root, "enforce")

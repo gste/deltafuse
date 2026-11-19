@@ -100,10 +100,10 @@ def test_hand_edited_status_without_receipt_halts_the_queue(
     _write_status(builder.change_dir, "specified")
     assert receipt_mismatch(tmp_path, builder.change_dir) is not None
 
+    # 3.4 П9: `next` reads the Change's position from its records, not from change.yaml: the
+    # hand-written status moves nothing - the Change is where its last gate left it.
     queue = build_work_queue(tmp_path)
-    assert queue.blocked, "hand-edited status must halt the Change"
-    blocked = queue.blocked[0]
-    assert "chain" in blocked.reason or "receipt" in blocked.reason
+    assert not queue.blocked and queue.ready[0].gate == "specified"
 
 
 def test_crash_between_receipt_and_status_write_is_resumable(
@@ -162,8 +162,9 @@ def test_hand_set_advanced_status_is_rejected_in_every_state(
         _write_status(builder.change_dir, status)
 
         assert receipt_mismatch(tmp_path, builder.change_dir) is not None, status
-        queue = build_work_queue(tmp_path)
-        assert queue.blocked, status
+        # 3.4 П9: `next` answers from the records (none: Intake), never from the hand-set status.
+        queue = build_work_queue(tmp_path, only_change=builder.change_dir)
+        assert queue.ready and queue.ready[0].gate == "intake", status
         with pytest.raises(TransitionError, match="chain invalid"):
             advance_change(builder.change_dir, "intake")
         assert check_gate(builder.change_dir, "intake"), status

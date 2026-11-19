@@ -15,26 +15,13 @@ from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.layout import validate_product_layout
 from deltafuse.core.board import BoardError, build_board_snapshot
 from deltafuse.core.analyze import CoverageError, claim_trace_warnings, write_coverage
-from deltafuse.core.queue import (
-    QueueError,
-    build_work_queue,
-    format_human_blocked_queue,
-    format_human_guide,
-    format_item,
-    format_queue,
-    intake_sources_pending,
-    load_product_root,
-    product_warnings,
-    queue_snapshot,
-    select_next,
-)
+from deltafuse.core.queue import QueueError, load_product_root
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core import gate_password
 from deltafuse.core.transitions import TransitionError, advance_change, gate_order_errors
 from deltafuse.core.transitions import already_green_advice, set_artifact_status
 from deltafuse.core.leash import LeashError, load_leash_mode
 from deltafuse.core.leash_run import run_leash
-from deltafuse.core.steps import step_names
 from deltafuse.core.context import tokenizer_config
 
 
@@ -472,16 +459,17 @@ def _main(argv: list[str] | None = None) -> int:
     cov_parser.add_argument("change_path", help="Path to Change package directory")
 
     # next / work queue (WK-003)
-    next_parser = subparsers.add_parser("next", help="Select the next ready lifecycle step (no LLM)")
+    next_parser = subparsers.add_parser(
+        "next", help="The first requirement that does not hold, and whose it is (no LLM, read only)"
+    )
     next_parser.add_argument("path", nargs="?", default=".",
                              help="Product root or Change package directory (default: current dir)")
-    next_parser.add_argument("--list", action="store_true", help="Print the full ready/blocked queue")
-    next_parser.add_argument("--json", action="store_true", help="Write a JSON snapshot to stdout")
+    next_parser.add_argument("--json", action="store_true", help="Write the answer as JSON (schema 2)")
+    next_parser.add_argument("--human", action="store_true", help="Write the same answer as text")
     next_parser.add_argument(
-        "--human", action="store_true",
-        help="Print a checklist from the step contract (same files, not a second process)",
+        "--explain", action="store_true",
+        help="With a Change directory: every gate and each requirement's answer (read only)",
     )
-    next_parser.add_argument("--step", choices=list(step_names()), help="Only select this step")
 
     decide_parser = subparsers.add_parser(
         "decide", help="Apply a Human Gate choice after the human answers (no LLM, no auto-accept)"
@@ -808,70 +796,36 @@ def _main(argv: list[str] | None = None) -> int:
         return 0
 
     elif args.command == "next":
+        from deltafuse.core.protocol import ProtocolError, exit_code, explain, next_payload, render_explain, render_text
+
         target = Path(args.path)
-        mode = "list" if args.list else "json" if args.json else "human" if args.human else "select"
+        mode = "explain" if args.explain else "json" if args.json else "human" if args.human else "text"
+        if args.explain:
+            if not (target.resolve() / "change.yaml").is_file():
+                return _fail(target, "next --explain", "give it a Change directory", 2, cmd="next", mode=mode)
+            data = explain(target)
+            _journal(target, cmd="next", ok=True, mode=mode, change=data["change"])
+            print(json.dumps(data, ensure_ascii=False, indent=2) if args.json else render_explain(data))
+            return 0
         try:
-            only = target.resolve() if (target.resolve() / "change.yaml").is_file() else None
-            queue = build_work_queue(target, only_change=only)
-        except QueueError as ex:
-            return _fail(target, "Next failed", ex, 2, cmd="next", ok=False, mode=mode)
-        selected = select_next(queue, step=args.step)
-        had_item = selected is not None
-        if (
-            args.step is None
-            and selected is not None
-            and selected.step == "intake"
-            and not (
-                selected.intake_pending
-                if selected.intake_pending is not None
-                else intake_sources_pending(load_product_root(target))
-            )
-        ):
-            # ref-m03-347 (2026-10-07): after the archive, `next` named a ready intake step
-            # (intake_pending false) next to a "done" halt; the verify skill says to execute a
-            # ready step, and the reference opened CHG-002 from the request CHG-001 had just
-            # delivered. With no intake waiting there is no ready step to name.
-            selected = None
-        scope = target if only is None else only
+            data, root = next_payload(target)
+        except ProtocolError as ex:
+            return _fail(target, "Next failed", ex, 2, cmd="next", mode=mode)
+        code = exit_code(data)
+        requirement = data.get("requirement") or {}
         _journal(
-            scope,
-            cmd="next",
-            ok=True if mode in {"list", "json"} else selected is not None,
-            mode=mode,
-            skill=selected.skill if selected is not None else None,
-            step=selected.step if selected is not None else None,
-            change=selected.change_id if selected is not None else None,
-            empty=selected is None,
+            target, cmd="next", ok=code == 0, mode=mode, step=data.get("step"), change=data.get("change"),
+            requirement=requirement.get("id"), owner=requirement.get("owner"),
+            halt=(data.get("halt") or {}).get("kind"),
         )
-        guide = (
-            format_human_guide(selected, load_product_root(scope))
-            if selected is not None
-            else format_human_blocked_queue(queue)
-        )
-        if not args.json:
-            # FW-13, O7: every text mode says what the --json snapshot carries in `warnings` - a
-            # missing hook, a converged Change that is not archived - on stderr.
-            for warning in product_warnings(load_product_root(scope)):
-                print(f"deltafuse: warning: {warning}", file=sys.stderr)
         if args.json:
-            payload = queue_snapshot(queue, selected=selected, product_root=load_product_root(scope))
-            if args.human:
-                payload["guide"] = guide
-            print(json.dumps(payload, ensure_ascii=False, indent=2))
-        elif args.human:
-            if selected is not None:
-                print(guide)
-            else:
-                print(guide, file=sys.stderr)
-        elif args.list:
-            print(format_queue(queue))
-        elif selected is not None:
-            print(format_item(selected))
+            print(json.dumps(data, ensure_ascii=False, indent=2))
         else:
-            print("No ready work.", file=sys.stderr)
-            print(format_queue(queue), file=sys.stderr)
-            print("To start a new Change: /intake", file=sys.stderr)
-        return 0 if had_item else 1
+            # FW-13: every text mode says what the --json answer carries in `warnings`, on stderr.
+            for warning in data.get("warnings") or []:
+                print(f"deltafuse: warning: {warning}", file=sys.stderr)
+            print(render_text(data))
+        return code
 
     elif args.command == "decide":
         target = Path(args.path)

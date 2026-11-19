@@ -778,13 +778,13 @@ def task_at_decompose(
 
 
 def collect_ready_envelopes(
-    queue: Any, product_root: Path, halt: Any, *, head: str | None = None
+    items: list[Any], product_root: Path, halted: bool, *, head: str | None = None
 ) -> list[dict[str, Any]]:
-    """Envelopes of ready Worker steps. Empty when through-mode is halted."""
-    if halt is not None:
+    """Envelopes of the Worker steps the active Changes are on. Empty when `next` halts."""
+    if halted:
         return []
     out: list[dict[str, Any]] = []
-    for item in getattr(queue, "ready", []) or []:
+    for item in items:
         if (item.step in _TASK_STEPS and item.task_path and item.change_id
                 and not task_declared_in_time(product_root, item.change_id, item.task_path, head=head)):
             continue  # FW-3: a task added after Decompose closed opens nothing

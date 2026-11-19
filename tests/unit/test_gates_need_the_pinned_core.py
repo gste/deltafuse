@@ -63,7 +63,7 @@ def test_a_drifted_pin_stops_gates_state_next_and_evidence(tmp_path: Path, repo_
 
     for queue in (build_work_queue(tmp_path), build_work_queue(tmp_path, only_change=change)):
         assert not queue.ready
-        assert queue.blocked and "lock" in queue.blocked[0].reason
+        assert queue.blocked and "not the one the product pins" in queue.blocked[0].reason
     capsys.readouterr()
     assert main(["next", str(tmp_path)]) == 1
     assert main(["evidence", str(change), "--phase", "green", "--task", "TASK-001", "--", "python", "-c", "pass"]) == 2

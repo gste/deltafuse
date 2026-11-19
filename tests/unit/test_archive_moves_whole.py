@@ -101,7 +101,9 @@ def test_a_move_that_fails_archives_nothing(tmp_path: Path, repo_root: Path, mon
     assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"] == "converged"
     assert _archives(tmp_path) == []
     assert receipt_chain_errors(tmp_path, change) == []
-    assert not build_work_queue(tmp_path).blocked
+    # `next` names the archive that is left, as a Worker's step (O7, 3.4 П9).
+    queue = build_work_queue(tmp_path)
+    assert not queue.blocked and queue.ready[0].change_id == "CHG-831" and "archive" in queue.ready[0].reason
     # ... and the second attempt goes through.
     assert archive_change(change, repo_root=tmp_path).is_dir() and not change.exists()
 

@@ -157,9 +157,10 @@ def test_two_branches_each_archive_a_change_and_merge_clean(tmp_path: Path):
     _chains_intact(root)
     assert len([r for r in receipts.product_records(root) if r["kind"] == "decide"]) == 2
     code, out = cli("next", root, "--json", check=False)
-    queue = json.loads(out[out.index("{"):out.rindex("}") + 1])
-    # Nothing halted: no Change is blocked, the only halt is "no work left".
-    assert code == 0 and queue["blocked"] == [] and (queue["halt"] or {}).get("kind") in (None, "done"), out
+    answer = json.loads(out[out.index("{"):out.rindex("}") + 1])
+    # Nothing halted: no Change is active or waits, the only halt is "no work left".
+    assert code == 0 and answer["change"] is None and answer["waiting"] == [], out
+    assert (answer["halt"] or {}).get("kind") in (None, "done"), out
     change = _new(root, "CHG-004", "gamma")
     assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"] == "analyzing"
 
@@ -207,9 +208,9 @@ def test_active_changes_merge_mid_implement_and_both_go_on(tmp_path: Path):
     # write set per Change and П3's sibling Red as an expected failure: `advance` judges the whole
     # dirty tree against one Change, and each regression runs the other's Red.)
     code, out = cli("next", root, "--json", check=False)
-    queue = json.loads(out[out.index("{"):out.rindex("}") + 1])
-    ready = {(item["change_id"], item["step"]) for item in queue["ready"]}
-    assert {("CHG-002", "implement"), ("CHG-003", "implement")} <= ready, queue["ready"]
+    answer = json.loads(out[out.index("{"):out.rindex("}") + 1])
+    assert code == 0 and (answer["change"], answer["step"]) == ("CHG-002", "implement"), out
+    assert {"change": "CHG-003", "requirement": "implemented.green", "owner": "worker"} in answer["waiting"], out
     for change_id, part in (("CHG-002", "alpha"), ("CHG-003", "beta")):
         put(root, f"src/{part}.py", f"OFFER = '{part}'\n")
         change = root / "docs" / "changes" / change_id

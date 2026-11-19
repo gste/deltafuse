@@ -49,8 +49,10 @@ def test_a_hand_set_terminal_status_neither_archives_nor_lifts_the_upgrade_guard
         archive_change(change, repo_root=tmp_path)
     assert change.is_dir()
     assert _active_change_ids(tmp_path) == ["CHG-401"]
-    blocked = build_work_queue(tmp_path).blocked
-    assert blocked and "decide <change-dir> --close" in blocked[0].reason
+    # 3.4 П9: `next` reads the Change from its records - a hand-set status closes nothing, and the
+    # Change goes on where its last gate left it.
+    queue = build_work_queue(tmp_path)
+    assert not queue.blocked and queue.ready[0].change_id == "CHG-401" and queue.ready[0].gate == "analyzed"
 
 
 def test_the_human_closes_a_change_and_it_archives(tmp_path: Path, repo_root: Path):
@@ -61,7 +63,9 @@ def test_the_human_closes_a_change_and_it_archives(tmp_path: Path, repo_root: Pa
     assert _status(change) == "rejected"
     assert receipt_chain_errors(tmp_path, change) == []
     assert _active_change_ids(tmp_path) == []
-    assert not build_work_queue(tmp_path).blocked
+    # A closed Change still in docs/changes/ is named for its archive (3.4 П9), not for the human.
+    queue = build_work_queue(tmp_path)
+    assert not queue.blocked and "archive" in queue.ready[0].reason
 
     # change.yaml edited after the verdict: no longer the human's.
     _set_status(change, "duplicate")
@@ -139,8 +143,12 @@ def test_a_verify_verdict_not_reproduced_halts_for_the_human(tmp_path: Path, rep
     with pytest.raises(DecideError, match="Outcome: not-reproduced"):
         apply_decision(change, status="not-reproduced", close=True, note="no-op")
     (change / "verification.md").write_text("# V\n\n- Outcome: not-reproduced\n", encoding="utf-8")
+    from tests.unit.test_gap_reopen import _halt_commands, verification_run
+
+    verification_run(builder)  # the gate table reads the run before the verdict (3.4 П9)
     queue = build_work_queue(tmp_path)
-    assert not queue.ready and "--close --status not-reproduced" in queue.blocked[0].reason
+    assert not queue.ready and "not-reproduced" in queue.blocked[0].reason
+    assert any("--close --status not-reproduced" in c for c in _halt_commands(tmp_path))
     assert apply_decision(change, status="not-reproduced", close=True, note="no-op")["ok"]
 
 

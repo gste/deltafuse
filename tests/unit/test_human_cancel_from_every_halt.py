@@ -16,7 +16,7 @@ from deltafuse.core.decide import apply_decision
 from deltafuse.core.evidence import write_stamped_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue
+from deltafuse.core.protocol import next_payload
 from deltafuse.core.transitions import TASK_STATUS_TRANSITIONS, TransitionError, advance_change, set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
@@ -44,8 +44,10 @@ def test_the_already_green_halt_names_a_cancel_that_works(tmp_path: Path, repo_r
     if task_status != "pending":
         set_artifact_status(change, status=task_status, task_id="TASK-001")
 
-    blocked = build_work_queue(tmp_path).blocked
-    assert blocked and "--task TASK-001 --status cancelled" in blocked[0].reason
+    data, _ = next_payload(tmp_path)
+    assert data["requirement"]["id"] == "declared.contradiction" and data["halt"]["kind"] == "blocked"
+    commands = [row["command"] or "" for row in data["halt"]["choices"]]
+    assert any("--task TASK-001 --status cancelled" in c for c in commands)
 
     result = apply_decision(change, status="cancelled", task="TASK-001")
     assert result["ok"] and result["from"] == task_status

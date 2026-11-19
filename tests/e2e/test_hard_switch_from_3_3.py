@@ -10,6 +10,8 @@ sentence: `deltafuse init --force`.
 
 from __future__ import annotations
 
+import pytest
+
 import json
 import re
 from pathlib import Path
@@ -56,14 +58,17 @@ def _a_3_3_product(root: Path) -> None:
     commit(root, "the product on 3.3.14")
 
 
+def test_before_the_switch_next_refuses_and_says_what_to_do(tmp_path: Path):
+    root = tmp_path / "svc"
+    _a_3_3_product(root)
+    code, out = cli("next", root, check=False)
+    assert code != 0 and "init <product-root> --force" in out, out
+
+
 def test_the_upgrade_moves_the_old_journals_and_its_commit_passes_the_hook(tmp_path: Path):
     root = tmp_path / "svc"
     _a_3_3_product(root)
     base = git(root, "rev-parse", "HEAD").stdout.strip()
-
-    # Before the switch the 3.4 Core refuses the product, and says what to do.
-    code, out = cli("next", root, check=False)
-    assert code != 0 and "init <product-root> --force" in out, out
 
     code, out = cli("init", root, "--force")
     assert "docs/archive/legacy-3.3/" in out and "git add -f" in out, out

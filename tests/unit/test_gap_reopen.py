@@ -17,7 +17,7 @@ from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
 from deltafuse.core.queue import build_work_queue
 from deltafuse.core.transitions import advance_change, receipt_chain_errors, set_artifact_status
-from tests.fixtures.change_builder import MockChangeBuilder
+from tests.fixtures.change_builder import REGRESSION_TEST, MockChangeBuilder
 
 
 def _status(path: Path) -> str:
@@ -38,7 +38,26 @@ def _gap_found(tmp_path: Path, repo_root: Path, outcome: str = "spec-gap") -> Mo
     (builder.change_dir / "verification.md").write_text(
         f"# Verification\n\n- Outcome: {outcome}\n\nThe catalogue row is missing.\n", encoding="utf-8"
     )
+    verification_run(builder)
     return builder
+
+
+def verification_run(builder: MockChangeBuilder) -> None:
+    """Verify ran the suite before it wrote its verdict: the gate table reads the run first (3.4 П9)."""
+    (builder.change_dir / "evidence" / "verification").mkdir(parents=True, exist_ok=True)
+    builder._write_evidence(builder.change_dir / "evidence" / "verification" / "run.yaml", {
+        "schema_version": 3, "change": builder.change_id, "phase": "verification",
+        "timestamp": "2026-09-05T12:20:00Z", "command": "pytest tests/", "exit_code": 0, "result": "passed",
+        "summary": "Verification pass passed", "tests": {"source": "junitxml", "passed": [REGRESSION_TEST]},
+        "changed_paths": [], "spec_status": "unchanged", "base_revision": builder._baseline_revision(),
+    })
+
+
+def _halt_commands(product: Path) -> list[str]:
+    from deltafuse.core.protocol import next_payload
+
+    halt = next_payload(product)[0]["halt"] or {}
+    return [c["command"] for c in halt.get("choices") or [] if c.get("command")]
 
 
 def test_a_recorded_gap_halts_for_the_human_instead_of_verifying_again(tmp_path: Path, repo_root: Path):
@@ -46,7 +65,8 @@ def test_a_recorded_gap_halts_for_the_human_instead_of_verifying_again(tmp_path:
     queue = build_work_queue(tmp_path)
     assert not queue.ready
     reason = queue.blocked[0].reason
-    assert "Verify recorded the gap 'spec-gap'" in reason and "--gap spec-gap --status reopened" in reason
+    assert "Verify recorded the gap 'spec-gap'" in reason
+    assert any("--gap spec-gap --status reopened" in c for c in _halt_commands(tmp_path))
 
 
 def test_a_gap_with_no_route_still_halts_and_says_so(tmp_path: Path, repo_root: Path):
@@ -77,12 +97,12 @@ def test_the_reopened_gap_walks_back_through_analyze_and_specify(tmp_path: Path,
     assert ready and ready[0].step == "analyze" and ready[0].analyze_pass == "gap"
     assert "audit.md lacks the row" in ready[0].reason
     assert "docs/changes/*/slices/**" in ready[0].allowed_write
-    # The gap pass closes `analyzed` itself, with advance alone - the reason and the skill agree
-    # (the skill once closed the gate for `coverage` only, and the reason named check-gate).
-    assert "advance --gate analyzed" in ready[0].reason and "check-gate" not in ready[0].reason
-    from deltafuse.core.queue import format_item
+    # The gap pass closes with `deltafuse done` (3.4 П9), never check-gate.
+    from deltafuse.core.protocol import next_payload, render_text
 
-    assert "--gate analyzed" in format_item(ready[0]) and "check-gate" not in format_item(ready[0])
+    answer = next_payload(tmp_path)[0]
+    assert answer["requirement"]["id"] == "analyzed.gap" and answer["do"][-1] == f"deltafuse done {answer['path']}"
+    assert "check-gate" not in render_text(answer)
     skill = (repo_root / "process" / "skills" / "analyze" / "SKILL.md").read_text(encoding="utf-8")
     assert "If `analyze_pass` is `coverage` or `gap`, close with `deltafuse advance" in skill
 
@@ -113,7 +133,8 @@ def test_tasks_missing_goes_back_to_analyze_to_route_its_claims(tmp_path: Path, 
     other slices' tasks tested them; Verify recorded tasks-missing and nothing led back."""
     builder = _gap_found(tmp_path, repo_root, outcome="tasks-missing")
     change = builder.change_dir
-    assert "--gap tasks-missing --status reopened" in build_work_queue(tmp_path).blocked[0].reason
+    assert build_work_queue(tmp_path).blocked
+    assert any("--gap tasks-missing --status reopened" in c for c in _halt_commands(tmp_path))
 
     result = apply_decision(change, status="reopened", gap="tasks-missing", note="CR-008 is tested by TASK-001")
     assert result["ok"] and result["change_status"] == "analyzing"

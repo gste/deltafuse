@@ -14,9 +14,8 @@ from pathlib import Path
 
 from deltafuse.cli import main
 from deltafuse.core.installer import install
-from tests.fixtures.change_builder import MockChangeBuilder
+from tests.fixtures.change_builder import MockChangeBuilder, record
 from tests.unit.test_decide import _change_status, _spec_proposed
-from tests.unit.test_specify import _set_slice_status
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -25,23 +24,34 @@ def _all_slices_specified(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-301", title="Close").step_intake().step_analyze()
     builder._core_advance("analyzed")
-    _set_slice_status(builder.change_dir, "SLICE-01", "specified")
+    # The slice's Specify bit (`done`; on the П1 storage a slice `state` record).
+    record(builder.change_dir, builder.change_id, "state",
+           {"artifact": "slice", "id": "SLICE-01", "from": "draft", "to": "specified"})
     return builder
 
 
 def test_next_close_pass_proposes_and_names_next_not_advance(tmp_path: Path, repo_root: Path, capsys):
-    _all_slices_specified(tmp_path, repo_root)
-    assert main(["next", str(tmp_path), "--human", "--step", "specify"]) == 0
+    """3.4 П9: the Worker's last Specify write is the spec delta and `done`; the verdict is a halt
+    for the human. The Worker is told neither `advance --gate specified` nor `decide`."""
+    builder = _all_slices_specified(tmp_path, repo_root)
+    assert main(["next", str(builder.change_dir), "--human"]) == 0
     out, _ = capsys.readouterr()
-    assert "specify_pass: close" in out
-    assert "--gate specified" not in out
-    assert "--status specification-proposed" in out
+    assert "requirement: specified.delta (worker)" in out
+    assert "--gate specified" not in out and "advance" not in out
     assert "deltafuse decide" not in out
+    assert f"do: deltafuse done {builder.change_dir.relative_to(tmp_path).as_posix()}" in out
 
-    assert main(["next", str(tmp_path), "--json", "--step", "specify"]) == 0
-    selected = json.loads(capsys.readouterr()[0])["selected"]
-    assert "advance" not in selected["reason"]
-    assert "specification-proposed" in selected["reason"]
+    (builder.change_dir / "spec-delta.md").write_text(
+        "---\nchange: CHG-301\nstatus: proposed\nslices: [SLICE-01]\nadded: []\nmodified: []\n"
+        "removed: []\n---\n\n# Spec Delta\n",
+        encoding="utf-8",
+    )
+    assert main(["next", str(builder.change_dir), "--json"]) == 1
+    data = json.loads(capsys.readouterr()[0])
+    assert data["requirement"] == {"id": "specified.verdict", "owner": "human", "unit": None}
+    assert data["do"] == []  # the Worker stops; only the human's halt names `decide`
+    assert "advance" not in data["instruction"]
+    assert data["halt"]["kind"] == "spec"
 
 
 def test_advance_before_the_verdict_names_no_decide_command(tmp_path: Path, repo_root: Path, capsys):

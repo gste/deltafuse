@@ -191,8 +191,8 @@ def void_from_of(row: dict[str, Any]) -> str | None:
         return "analyzed"
     if rewind == "spec-rejected":
         return "specified"
-    if rewind == "task-reopen":
-        return "declared"
+    if rewind == "task-reopen" or (act.get("verdict") == "task" and act.get("status") == "reopened"):
+        return "declared"  # section 3.5: every reopen of a task is declared again
     if act.get("verdict") == "spec" and act.get("status") == "rejected":
         return "specified"  # a proposal rejected before it was accepted
     return None
@@ -547,6 +547,15 @@ def _open_change(ctx: Ctx) -> Outcome | None:
 def _open_package(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import _hand_written_causes, _validate_package
 
+    if ctx.state.held.get("decomposed") is not None:
+        from deltafuse.core.leash import task_envelope_errors
+
+        # The tasks' paths were fixed when Decompose closed (the Writer refuses to widen them); a
+        # task widened past that gate is a hand edit only the human can settle (SEC-04).
+        widened = task_envelope_errors(ctx.path)
+        if widened:
+            return human("blocked", "; ".join(widened) + ": a task's paths were widened after Decompose closed",
+                         errors=widened)
     found, _ = _validate_package(ctx.path, None, judge_runs=False)
     if not found:
         return None
@@ -979,6 +988,10 @@ def _implement_do(ctx: Ctx, tid: str) -> list[str]:
 def _implemented_green(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import green_record_errors
 
+    nothing_left = _declared_live(ctx)  # E6: a task closed after Declare leaves nothing to implement
+    if nothing_left is not None:
+        return nothing_left
+
     for tid in _implement_tasks(ctx):
         record = ctx.record("green", tid)
         instruction = f"Implement {tid}: change the product until the tests Red froze pass, and record Green"
@@ -1044,8 +1057,10 @@ def _core_requirement(ctx: Ctx) -> Outcome | None:
 
 
 def _converged_run(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import verification_coverage_errors
+    from deltafuse.core.fsm import verification_coverage_errors, verification_verdict
 
+    if verification_verdict(ctx.path) not in (None, "converged") and (ctx.path / "verification.md").is_file():
+        return None  # Verify recorded a gap or not-reproduced: `converged.outcome` halts for the human
     record = ctx.record("verification")
     do = [_evidence(ctx, "verification").replace(" -- <test command>", " -- <full test command>"), _done(ctx)]
     if record is None:
