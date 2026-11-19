@@ -138,40 +138,35 @@ ACTIVE = "active"
 ACTIVATE_KIND = "capability-active"
 
 
-def activate_capabilities(product_root: Path | str, names: list[str], *, change: str | None) -> list[str]:
+def activate_capabilities(product_root: Path | str, names: list[str]) -> dict[str, str]:
     """Make the drafts among `names` active: the human accepted the specification that needs them.
 
     Audit 3 (A-4): `decide --spec --status accepted` on a Change routed into a draft printed
     "gate failed: still a draft" beside "spec accepted" and exited 1, and no command made the
     draft active - only a hand edit of the catalog. The acceptance is the human's answer to the
-    draft too (the `specified` gate checks exactly these capabilities), so the Core writes it,
-    with a receipt that vouches for the bytes as `propose_capability` does. The caller holds the
-    product mutation lock. Returns the names it activated.
+    draft too (the `specified` gate checks exactly these capabilities), so the Core writes it. The
+    caller holds the product mutation lock and records the act: the result is what it wrote -
+    each activated entry by its own key (`<catalog>#<name>`, the digest of the entry) and the
+    catalog file - for the `paths` of the human's `decide` record. Empty when nothing was a draft.
     """
+    from deltafuse.core import receipts
+
     root = Path(product_root)
     drafts = draft_capabilities(root, names)
     if not drafts:
-        return []
+        return {}
     path = catalog_path(root)
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as ex:
         raise CapabilityError(f"{CATALOG_REL} cannot be read: {ex}") from ex
+    written: dict[str, str] = {}
     for name in drafts:
         entry = lookup_capability(data, name)
         if isinstance(entry, dict):
             entry["status"] = ACTIVE
+            written[receipts.catalog_key(name)] = receipts.entry_digest(entry)
     rendered = yaml.safe_dump(data, sort_keys=False, allow_unicode=True).encode("utf-8")
-    append_receipt(
-        root,
-        {
-            "kind": ACTIVATE_KIND,
-            "path": CATALOG_REL,
-            "change": change,
-            "capabilities": drafts,
-            "status": ACTIVE,
-            "sha256": hashlib.sha256(rendered).hexdigest(),
-        },
-    )
     atomic_replace(path, rendered)
-    return drafts
+    written[CATALOG_REL] = receipts.content_digest(rendered)
+    return written

@@ -74,9 +74,11 @@ def test_bootstrap_decision_with_null_change(tmp_path: Path, repo_root: Path):
     assert main(["decide", str(tmp_path), "--decision", "DEC-0001", "--status", "accepted"]) == 0
     meta, _ = parse_frontmatter(dec.read_text(encoding="utf-8"))
     assert meta["status"] == "accepted"
-    journal = (tmp_path / ".deltafuse" / "gate-journal.jsonl").read_text(encoding="utf-8")
-    assert '"kind": "decision"' in journal
-    assert "DEC-0001" in journal
+    from deltafuse.core.receipts import product_records
+
+    [record] = product_records(tmp_path)
+    assert record["kind"] == "decide" and record["change"] is None
+    assert record["act"] == {"verdict": "decision", "status": "accepted", "id": "DEC-0001"}
 
 
 def test_hand_written_spec_accepted_does_not_close_specified(tmp_path: Path, repo_root: Path):
@@ -203,7 +205,7 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
     a spec receipt and exit 0 - in the same run that printed the specified gate's
     errors. That is exactly what the propose-side check exists to prevent: a
     format error in front of the human, who can neither accept it nor fix it."""
-    from deltafuse.core.gate_receipts import load_receipts
+    from deltafuse.core.receipts import records
 
     builder = _analyzed_with_delta(
         tmp_path, repo_root, "CHG-083",
@@ -219,7 +221,7 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
     text = (builder.change_dir / "spec-delta.md").read_text(encoding="utf-8")
     assert "status: proposed" in text
     assert "status: accepted" not in text
-    assert [r for r in load_receipts(tmp_path) if r.get("kind") == "spec"] == []
+    assert [r for r in records(builder.change_dir) if r.get("kind") == "decide"] == []
     assert _change_status(builder) == "analyzed"
 
     # Saying no is always available: a human must be able to reject a spec delta

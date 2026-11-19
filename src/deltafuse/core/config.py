@@ -16,7 +16,15 @@ from typing import Any, Iterator
 
 import yaml
 
-from deltafuse.core.gate_receipts import PROFILES, REMOVED_PROFILES
+# `workflow.integrity_profile`: only `local` is left (the Core's records prove shape, not author).
+PROFILES = ("local",)
+REMOVED_PROFILES = {
+    "broker-signed": (
+        "integrity_profile 'broker-signed' was removed: its HMAC secret lived in "
+        "the repository, so it protected nothing; guard the Human Gate with "
+        "`deltafuse gate-password set` instead"
+    ),
+}
 
 KNOWN_TOP_KEYS = {"schema_version", "framework", "paths", "context", "workflow", "project", "adapters"}
 # Where the Core reads and writes the product's documents. Fixed in this version: the Core names

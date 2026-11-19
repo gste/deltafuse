@@ -15,15 +15,16 @@ import pytest
 
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.gate_receipts import has_valid_receipt
+from deltafuse.core.transitions import verdict_stands
 from deltafuse.core.installer import install
 from deltafuse.core.transitions import TransitionError, advance_change, set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
 def _accepted(repo: Path, delta: Path, cid: str) -> bool:
-    return has_valid_receipt(
-        repo, kind="spec", status="accepted", artifact_id=cid, rel_path=delta.relative_to(repo).as_posix(), artifact=delta
+    return verdict_stands(
+        delta.parent, verdict="spec", status="accepted", artifact_id=cid, rel=delta.relative_to(repo).as_posix(),
+        artifact=delta,
     )
 
 

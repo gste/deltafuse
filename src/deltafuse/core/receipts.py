@@ -57,6 +57,9 @@ LEGACY_HOME = "docs/archive/legacy-3.3"
 # A capability record vouches for its own catalog entry, keyed `<catalog>#<domain>.<name>`.
 CATALOG_REL = "docs/spec/_capabilities.yaml"
 
+# The verdicts that close a Decision or a spec delta.
+TERMINAL_STATUSES = frozenset({"accepted", "rejected"})
+
 _PRODUCT_NAME = re.compile(r"^(?P<ts>\d{8}T\d{6}Z)-(?P<digest>[0-9a-f]{12})\.json$")
 
 

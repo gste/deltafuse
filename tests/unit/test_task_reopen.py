@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from deltafuse.core import gate_receipts
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.installer import install
@@ -126,15 +125,19 @@ def test_reopen_needs_a_blocked_task_and_a_note_needs_reopen(tmp_path: Path, rep
 
 
 def test_the_leash_takes_the_archive_as_the_humans_write(tmp_path: Path, repo_root: Path):
-    from deltafuse.core.leash import reopen_archive_path
+    from deltafuse.core.leash import vouched_digests, vouched_path
+
+    def vouched(rel):
+        return vouched_path(tmp_path, rel, head=None, vouched=vouched_digests(tmp_path))
 
     builder = _blocked_in_implement(tmp_path, repo_root)
     archive = "docs/changes/CHG-180/reopened/TASK-001.1/reopen.yaml"
-    assert not reopen_archive_path(tmp_path, archive)  # no reopened receipt yet
     apply_decision(builder.change_dir, status="reopened", task="TASK-001")
-    assert reopen_archive_path(tmp_path, archive)
-    assert not reopen_archive_path(tmp_path, "docs/changes/CHG-180/reopened/TASK-001.1/notes.md")
-    assert not reopen_archive_path(tmp_path, "docs/changes/CHG-180/reopened/TASK-002.1/red.yaml")
+    assert vouched(archive) and vouched("docs/changes/CHG-180/reopened/TASK-001.1/red.yaml")
+    assert vouched("docs/changes/CHG-180/evidence/red/TASK-001.yaml")  # moved away: `deleted`
+    notes = tmp_path / "docs/changes/CHG-180/reopened/TASK-001.1/notes.md"
+    notes.write_text("by hand", encoding="utf-8")
+    assert not vouched("docs/changes/CHG-180/reopened/TASK-001.1/notes.md")
     from deltafuse.core.leash import reopened_red_path
 
     assert reopened_red_path(tmp_path, "docs/changes/CHG-180/evidence/red/TASK-001.yaml")
@@ -258,7 +261,7 @@ def test_a_snapshot_copy_is_named_by_content_so_a_deep_path_stays_short(tmp_path
 def test_a_reopen_counts_only_for_the_task_of_its_own_change(tmp_path: Path, repo_root: Path):
     """Codebase audit 2026-10-21: the leash looked the reopen up by task id alone, so reopening
     TASK-001 of one Change let a Red record or an archive of TASK-001 in another Change through."""
-    from deltafuse.core.leash import reopen_archive_path, reopened_red_path
+    from deltafuse.core.leash import reopened_red_path
 
     builder = _blocked_in_implement(tmp_path, repo_root)
     apply_decision(builder.change_dir, status="reopened", task="TASK-001", note="wrong oracle")
@@ -267,6 +270,5 @@ def test_a_reopen_counts_only_for_the_task_of_its_own_change(tmp_path: Path, rep
     (other / "change.yaml").write_text("id: CHG-181\nstatus: implementing\n", encoding="utf-8")
 
     assert reopened_red_path(tmp_path, "docs/changes/CHG-180/evidence/red/TASK-001.yaml")
-    assert reopen_archive_path(tmp_path, "docs/changes/CHG-180/reopened/TASK-001.1/red.yaml")
     assert not reopened_red_path(tmp_path, "docs/changes/CHG-181/evidence/red/TASK-001.yaml")
-    assert not reopen_archive_path(tmp_path, "docs/changes/CHG-181/reopened/TASK-001.1/red.yaml")
+

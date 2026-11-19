@@ -660,17 +660,17 @@ def _write_ops_spec_delta(
     delta.write_text(spec_delta, encoding="utf-8")
     # The receipt `deltafuse decide --spec --status accepted` records: converged needs the
     # specification the human accepted (df-gates #1).
-    from deltafuse.core import gate_receipts
+    from deltafuse.core.receipts import content_digest
+    from tests.fixtures.change_builder import record
 
     root = change_dir.parent.parent.parent
     # ... with the digests of the cited specification text, as R3 (FL-13) has it record them.
     from deltafuse.core.spec_acceptance import cited_spec_refs, section_digests
 
-    gate_receipts.record_receipt(
-        root, kind="spec", status="accepted", rel_path=delta.relative_to(root).as_posix(),
-        artifact_id=change_id, change=change_id, artifact=delta,
-        extra={"spec_sections": section_digests(root, cited_spec_refs(change_dir))},
-    )
+    record(change_dir, change_id, "decide",
+           {"verdict": "spec", "status": "accepted", "id": change_id,
+            "spec_sections": section_digests(root, cited_spec_refs(change_dir))},
+           {delta.relative_to(root).as_posix(): content_digest(delta.read_bytes())}, by="human")
 
 
 def test_converged_rejects_wiped_added_spec_after_specify(tmp_path: Path, repo_root: Path):

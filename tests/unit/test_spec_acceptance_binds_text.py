@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.gate_receipts import latest_receipt
+from deltafuse.core.receipts import latest_decide, records
 from deltafuse.core.installer import install
 from deltafuse.core.spec_acceptance import section_digest
 from deltafuse.core.transitions import TransitionError, advance_change
@@ -38,7 +38,7 @@ def _moved(errors: list[str]) -> bool:
 
 def test_the_acceptance_receipt_records_the_cited_sections(tmp_path: Path, repo_root: Path):
     builder = _specified(tmp_path, repo_root, "CHG-720")
-    receipt = latest_receipt(tmp_path, rel_path="docs/changes/CHG-720/spec-delta.md")
+    receipt = latest_decide(records(builder.change_dir), "docs/changes/CHG-720/spec-delta.md")["act"]
     assert receipt["status"] == "accepted"
     assert receipt["spec_sections"] == {"docs/spec/core.md#REQ-01": section_digest(tmp_path, "docs/spec/core.md#REQ-01")}
     builder.step_decompose().step_declare().step_implement().step_verify()

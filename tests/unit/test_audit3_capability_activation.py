@@ -75,14 +75,16 @@ def test_accepting_the_spec_activates_the_draft_it_routes_into(tmp_path: Path, r
 
     digest = hashlib.sha256((tmp_path / CATALOG).read_bytes()).hexdigest()
     assert digest in vouched_digests(tmp_path).get(CATALOG, set())
-    rows = [
-        json.loads(line)
-        for line in (tmp_path / ".deltafuse" / "transitions.jsonl").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    active = [r for r in rows if r.get("kind") == "capability-active"]
-    assert active and active[-1]["capabilities"] == ["monitoring.usage_stats"]
-    assert active[-1]["change"] == builder.change_id
+    from deltafuse.core.receipts import catalog_key, entry_digest, records
+
+    # 3.4 П1: the activation is part of the human's one `decide` record of the acceptance, which
+    # vouches for the activated entry by its own key.
+    verdict = [r for r in records(builder.change_dir) if r["kind"] == "decide"][-1]
+    assert verdict["act"]["capabilities"] == ["monitoring.usage_stats"]
+    assert verdict["change"] == builder.change_id
+    catalog = yaml.safe_load((tmp_path / CATALOG).read_text(encoding="utf-8"))
+    entry = catalog["domains"]["monitoring"]["capabilities"]["usage_stats"]
+    assert verdict["paths"][catalog_key("monitoring.usage_stats")] == entry_digest(entry)
 
 
 def test_rejecting_the_spec_leaves_the_draft_a_draft(tmp_path: Path, repo_root: Path, capsys):
@@ -90,8 +92,9 @@ def test_rejecting_the_spec_leaves_the_draft_a_draft(tmp_path: Path, repo_root: 
     builder = _proposed_into_draft(tmp_path, repo_root)
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0, capsys.readouterr()
     assert _status(tmp_path, "monitoring.usage_stats") == "draft"
-    rows = (tmp_path / ".deltafuse" / "transitions.jsonl").read_text(encoding="utf-8")
-    assert "capability-active" not in rows
+    from deltafuse.core.receipts import records
+
+    assert all("capabilities" not in r["act"] for r in records(builder.change_dir) if r["kind"] == "decide")
 
 
 def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path):

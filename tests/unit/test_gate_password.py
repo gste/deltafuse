@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from deltafuse.cli import main
-from deltafuse.core import gate_password, gate_receipts
+from deltafuse.core import gate_password, receipts
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import install
 from deltafuse.core.leash import check_paths
@@ -78,7 +78,7 @@ def test_decide_without_password_records_none(tmp_path: Path, repo_root: Path):
     result = apply_decision(root, status="accepted", decision="DEC-0009")
 
     assert result["human_check"] == "none"
-    assert gate_receipts.load_receipts(root)[-1]["human_check"] == "none"
+    assert receipts.product_records(root)[-1]["human_check"] == "none"
 
 
 @pytest.mark.parametrize("prompt", [None, lambda: "wrong password"])
@@ -91,7 +91,7 @@ def test_decide_refused_before_any_write(tmp_path: Path, repo_root: Path, prompt
         apply_decision(root, status="accepted", decision="DEC-0009", password_prompt=prompt)
 
     assert _decision(root).read_bytes() == before
-    assert gate_receipts.load_receipts(root) == []
+    assert receipts.product_records(root) == []
 
 
 def test_decide_with_password_records_the_check(tmp_path: Path, repo_root: Path):
@@ -103,9 +103,8 @@ def test_decide_with_password_records_the_check(tmp_path: Path, repo_root: Path)
     )
 
     assert result["ok"] and result["human_check"] == "password"
-    receipt = gate_receipts.load_receipts(root)[-1]
-    assert receipt["human_check"] == "password"
-    assert gate_receipts.journal_errors(root) == []
+    receipt = receipts.product_records(root)[-1]
+    assert receipt["human_check"] == "password" and receipt["by"] == "human"
 
 
 def test_failed_receipt_undoes_the_verdict(tmp_path: Path, repo_root: Path, monkeypatch):
@@ -113,10 +112,10 @@ def test_failed_receipt_undoes_the_verdict(tmp_path: Path, repo_root: Path, monk
     before = _decision(root).read_bytes()
 
     def broken(*_args, **_kwargs):
-        raise gate_receipts.ReceiptError("disk full")
+        raise receipts.ReceiptError("disk full")
 
-    monkeypatch.setattr(gate_receipts, "record_receipt", broken)
-    with pytest.raises(DecideError, match="verdict undone"):
+    monkeypatch.setattr(receipts, "write_product_record", broken)
+    with pytest.raises(DecideError, match="not recorded"):
         apply_decision(root, status="accepted", decision="DEC-0009")
 
     assert _decision(root).read_bytes() == before
@@ -152,9 +151,10 @@ def test_journal_json_carries_no_secret(tmp_path: Path, repo_root: Path):
     root = _product(tmp_path, repo_root)
     gate_password.set_password(root, PASSWORD)
     apply_decision(root, status="accepted", decision="DEC-0009", password_prompt=lambda: PASSWORD)
-    journal = (root / gate_receipts.JOURNAL_REL).read_text(encoding="utf-8")
+    [path] = sorted((root / receipts.PRODUCT_DIR).glob("*.json"))
+    journal = path.read_text(encoding="utf-8")
     assert PASSWORD not in journal
-    assert all(json.loads(line) for line in journal.splitlines())
+    assert json.loads(journal)
 
 
 @pytest.mark.skipif(__import__("sys").platform != "win32", reason="the NUL device is a Windows console look-alike")

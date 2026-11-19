@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 import yaml
-from deltafuse.core.gate_receipts import TERMINAL_STATUSES, has_valid_receipt
+from deltafuse.core.receipts import TERMINAL_STATUSES, decision_rows, verdict_stands
 from deltafuse.core.frontmatter import iter_frontmatter, parse_frontmatter
 
 
@@ -222,12 +222,12 @@ def validate_decision_ref(design_ref: str | None, repo_root: Path) -> list[str]:
                 f"Referenced decision '{dec_path.name}' has status '{status}', "
                 f"must be 'accepted' (Change is blocked-on-decision)"
             )
-        elif not has_valid_receipt(
-            repo_root,
-            kind="decision",
+        elif not verdict_stands(
+            decision_rows(repo_root, meta.get("change") if isinstance(meta.get("change"), str) else None),
+            verdict="decision",
             status="accepted",
             artifact_id=str(meta.get("id") or "") or None,
-            rel_path=dec_path.resolve().relative_to(repo_root.resolve()).as_posix(),
+            rel=dec_path.resolve().relative_to(repo_root.resolve()).as_posix(),
             artifact=dec_path,
         ):
             errors.append(
@@ -428,12 +428,12 @@ def find_unrecorded_terminal_decisions_for_change(change_id: str, repo_root: Pat
         dec_id = meta.get("id") if isinstance(meta.get("id"), str) else dec_file.stem
         # The receipt must name this file and id and still match its bytes: a matching id or
         # path alone let a rewritten or id-reusing record pass as answered (df-gates #7).
-        if has_valid_receipt(
-            repo_root,
-            kind="decision",
+        if verdict_stands(
+            decision_rows(repo_root, change_id),
+            verdict="decision",
             status=str(status),
             artifact_id=dec_id,
-            rel_path=rel,
+            rel=rel,
             artifact=dec_file,
         ):
             continue

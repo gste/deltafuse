@@ -252,6 +252,44 @@ def record_status_move(
     return record
 
 
+def record_decide(
+    change_path: Path | str,
+    *,
+    act: dict[str, Any],
+    paths: dict[str, str] | None = None,
+    human_check: str = "none",
+    to: str | None = None,
+) -> dict[str, Any]:
+    """One `decide` record for one act of the human (3.4 П1): every file it wrote, moved, restored
+    or removed in `paths`; with ``to`` the Change's status moves too (record first, then
+    change.yaml, with the tree). The caller holds the product mutation lock."""
+    if to is not None:
+        return record_status_move(
+            change_path, kind="decide", status=to, act=act, paths=paths, by="human", human_check=human_check
+        )
+    return receipts.append(
+        change_path, change=change_id_of(change_path), kind="decide", act=act, paths=paths, by="human",
+        human_check=human_check,
+    )
+
+
+def verdict_stands(
+    change_path: Path | str,
+    *,
+    rel: str,
+    verdict: str,
+    status: str,
+    artifact: Path | None = None,
+    artifact_id: str | None = None,
+) -> bool:
+    """The human's latest verdict on this file of the Change is this one, and the file is still what
+    the verdict wrote (the latest `decide` record of the Change's journal naming the path)."""
+    return receipts.verdict_stands(
+        receipts.records(change_path), rel=rel, verdict=verdict, status=status, artifact=artifact,
+        artifact_id=artifact_id,
+    )
+
+
 def record_change_status(
     change_path: Path | str, *, status: str, act: dict[str, Any], paths: dict[str, str] | None = None,
     human_check: str = "none",
@@ -273,10 +311,7 @@ def latest_transition(change_path: Path | str, gate: str) -> dict[str, Any] | No
 
 def task_verdict(change_path: Path | str, task: str) -> str | None:
     """The human's latest verdict on this task of the Change (`cancelled`, `reopened`), or None."""
-    from deltafuse.core.gate_receipts import task_verdict as _verdict
-
-    change_path = Path(change_path)
-    return _verdict(find_repo_root(change_path), change=change_id_of(change_path), task=task)
+    return receipts.task_verdict(change_path, task)
 
 
 def task_reopened(change_path: Path | str, task: str) -> bool:
@@ -382,17 +417,15 @@ def open_gap_reopen(change_path: Path | str, *, until_gate: str) -> dict[str, An
 # by `deltafuse decide <change-dir> --close --status <status> --note "<rationale>"`: a status
 # written by hand archived with no check and lifted the `init --force` guard (df-gates #6).
 CLOSE_STATUSES = frozenset({"rejected", "duplicate", "superseded", "not-reproduced"})
-CLOSE_RECEIPT_KIND = "change"
+CLOSE_VERDICT = "close"
 
 
 def terminal_status_errors(product_root: Path, change_path: Path) -> list[str]:
     """Why the Change's non-converged terminal status is not the human's recorded verdict.
 
-    Empty for any other status. The verdict counts while the `decide --close` receipt in the
-    gate journal still matches change.yaml's bytes.
+    Empty for any other status. The verdict counts while the `decide --close` record of the
+    Change's journal is the latest verdict on change.yaml and still matches its bytes.
     """
-    from deltafuse.core.gate_receipts import has_valid_receipt
-
     try:
         data = _load_change_yaml(change_path)
     except TransitionError:
@@ -402,12 +435,12 @@ def terminal_status_errors(product_root: Path, change_path: Path) -> list[str]:
         return []
     change_file = Path(change_path) / "change.yaml"
     rel = change_file.resolve().relative_to(Path(product_root).resolve()).as_posix()
-    if has_valid_receipt(
-        product_root,
-        kind=CLOSE_RECEIPT_KIND,
+    if verdict_stands(
+        change_path,
+        rel=rel,
+        verdict=CLOSE_VERDICT,
         status=str(status),
         artifact_id=str(data.get("id") or Path(change_path).name),
-        rel_path=rel,
         artifact=change_file,
     ):
         return []
@@ -1032,6 +1065,7 @@ def set_artifact_status(
     slice_id: str | None = None,
     change_status: bool = False,
     human: bool = False,
+    record: bool = True,
 ) -> dict[str, Any]:
     """Core-owned write of one artifact status (V3-FIX-010).
 
@@ -1039,6 +1073,8 @@ def set_artifact_status(
     The transition must be allowed, the Change receipt chain must be intact,
     and the write is journaled like every other Core status write. `human` is set
     only by `deltafuse decide`, after the Human Gate check: it alone may cancel a task.
+    ``record=False`` (only `decide`, for a task) writes the status and leaves the record to the
+    caller, whose one `decide` record names the file (`path`, `digest` in the result).
     """
     if sum(bool(x) for x in (task_id, slice_id, change_status)) != 1:
         raise TransitionError("choose exactly one of --task, --slice, or --change")
@@ -1163,6 +1199,9 @@ def set_artifact_status(
             atomic_write(file, new)
 
         artifact = "task" if task_id else "slice"
+        if not record:
+            return {"ok": True, "artifact": artifact, "from": current, "to": status, "receipt": None,
+                    "path": _rel(product_root, file), "digest": receipts.content_digest(new)}
         # The record names the file it rewrote (TASK-NNN-<slug>.md may hold TASK-NNN) and the
         # bytes it wrote: the leash vouches for a structural artifact by them (roadmap item 1).
         entry = receipts.append(

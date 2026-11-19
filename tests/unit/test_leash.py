@@ -352,7 +352,7 @@ def test_deltafuse_dir_is_exempt_but_core_journals_stay_guarded():
 
     assert is_exempt_path(".deltafuse/tmp/scratch.json")
     assert check_paths([".deltafuse/tmp/scratch.json"], [], baseline="draft") == []
-    for journal in ("transitions.jsonl", "gate-journal.jsonl", "journal-head", "gate-password.yaml"):
+    for journal in ("transitions.jsonl", "gate-journal.jsonl", "journal-head", "gate-password.yaml"):  # noqa
         errors = check_paths([f".deltafuse/{journal}"], [], baseline="draft")
         assert errors and "Core-owned" in errors[0], journal
 
@@ -439,10 +439,9 @@ def test_leash_rejects_forged_or_edited_transition_receipts(tmp_path: Path, repo
     assert any("append-only" in row for row in data["violations"])
 
 
-def test_leash_accepts_decide_spec_and_rejects_a_legacy_click(tmp_path: Path, repo_root: Path, capsys):
-    """decide --spec appends to the gate journal, journal-head and (now) the
-    transition chain; all three must pass. A hand-appended legacy-format click
-    must not, because has_click still counts legacy lines."""
+def test_leash_accepts_decide_spec_and_rejects_an_edited_verdict(tmp_path: Path, repo_root: Path, capsys):
+    """decide --spec records one `decide` record in the Change's journal (3.4 П1); it passes. An
+    edited verdict record does not."""
     from tests.unit.test_decide import _spec_proposed
 
     builder = _spec_proposed(tmp_path, repo_root, "CHG-504", "proposed")
@@ -455,14 +454,11 @@ def test_leash_accepts_decide_spec_and_rejects_a_legacy_click(tmp_path: Path, re
     assert ret == 0
 
     _commit_all(tmp_path, "spec accepted")
-    gate_journal = tmp_path / ".deltafuse" / "gate-journal.jsonl"
-    legacy = {"kind": "decision", "status": "accepted", "id": "DEC-0009",
-              "path": "docs/decisions/DEC-0009.md", "change": "CHG-504"}
-    with gate_journal.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(legacy) + "\n")
+    journal = builder.change_dir / "receipts.jsonl"
+    journal.write_text(journal.read_text(encoding="utf-8").replace('"accepted"', '"rejected"', 1), encoding="utf-8")
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
-    assert any("not a current-format gate receipt" in row for row in data["violations"])
+    assert any("append-only" in row for row in data["violations"])
 
 
 def test_leash_without_product_root_still_refuses_core_journals():
@@ -745,8 +741,11 @@ def test_advance_cli_prints_an_advisory_leash_finding(tmp_path: Path, repo_root:
 def test_a_record_decide_gap_archived_is_the_humans_whatever_its_line_endings(tmp_path: Path):
     """2026-10-27, an owner's service with core.autocrlf: the base's blob is LF, the archive `decide --gap`
     moved the record into is the working tree's CRLF, and every moved Green and regression read as a
-    Worker's deletion."""
-    from deltafuse.core.leash import human_decision_judge
+    Worker's deletion. The `decide` record names the move: the origin `deleted`, the copy by its
+    line-ending-normalised content."""
+    from deltafuse.core.leash import vouched_digests, vouched_path
+    from deltafuse.core.receipts import content_digest
+    from tests.fixtures.change_builder import record
 
     change = tmp_path / "docs" / "changes" / "CHG-001"
     green = change / "evidence" / "green" / "TASK-001.yaml"
@@ -758,17 +757,20 @@ def test_a_record_decide_gap_archived_is_the_humans_whatever_its_line_endings(tm
     _git_init_commit(tmp_path)
 
     archive = change / "reopened" / "verify.1"
-    from tests.fixtures.change_builder import record
-
-    record(change, "CHG-001", "decide", {"verdict": "gap", "status": "reopened", "rewind": "gap",
-                                        "from": "implemented", "to": "analyzing",
-                                        "archive": "docs/changes/CHG-001/reopened/verify.1"}, by="human")
     moved = archive / "evidence" / "green" / "TASK-001.yaml"
     moved.parent.mkdir(parents=True)
     moved.write_bytes(green.read_bytes().replace(b"\n", b"\r\n"))
     green.unlink()
-    other.unlink()  # deleted, but not into the archive
+    other.unlink()  # deleted, but not by `decide`
+    record(change, "CHG-001", "decide",
+           {"verdict": "gap", "status": "reopened", "rewind": "gap", "from": "implemented", "to": "analyzing",
+            "archive": "docs/changes/CHG-001/reopened/verify.1"},
+           {"docs/changes/CHG-001/evidence/green/TASK-001.yaml": "deleted",
+            "docs/changes/CHG-001/reopened/verify.1/evidence/green/TASK-001.yaml": content_digest(moved.read_bytes())},
+           by="human")
 
-    judge = human_decision_judge(tmp_path)
-    assert judge("docs/changes/CHG-001/evidence/green/TASK-001.yaml")
-    assert not judge("docs/changes/CHG-001/evidence/green/TASK-002.yaml")
+    vouched = vouched_digests(tmp_path)
+    for rel in ("docs/changes/CHG-001/evidence/green/TASK-001.yaml",
+                "docs/changes/CHG-001/reopened/verify.1/evidence/green/TASK-001.yaml"):
+        assert vouched_path(tmp_path, rel, head=None, vouched=vouched), rel
+    assert not vouched_path(tmp_path, "docs/changes/CHG-001/evidence/green/TASK-002.yaml", head=None, vouched=vouched)

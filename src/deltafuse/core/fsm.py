@@ -37,7 +37,7 @@ from deltafuse.core.integrity import (
     validate_catalog_capability_specs,
     scan_changed_paths_for_private_test_access,
 )
-from deltafuse.core.gate_receipts import TERMINAL_STATUSES
+from deltafuse.core.receipts import TERMINAL_STATUSES
 from deltafuse.core.schemas import SchemaRegistry
 from deltafuse.core.test_reports import no_test_error, no_test_ran, suite_errors
 
@@ -1536,15 +1536,13 @@ def _spec_delta_status(spec_delta_file: Path) -> str | None:
 
 
 def _decision_errors(gate: str, change_id: str, repo_root: Path) -> list[str]:
-    """Every gate stands on an intact gate journal and on answered Decisions (FL-5).
+    """Every gate stands on answered Decisions (FL-5); the journal itself is checked with the chain.
 
     These checks ran at `analyzed` and `specified` only, so a Decision bound to the Change that
     appeared later - `proposed`, or written `accepted` by hand during Verify - stopped neither
     `converged` nor `archive`.
     """
-    from deltafuse.core.gate_receipts import journal_errors as receipt_journal_errors
-
-    errors = list(receipt_journal_errors(repo_root))
+    errors: list[str] = []
     unresolved = find_unresolved_decisions_for_change(change_id, repo_root)
     if unresolved:
         errors.append(
@@ -1571,14 +1569,14 @@ def _human_gate_errors(
     spec_status = _spec_delta_status(spec_delta_file)
     if spec_status in TERMINAL_STATUSES:
         rel = spec_delta_file.resolve().relative_to(repo_root.resolve()).as_posix()
-        from deltafuse.core.gate_receipts import has_valid_receipt
+        from deltafuse.core.transitions import verdict_stands
 
-        if not has_valid_receipt(
-            repo_root,
-            kind="spec",
+        if not verdict_stands(
+            spec_delta_file.parent,
+            rel=rel,
+            verdict="spec",
             status=spec_status,
             artifact_id=change_id,
-            rel_path=rel,
             artifact=spec_delta_file,
         ):
             errors.append(
@@ -2104,7 +2102,7 @@ def _unaccepted_spec_tree_errors(
     ]
 
 
-def _accepted_text_errors(gate: str, repo_root: Path, delta_rel: str) -> list[str]:
+def _accepted_text_errors(gate: str, repo_root: Path, delta_rel: str, change_path: Path) -> list[str]:
     """The text the human accepted is still the text on disk (owner decision R3, FL-13).
 
     The acceptance signed spec-delta.md - anchors - so a requirement rewritten after the verdict
@@ -2112,11 +2110,11 @@ def _accepted_text_errors(gate: str, repo_root: Path, delta_rel: str) -> list[st
     slices cited; an edit of one makes every later gate refuse until the text is put back or
     the human answers again.
     """
-    from deltafuse.core.gate_receipts import latest_receipt
+    from deltafuse.core.receipts import latest_decide, records
     from deltafuse.core.spec_acceptance import changed_sections
 
-    receipt = latest_receipt(repo_root, rel_path=delta_rel) or {}
-    sections = receipt.get("spec_sections")
+    receipt = latest_decide(records(change_path), delta_rel) or {}
+    sections = (receipt.get("act") or {}).get("spec_sections")
     again = (
         "the human sends the Change back with `deltafuse decide <change-dir> --spec --status "
         "rejected`, the Worker proposes the specification as it now reads, and the human accepts it"
@@ -2152,16 +2150,15 @@ def _specification_errors(
     spec-delta.md changes nothing goes on, and only while the Core's own diff of `docs/spec/**`
     since Intake is empty.
     """
-    from deltafuse.core.gate_receipts import has_valid_receipt
-    from deltafuse.core.transitions import intake_facts
+    from deltafuse.core.transitions import intake_facts, verdict_stands
 
     status = _spec_delta_status(spec_delta_file)
     if spec_delta_file.is_file() and status == "accepted":
         rel = spec_delta_file.resolve().relative_to(repo_root.resolve()).as_posix()
-        if has_valid_receipt(
-            repo_root, kind="spec", status="accepted", artifact_id=change_id, rel_path=rel, artifact=spec_delta_file
+        if verdict_stands(
+            change_path, rel=rel, verdict="spec", status="accepted", artifact_id=change_id, artifact=spec_delta_file
         ):
-            return _accepted_text_errors(gate, repo_root, rel)
+            return _accepted_text_errors(gate, repo_root, rel, change_path)
     skipping = gate == "decomposed"
     if intent == "bugfix" and not _spec_delta_changes_spec(spec_delta_file):
         return _unaccepted_spec_tree_errors(

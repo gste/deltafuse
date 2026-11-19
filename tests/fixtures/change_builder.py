@@ -331,7 +331,6 @@ class MockChangeBuilder:
         human's `decide --task` verdict, `superseded` with the `deltafuse state` receipt over an
         already-green Red on a task that changes no requirement. The fixture skips the status
         table, never the record a gate asks for."""
-        from deltafuse.core import gate_receipts
         from deltafuse.core.receipts import content_digest
 
         task_file = self.change_dir / "tasks" / f"{task_id}.md"
@@ -358,10 +357,11 @@ class MockChangeBuilder:
             )
         task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
         if status == "cancelled":
-            gate_receipts.record_receipt(
-                self.root_dir, kind="task", status="cancelled",
-                rel_path=task_file.relative_to(self.root_dir).as_posix(),
-                artifact_id=task_id, change=self.change_id, artifact=task_file,
+            record(
+                self.change_dir, self.change_id, "decide",
+                {"verdict": "task", "status": "cancelled", "id": task_id, "task_from": before},
+                {task_file.relative_to(self.root_dir).as_posix(): content_digest(task_file.read_bytes())},
+                by="human",
             )
         else:
             record(

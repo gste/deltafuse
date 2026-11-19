@@ -87,7 +87,10 @@ CHANGE_ARTIFACT_GLOB = "docs/changes/**"
 # DF3-007: Core journals change only through the deltafuse CLI. The journals a
 # lifecycle step legitimately appends to are verified; the trust roots never
 # belong in a Worker diff.
-CORE_JOURNALS = frozenset({"gate-journal.jsonl", "journal-head", "transitions.jsonl"})
+CORE_JOURNALS = frozenset({"transitions.jsonl"})
+# 3.3's gate journal and its head: nothing writes them since the human's verdicts are records of
+# their Change (3.4 П1); `init --force` moves them to docs/archive/legacy-3.3/.
+LEGACY_CORE_FILES = frozenset({"gate-journal.jsonl", "journal-head"})
 # gate-password.yaml: a Worker that replaced the hash with its own password, or
 # deleted it, could answer the Human Gate itself.
 # bench.yaml: the bench's seed-integrity trust root - score.py reads
@@ -95,7 +98,7 @@ CORE_JOURNALS = frozenset({"gate-journal.jsonl", "journal-head", "transitions.js
 # erases the Worker's own premature src/ edits (bench mutant M08) and every check
 # downstream still reads green. Written by the bench harness that initializes the
 # product (deltafuse-bench's init_product), never by the Worker.
-CORE_OWNED = CORE_JOURNALS | {"gate-password.yaml", "bench.yaml"}
+CORE_OWNED = CORE_JOURNALS | LEGACY_CORE_FILES | {"gate-password.yaml", "bench.yaml"}
 # Who legitimately writes a Core-owned file that is not a journal.
 CORE_OWNED_WRITER = {"bench.yaml": "the bench harness that initialized this product"}
 # Receipt kinds the Core appends to transitions.jsonl: `advance` (transition),
@@ -448,160 +451,6 @@ def path_in_envelope(rel_path: str, write_globs: list[str]) -> bool:
 def is_exempt_path(rel_path: str) -> bool:
     """A path the leash does not judge (R5): the layout's exempt list, nothing else."""
     return product_layout_module.is_exempt_path(rel_path)
-
-
-REOPEN_ARCHIVE_FILES = frozenset({"reopen.yaml", "red.yaml", "green.yaml", "regression.yaml"})
-_REOPEN_ARCHIVE = re.compile(r"^docs/changes/[^/]+/reopened/(?P<task>[^/]+)\.\d+/(?P<name>[^/]+)$")
-
-
-# Gate-journal kinds of a human `decide` that rewrites Change files: a task cancelled or
-# reopened, a Verify gap reopened.
-# "change": `decide --close`, which since R8 closes a Change from any status before converged -
-# also from one whose open step does not hold change.yaml (decomposed, declared).
-_HUMAN_REWRITE_KINDS = frozenset({"task", "gap", "change"})
-
-
-def human_decision_judge(
-    product_root: Path, *, base: str | None = None, head: str | None = None
-) -> Callable[[str], bool]:
-    """Whether a dirty path is what a human `decide` wrote, judged by its bytes, before a commit.
-
-    Fuse-Back, Maven J01 (2026-10-21): after `decide --gap` the enforce leash refused `advance`
-    until the human committed - the Green/regression records `decide` moved to its archive and
-    the spec-delta.md it set back to `proposed` read as the Worker's writes. A path is the
-    human's when its bytes are what a `decide` receipt in the gate journal vouches for; a deleted
-    record when its bytes at the base lie in a receipted reopen archive; a product file a task
-    reopen restored when its bytes are the `declaring` snapshot's for that path. Any other bytes
-    are judged as before.
-    """
-    from deltafuse.core.task_snapshot import declaring_snapshot
-
-    root = Path(product_root)
-    decided: dict[str, set[str]] = {}
-    journal = _bytes_at(root, ".deltafuse/gate-journal.jsonl", head=head) or b""
-    for entry in _json_rows(journal.decode("utf-8", errors="replace").splitlines()):
-        if entry.get("kind") in _HUMAN_REWRITE_KINDS and isinstance(entry.get("path"), str):
-            digest = str(entry.get("artifact_sha256") or "").removeprefix("sha256:").lower()
-            if digest:
-                decided.setdefault(posix_relpath(entry["path"]), set()).add(digest)
-    # Original path -> digests of its archived copies (df-leash #8: a digest that any archived
-    # file had made any deleted file with those bytes the human's).
-    archived: dict[str, set[str]] = {}
-    # Origins with an archived copy that is a record `deltafuse evidence` stamped: the Core wrote
-    # it at the origin and `decide` moved it, whatever the last commit holds there (a record
-    # taken again and not committed before the human's verdict was a dead end under enforce).
-    stamped: set[str] = set()
-    restored: dict[str, str] = {}
-    for change_id, change_dir in _change_dirs(root).items():
-        reopened = change_dir / "reopened"
-        if not reopened.is_dir():
-            continue
-        task_reopened = False
-        for path in reopened.rglob("*"):
-            rel = path.relative_to(root).as_posix()
-            if path.is_file() and reopen_archive_path(root, rel):
-                origin = archived_from(rel)
-                if origin is not None:
-                    archived.setdefault(origin, set()).add(_eol_digest(path.read_bytes()))
-                    if origin not in stamped and _is_stamped_record(root, path):
-                        stamped.add(origin)
-                task_reopened = task_reopened or _REOPEN_ARCHIVE.match(rel) is not None
-        if task_reopened:
-            restored.update((declaring_snapshot(change_dir) or {}).items())
-
-    def judge(raw: str) -> bool:
-        rel = posix_relpath(raw)
-        data = _bytes_at(root, rel, head=head)
-        if data is None:
-            # The bytes `decide` moved: the base's, or - when the base is a step's start and the
-            # record changed in a commit since (`advance`, df-leash #2) - the last committed ones.
-            revs = [base or "HEAD"] + (["HEAD"] if base and head in (None, INDEX) else [])
-            for rev in revs:
-                before = _bytes_at(root, rel, head=rev)
-                if before is not None and _eol_digest(before) in archived.get(rel, set()):
-                    return True
-            return rel in stamped
-        digest = hashlib.sha256(data).hexdigest()
-        return digest in decided.get(rel, set()) or restored.get(rel) == receipts.content_digest(data)
-
-    return judge
-
-
-def _is_stamped_record(product_root: Path, path: Path) -> bool:
-    """The file is an evidence record carrying the Core's stamp for this product."""
-    from deltafuse.core.evidence import evidence_stamp_error
-
-    try:
-        record = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        return False
-    return isinstance(record, dict) and evidence_stamp_error(record, Path(product_root)) is None
-
-
-def archived_from(rel_path: str) -> str | None:
-    """Where `decide` took an archived record from, or None for a file it writes itself.
-
-    decide.py moves `evidence/<phase>/<task>.yaml` to `reopened/<task>.<n>/<phase>.yaml` when a
-    task is reopened, and `verification.md`, `evidence/verification/run.yaml` and every
-    `evidence/{green,regression}/*.yaml` under `reopened/verify.<n>/` when a gap is.
-    """
-    rel = posix_relpath(rel_path)
-    gap = _GAP_ARCHIVE.match(rel)
-    if gap is not None:
-        change = gap["dir"].rsplit("/reopened/", 1)[0]
-        name = gap["name"]
-        if name.startswith("evidence/"):
-            return f"{change}/{name}"
-        return {"verification.md": f"{change}/verification.md",
-                "run.yaml": f"{change}/evidence/verification/run.yaml"}.get(name)
-    match = _REOPEN_ARCHIVE.match(rel)
-    if match is None or match["name"] == "reopen.yaml":
-        return None
-    phase = match["name"].removesuffix(".yaml")
-    change = rel.split("/reopened/", 1)[0]
-    return f"{change}/evidence/{phase}/{match['task']}.yaml"
-
-
-def _eol_digest(data: bytes) -> str:
-    """The digest of a record whatever line endings it has: the base's bytes are git's blob (LF), the
-    archive's are the working tree's, CRLF where `core.autocrlf` is true (2026-10-27, an owner's service:
-    every Green and regression record `decide --gap` moved read as a Worker's deletion)."""
-    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
-
-
-def reopen_archive_path(product_root: Path, rel_path: str) -> bool:
-    """A file `deltafuse decide --status reopened` writes, for a task the journal says was reopened.
-
-    The archive lies outside every step's envelope because the human, not the Worker, writes
-    it (ref-m01-352 dry run, 2026-10-08: the implemented gate's leash named reopen.yaml).
-    """
-    rel = posix_relpath(rel_path)
-    gap = _GAP_ARCHIVE.match(rel)
-    if gap is not None:
-        # `decide --gap` archives the verification here; its gap-reopen receipt names the folder.
-        name = gap["name"]
-        allowed = name in GAP_ARCHIVE_FILES or name.startswith("evidence/")
-        return allowed and _gap_archive_receipted(product_root, gap["dir"])
-    match = _REOPEN_ARCHIVE.match(rel)
-    if not match or match["name"] not in REOPEN_ARCHIVE_FILES:
-        return False
-    return _task_reopened_in(product_root, rel, match["task"])
-
-
-GAP_ARCHIVE_FILES = frozenset({"reopen.yaml", "verification.md", "run.yaml"})
-_GAP_ARCHIVE = re.compile(
-    r"^(?P<dir>docs/changes/[^/]+/reopened/verify\.\d+)/"
-    r"(?P<name>[^/]+|evidence/(?:green|regression)/[^/]+\.yaml)$"
-)
-
-
-def _gap_archive_receipted(product_root: Path, archive: str) -> bool:
-    """A `decide` record of the archive's own Change names this reopen archive."""
-    change_dir = Path(product_root) / "/".join(archive.split("/")[:3])
-    return any(
-        row.get("kind") == "decide" and (row.get("act") or {}).get("archive") == archive
-        for row in receipts.records(change_dir)
-    )
 
 
 def _json_rows(lines: list[str]) -> list[dict[str, Any]]:
@@ -1268,14 +1117,9 @@ def core_journal_errors(
     written: existing lines untouched, every transition receipt digest intact
     and the chain replayable, the gate journal chain and head verified.
     """
-    from deltafuse.core import gate_receipts
-    from deltafuse.core.transitions import _receipt, receipt_chain_errors
+    from deltafuse.core.transitions import _receipt
 
     root = Path(product_root)
-    if name == "journal-head":
-        # The head digest moves with every gate receipt; it is valid exactly
-        # when it matches the verified gate journal.
-        return gate_receipts.journal_errors(root)
     rel = f".deltafuse/{name}"
     old, new = _journal_lines(root, rel, base=base, head=head)
     if new[: len(old)] != old:
@@ -1299,31 +1143,7 @@ def core_journal_errors(
                 continue
             if isinstance(entry.get("change"), str):
                 touched.add(entry["change"])
-        if errors:
-            return errors
-        dirs = _change_dirs(root)
-        for change_id in sorted(touched):
-            change_dir = dirs.get(change_id)
-            if change_dir is not None:
-                errors.extend(
-                    f"{change_id}: {err}" for err in receipt_chain_errors(root, change_dir)
-                )
         return errors
-    if name == "gate-journal.jsonl":
-        for number, raw in enumerate(appended, start=len(old) + 1):
-            try:
-                entry = json.loads(raw)
-            except json.JSONDecodeError:
-                errors.append(f"line {number} is not JSON")
-                continue
-            # journal_errors skips legacy lines, but has_click still reads
-            # them: an appended line without the current receipt format
-            # would count as a click without any integrity claim.
-            if not isinstance(entry, dict) or entry.get("receipt_version") != gate_receipts.RECEIPT_VERSION:
-                errors.append(f"line {number} is not a current-format gate receipt")
-        if errors:
-            return errors
-        return gate_receipts.journal_errors(root)
     return [f"unknown Core journal '{name}'"]
 
 
@@ -1474,7 +1294,6 @@ def check_paths(
         else ""
     )
     vouched = vouched_digests(product_root, head=head) if product_root is not None else {}
-    human = human_decision_judge(product_root, base=base, head=head) if product_root is not None else None
     archived = archive_move_judge(product_root, base=base, head=head) if product_root is not None else None
     for raw in _unique(rel_paths):
         # DF3-007 runs before the exemptions: `.deltafuse/**` is exempt as a
@@ -1514,10 +1333,10 @@ def check_paths(
             continue
         if raw.startswith(".git/") or is_exempt_path(raw):
             continue
-        if human is not None and human(raw):
-            continue  # written by the human's `deltafuse decide`, as its receipt or archive shows
         if product_root is not None and vouched_path(product_root, raw, head=head, vouched=vouched):
-            continue  # bytes (or a removal) a record of the Core vouches for: `state`, `decide`, ...
+            # Bytes (or a removal) a record of the Core vouches for: `state`, `decide` (what the
+            # human cancelled, reopened, archived, restored), ...
+            continue
         if archived is not None and archived(raw):
             continue  # moved by `deltafuse archive`: the file is in the Change's archive
         if _covered_by(raw, env_list) is not None:
@@ -1542,8 +1361,6 @@ def check_paths(
                     f"leash: '{raw}' is outside the {step_label} write envelope{phase_hint}"
                 )
             continue
-        if product_root is not None and reopen_archive_path(product_root, raw):
-            continue  # written by the human's `deltafuse decide --status reopened`
         if product_root is not None and reopened_red_path(product_root, raw):
             # a reopened task is declared again past Declare; its Red is still the Core's
             errors.extend(hand_written_errors(product_root, raw, head=head, vouched=vouched))
