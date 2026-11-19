@@ -96,7 +96,7 @@ Rules that hold for every operation:
 
 ## 5. Durable Receipts
 
-Every mutating operation returns a receipt conforming to `process/artifact-operations/receipt.schema.yaml`:
+Every mutating operation returns a receipt conforming to `process/artifact-operations/receipt.schema.yaml` (the receipt is returned, not stored: what the Writer wrote is one `write` record in the journal of its Change, `docs/changes/<dir>/receipts.jsonl`, with no absolute path; the write-ahead log `.deltafuse/journal/` stays local):
 
 - `request_id`, `transaction_id`, `timestamp`
 - `operation`, `kind`, `target`

@@ -96,7 +96,7 @@ patch:
 
 ## 5. Долговечные квитанции
 
-Каждая мутирующая операция возвращает квитанцию по `process/artifact-operations/receipt.schema.yaml`:
+Каждая мутирующая операция возвращает квитанцию по `process/artifact-operations/receipt.schema.yaml` (квитанция возвращается, а не хранится: записанное Writer — одна запись `write` в журнале его Change, `docs/changes/<dir>/receipts.jsonl`, без абсолютных путей; журнал упреждающей записи `.deltafuse/journal/` остаётся локальным):
 
 - `request_id`, `transaction_id`, `timestamp`
 - `operation`, `kind`, `target`
