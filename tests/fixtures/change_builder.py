@@ -727,3 +727,21 @@ def record_green_attempt(change_dir: Path, task_id: str = "TASK-001") -> Path:
         product_root,
     )
     return dest
+
+
+def record(
+    change_dir: Path,
+    change: str,
+    kind: str,
+    act: dict[str, Any],
+    paths: dict[str, str] | None = None,
+    tree: dict[str, str] | None = None,
+    *,
+    by: str = "worker",
+    human_check: str = "none",
+) -> dict[str, Any]:
+    """Append one record to a Change's own journal as the Core does (core/receipts.py, 3.4 П1)."""
+    from deltafuse.core.receipts import append
+
+    return append(change_dir, change=change, kind=kind, act=act, paths=paths, tree=tree, by=by,
+                  human_check=human_check)
