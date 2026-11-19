@@ -38,10 +38,10 @@ def test_the_leash_reads_the_rewind_marks_from_the_receipt_chain():
     """One source: what `decide` writes, the chain replays and the leash reads are the same names."""
     from deltafuse.core import leash as leash_mod, transitions
 
-    assert not hasattr(leash_mod, "TASK_REOPEN_REASON") and not hasattr(leash_mod, "SPEC_REJECTED_GAP")
-    reopen = {"kind": "artifact-status", "artifact": "change", "reason": transitions.TASK_REOPEN_REASON}
-    assert transitions.is_task_reopen_rewind(reopen) and leash_mod.rewind_gate(reopen) == "declaring"
-    reject = {"kind": transitions.GAP_REOPEN_KIND, "gap": transitions.SPEC_REJECTED_GAP}
+    assert not hasattr(leash_mod, "REWIND_TASK_REOPEN") and not hasattr(leash_mod, "SPEC_REJECTED_GAP")
+    reopen = {"kind": "decide", "act": {"rewind": transitions.REWIND_TASK_REOPEN}}
+    assert transitions.rewind_of(reopen) and leash_mod.rewind_gate(reopen) == "declaring"
+    reject = {"kind": "decide", "act": {"rewind": transitions.REWIND_SPEC_REJECTED}}
     assert leash_mod.rewind_gate(reject) == "analyzed"
 
 

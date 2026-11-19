@@ -106,16 +106,12 @@ def test_chain_replay_refuses_a_gate_out_of_turn(tmp_path: Path, repo_root: Path
     import json
 
     from deltafuse.core.installer import install
-    from deltafuse.core.transitions import _receipt, receipt_chain_errors, transitions_path
-    from tests.fixtures.change_builder import MockChangeBuilder
+    from deltafuse.core.transitions import receipt_chain_errors
+    from tests.fixtures.change_builder import MockChangeBuilder, record
 
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-083", title="Jump").step_intake()
-    entry = {"kind": "transition", "change": "CHG-083", "gate": "converged", "from": "normalized",
-             "to": "converged", "recorded": "2026-11-16T00:00:00Z"}
-    entry["receipt"] = _receipt(entry)
-    with transitions_path(tmp_path).open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(entry) + "\n")
+    record(builder.change_dir, "CHG-083", "transition", {"gate": "converged", "from": "normalized", "to": "converged"})
     cfile = builder.change_dir / "change.yaml"
     data = yaml.safe_load(cfile.read_text(encoding="utf-8"))
     data["status"] = "converged"

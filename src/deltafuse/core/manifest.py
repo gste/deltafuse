@@ -203,11 +203,13 @@ def record_tree(
     *,
     sections: Iterable[str] = SECTIONS,
     previous: dict[str, str] | None = None,
+    overrides: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Take the manifest of each section now, store it in the Change, return {section: digest}.
 
     ``previous`` is the tree the new manifests are written as differences to; by default the
-    newest one in the Change's journal.
+    newest one in the Change's journal. ``overrides`` gives a path the digest the act is about to
+    write (a status write records the tree with its new change.yaml).
     """
     from deltafuse.core.receipts import latest_tree, records
 
@@ -215,7 +217,34 @@ def record_tree(
     if previous is None:
         previous = latest_tree(records(change_dir))
     now = compute(product_root, change_dir, sections)
+    for rel, sha in (overrides or {}).items():
+        for section in sections:
+            if rel in now[section] or section_of(product_root, rel, change_dir) == section:
+                now[section][rel] = sha
     return {section: store(change_dir, now[section], base=previous.get(section)) for section in sections}
+
+
+def section_of(product_root: Path | str, rel: str, change_dir: Path | str | None = None) -> str | None:
+    """The section a path belongs to, or None when no manifest covers it."""
+    from fnmatch import fnmatch
+
+    root = Path(product_root)
+    rel = posix_relpath(str(rel).replace("\\", "/"))
+    layout = product_layout(root)
+    if layout.is_excluded(rel):
+        return None
+    if change_dir is not None:
+        rel_dir = _rel_dir(root, Path(change_dir))
+        if rel.startswith(rel_dir + "/"):
+            tail = rel[len(rel_dir) + 1:]
+            return None if tail == JOURNAL or tail.startswith((MANIFESTS + "/", SNAPSHOTS + "/")) else "change"
+    if rel.startswith(BOOKKEEPING_PREFIXES):
+        return None
+    if rel.startswith("docs/spec/"):
+        return "spec"
+    if layout.is_code(rel) or any(fnmatch(rel, glob) for glob in OPS_ROOTS):
+        return "code"
+    return None
 
 
 def section_digests(product_root: Path | str, sections: Iterable[str] = EVIDENCE_SECTIONS) -> dict[str, str]:

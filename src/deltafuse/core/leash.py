@@ -28,6 +28,8 @@ from deltafuse.core.context import (
     posix_relpath,
 )
 from deltafuse.core.config import config_section
+from deltafuse.core import manifest as manifest_module
+from deltafuse.core import receipts
 from deltafuse.core import product_layout as product_layout_module
 from deltafuse.core.product_layout import CHANGE_HOMES, normalize_line_endings, product_layout
 from deltafuse.core.layout import PathRefused, product_path_error, product_relpath
@@ -520,7 +522,7 @@ def human_decision_judge(
                     return True
             return rel in stamped
         digest = hashlib.sha256(data).hexdigest()
-        return digest in decided.get(rel, set()) or restored.get(rel) == digest
+        return digest in decided.get(rel, set()) or restored.get(rel) == receipts.content_digest(data)
 
     return judge
 
@@ -594,12 +596,12 @@ _GAP_ARCHIVE = re.compile(
 
 
 def _gap_archive_receipted(product_root: Path, archive: str) -> bool:
-    journal = Path(product_root) / ".deltafuse" / "transitions.jsonl"
-    try:
-        lines = journal.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return False
-    return any(row.get("kind") == "gap-reopen" and row.get("archive") == archive for row in _json_rows(lines))
+    """A `decide` record of the archive's own Change names this reopen archive."""
+    change_dir = Path(product_root) / "/".join(archive.split("/")[:3])
+    return any(
+        row.get("kind") == "decide" and (row.get("act") or {}).get("archive") == archive
+        for row in receipts.records(change_dir)
+    )
 
 
 def _json_rows(lines: list[str]) -> list[dict[str, Any]]:
@@ -772,42 +774,40 @@ _DECOMPOSE = STEP_ORDER.index("decompose")
 _TASK_STEPS = frozenset({"declare", "implement"})
 
 
-def _last_gates(lines: list[str]) -> dict[str, str]:
-    """Change id -> the last gate its receipts closed (`intake` after a `decide --gap`)."""
-    out: dict[str, str] = {}
-    for entry in _json_rows(lines):
-        if not isinstance(entry.get("change"), str):
-            continue
-        if entry.get("kind") == "transition" and entry.get("gate") in _GATE_STEP:
-            out[entry["change"]] = entry["gate"]
+def last_gate(rows: list[dict[str, Any]]) -> str | None:
+    """The last gate a Change's records closed (`intake` after a `decide --gap`)."""
+    out: str | None = None
+    for row in rows:
+        gate = (row.get("act") or {}).get("gate")
+        if row.get("kind") == "transition" and gate in _GATE_STEP:
+            out = gate
         else:
-            gate = rewind_gate(entry)
-            if gate is not None:
-                out[entry["change"]] = gate
+            out = rewind_gate(row) or out
     return out
 
 
 def rewind_gate(entry: dict[str, Any]) -> str | None:
-    """The gate a rewind receipt takes its Change back to, or None for any other receipt.
+    """The gate a rewind record takes its Change back to, or None for any other record.
 
-    - `gap-reopen` (`decide --gap`): back to Analyze - the chain goes on from the step after
+    - a reopened gap (`decide --gap`): back to Analyze - the chain goes on from the step after
       intake (2026-10-27: committed at the reopen, the gap pass's routing read as outside the
       Specify envelope, the chain since base having gone backwards).
-    - `gap-reopen` with gap `spec-rejected` (the human rejects an accepted specification, R8):
-      back to `analyzed` - Specify proposes again.
-    - `artifact-status` of the Change with reason "task reopened" (a task reopened after the
-      `implemented` gate): back to `declared`, the state the `declaring` gate leaves.
+    - a rejected accepted specification (R8): back to `analyzed` - Specify proposes again.
+    - a task reopened after the `implemented` gate: back to `declared`, the state the
+      `declaring` gate leaves.
 
-    The receipts are the ones `decide` writes; what marks them is defined once, in
-    core/transitions.py, where the receipt chain replays the same rewinds.
+    What marks them is defined once, in core/transitions.py, where the chain replays them.
     """
-    from deltafuse.core.transitions import GAP_REOPEN_KIND, SPEC_REJECTED_GAP, is_task_reopen_rewind
+    from deltafuse.core.transitions import REWIND_SPEC_REJECTED, REWIND_TASK_REOPEN, rewind_of
 
-    if entry.get("kind") == GAP_REOPEN_KIND:
-        return "analyzed" if entry.get("gap") == SPEC_REJECTED_GAP else "intake"
-    if is_task_reopen_rewind(entry):
+    rewind = rewind_of(entry)
+    if rewind is None:
+        return None
+    if rewind == REWIND_SPEC_REJECTED:
+        return "analyzed"
+    if rewind == REWIND_TASK_REOPEN:
         return "declaring"
-    return None
+    return "intake"
 
 
 def _step_after(gate: str | None) -> int:
@@ -817,14 +817,19 @@ def _step_after(gate: str | None) -> int:
 
 
 def decompose_closed(product_root: Path, change_id: str) -> str | None:
-    """The last gate of a Change whose Decompose is closed, by its receipts; None while it is open."""
-    journal = Path(product_root) / ".deltafuse" / "transitions.jsonl"
-    try:
-        lines = journal.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    """The last gate of a Change whose Decompose is closed, by its records; None while it is open."""
+    change_dir = receipts.find_change_dir(product_root, change_id)
+    if change_dir is None:
         return None
-    gate = _last_gates(lines).get(change_id)
+    gate = last_gate(receipts.records(change_dir))
     return gate if _step_after(gate) > _DECOMPOSE else None
+
+
+def _journal_rows_at(product_root: Path, change_rel: str, *, head: str | None) -> list[dict[str, Any]]:
+    """The records of the Change journal in ``change_rel`` at ``head`` (a revision, the index or,
+    with None, the working tree)."""
+    data = _bytes_at(Path(product_root), f"{change_rel}/{receipts.JOURNAL}", head=head)
+    return receipts.parse_journal((data or b"").decode("utf-8", errors="replace"))[0]
 
 
 def _dir_of_change_at(product_root: Path, commit: str, change_id: str, live_dir: str) -> str | None:
@@ -879,24 +884,22 @@ def task_at_decompose(
     """
     root = Path(product_root)
     rev = None if head in (None, INDEX) else head
-    journal = _bytes_at(root, ".deltafuse/transitions.jsonl", head=head) or b""
-    lines = journal.decode("utf-8", errors="replace").splitlines()
-    if _step_after(_last_gates(lines).get(change_id)) <= _DECOMPOSE:
-        return False, None  # Decompose is open: tasks are being written now
-    digest = None
-    for entry in _json_rows(lines):
-        if (entry.get("change") == change_id and entry.get("kind") == "transition"
-                and entry.get("gate") == "decomposed" and isinstance(entry.get("receipt"), str)):
-            digest = entry["receipt"]
-    if digest is None:
-        return False, None  # no decomposed receipt to date it by: receipt_chain_errors' business
-    found = _git(root, "log", "--reverse", "--format=%H", "-S", digest, rev or "HEAD", "--",
-                 ".deltafuse/transitions.jsonl")
-    commit = next((line.strip() for line in (found.stdout or "").splitlines() if line.strip()), None)
-    if found.returncode != 0 or commit is None:
-        return False, None  # the receipt is not committed yet
     rel = posix_relpath(task_rel)
     home, _, name = rel.rpartition("/tasks/")
+    rows = _journal_rows_at(root, home, head=head)
+    if _step_after(last_gate(rows)) <= _DECOMPOSE:
+        return False, None  # Decompose is open: tasks are being written now
+    digest = None
+    for row in rows:
+        if row.get("kind") == "transition" and (row.get("act") or {}).get("gate") == "decomposed":
+            digest = row.get("digest") if isinstance(row.get("digest"), str) else digest
+    if digest is None:
+        return False, None  # no decomposed record to date it by: receipt_chain_errors' business
+    # The Change journal moves with its Change: look in every Change home.
+    found = _git(root, "log", "--reverse", "--format=%H", "-S", digest, rev or "HEAD", "--", *CHANGE_HOMES)
+    commit = next((line.strip() for line in (found.stdout or "").splitlines() if line.strip()), None)
+    if found.returncode != 0 or commit is None:
+        return False, None  # the record is not committed yet
     then = _dir_of_change_at(root, commit, change_id, home)
     return True, (None if then is None else _git_show(root, commit, f"{then}/tasks/{name}"))
 
@@ -1162,6 +1165,94 @@ def archive_move_judge(product_root: Path, *, base: str | None, head: str | None
     return judge
 
 
+def vouched_path(product_root: Path, raw: str, *, head: str | None, vouched: dict[str, set[str]]) -> bool:
+    """A record of the Core vouches for this path as it is at ``head``: its bytes, or its removal."""
+    rel = posix_relpath(raw)
+    digests = vouched.get(rel)
+    if not digests:
+        return False
+    data = _bytes_at(Path(product_root), rel, head=head)
+    if data is None:
+        return receipts.DELETED in digests
+    return _vouched_bytes(data, digests - {receipts.DELETED})
+
+
+def _base_journal_rows(product_root: Path, rel: str, *, base: str | None, head: str | None) -> list[dict[str, Any]]:
+    """A Change journal's records at the base: at its own path, or - for a Change the judged diff
+    archives - at the path the Change had there."""
+    root = Path(product_root)
+    data = _bytes_at(root, rel, head=base or "HEAD")
+    if data is None:
+        meta = _bytes_at(root, rel.rsplit("/", 1)[0] + "/change.yaml", head=head)
+        try:
+            loaded = yaml.safe_load((meta or b"").decode("utf-8"))
+        except (UnicodeDecodeError, yaml.YAMLError):
+            loaded = None
+        change_id = loaded.get("id") if isinstance(loaded, dict) else None
+        if isinstance(change_id, str) and _git(root, "rev-parse", "--verify", "--quiet", base or "HEAD").returncode == 0:
+            then = _dir_of_change_at(root, base or "HEAD", change_id, "")
+            if then is not None:
+                data = _bytes_at(root, f"{then}/{receipts.JOURNAL}", head=base or "HEAD")
+    return receipts.parse_journal((data or b"").decode("utf-8", errors="replace"))[0]
+
+
+def core_record_errors(
+    product_root: Path,
+    rel: str,
+    *,
+    base: str | None = None,
+    head: str | None = None,
+    moved: Callable[[str], bool] | None = None,
+) -> list[str]:
+    """Why a Change journal, manifest, declaring-gate copy or product-level record in the diff is
+    not what the Core writes (empty = valid). 3.4 П1: the journal at the base is a prefix of the
+    journal now and its chain is intact; a manifest or a copy is named by its content; a
+    product-level record is only ever added."""
+    root = Path(product_root)
+    kind = receipts.record_path_kind(rel)
+    data = _bytes_at(root, rel, head=head)
+    if kind == "product":
+        before = _bytes_at(root, rel, head=base or "HEAD")
+        if before is not None:
+            if data is None:
+                return ["a product-level record was removed; they are only ever added"]
+            try:
+                same = json.loads(before.decode("utf-8")) == json.loads(data.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                same = False
+            return [] if same else ["a product-level record was changed; they are only ever added"]
+        return receipts.product_record_errors(rel.rsplit("/", 1)[-1], data)
+    if data is None:
+        if moved is not None and moved(rel):
+            return []  # moved with its Change by `deltafuse archive`
+        return ["removed; the Core's records of a Change go to the archive with it, never away"]
+    if kind == "journal":
+        rows, problems = receipts.parse_journal(data.decode("utf-8", errors="replace"))
+        meta = _bytes_at(root, rel.rsplit("/", 1)[0] + "/change.yaml", head=head)
+        try:
+            loaded = yaml.safe_load((meta or b"").decode("utf-8"))
+        except (UnicodeDecodeError, yaml.YAMLError):
+            loaded = None
+        change_id = loaded.get("id") if isinstance(loaded, dict) and isinstance(loaded.get("id"), str) else None
+        errors = receipts.chain_errors_of(rows, change_id=change_id, problems=problems)
+        old = _base_journal_rows(root, rel, base=base, head=head)
+        if [receipts.canonical(row) for row in rows[: len(old)]] != [receipts.canonical(row) for row in old]:
+            errors.insert(0, "records at the base were edited, removed or reordered; a Change journal is append-only")
+        return errors
+    name = rel.rsplit("/", 1)[-1]
+    if kind == "manifest":
+        folder = rel.rsplit("/", 1)[0]
+
+        def read(other: str) -> str | None:
+            found = _bytes_at(root, f"{folder}/{other}", head=head)
+            return None if found is None else found.decode("utf-8", errors="replace")
+
+        return manifest_module.file_errors(name, read)
+    if receipts.content_digest(data) != name:
+        return [f"'{name}' is not the digest of its content: a declaring-gate copy was edited"]
+    return []
+
+
 def core_journal_errors(
     product_root: Path,
     name: str,
@@ -1236,81 +1327,6 @@ def core_journal_errors(
     return [f"unknown Core journal '{name}'"]
 
 
-def core_status_writes(
-    product_root: Path,
-    *,
-    base: str | None = None,
-    head: str | None = None,
-) -> dict[str, list[str]]:
-    """Task and slice files the Core rewrote through `deltafuse state` since ``base``.
-
-    `deltafuse state` is how a Worker asks the Core to move a slice or task
-    status; the Core rewrites the frontmatter and appends an artifact-status
-    receipt. Those files lie outside the step envelope on purpose - a Worker
-    must not hand-edit them - so the guard recognises the Core's rewrite by its
-    receipt and by its content: only `status` changed, from the first receipt's
-    `from` to the last receipt's `to`, the rest of the frontmatter and the body
-    as before. Maps each path to the reasons it fails (empty = a pure Core
-    status write).
-    """
-    root = Path(product_root)
-    old, new = _journal_lines(root, ".deltafuse/transitions.jsonl", base=base, head=head)
-    if new[: len(old)] != old:
-        return {}  # core_journal_errors reports the rewrite; nothing is vouched for
-    dirs = _change_dirs(root)
-    moves: dict[str, list[dict[str, Any]]] = {}
-    rewound: set[str] = set()  # Changes a rewind took back since the base, as the rows go by
-    reset: set[str] = set()  # files whose first status write since the base follows such a rewind
-    for entry in _json_rows(new[len(old):]):
-        if entry.get("kind") == "gap-reopen":
-            rewound.add(str(entry.get("change")))
-        if entry.get("kind") != "artifact-status":
-            continue
-        folder = {"task": "tasks", "slice": "slices"}.get(str(entry.get("artifact")))
-        change_dir = dirs.get(str(entry.get("change")))
-        if folder is None or change_dir is None or not isinstance(entry.get("artifact_id"), str):
-            continue
-        home = (change_dir / folder).relative_to(root).as_posix()
-        rel = (change_dir / folder / f"{entry['artifact_id']}.md").relative_to(root).as_posix()
-        recorded = entry.get("path")
-        if isinstance(recorded, str):
-            # A task file may be TASK-NNN-<slug>.md; the Core records which one
-            # it rewrote. Only a file of this Change's folder is ever accepted.
-            recorded = posix_relpath(recorded)
-            if recorded.startswith(home + "/") and "/" not in recorded[len(home) + 1:]:
-                rel = recorded
-        if rel not in moves and str(entry.get("change")) in rewound:
-            reset.add(rel)
-        moves.setdefault(rel, []).append(entry)
-
-    out: dict[str, list[str]] = {}
-    for rel, entries in moves.items():
-        reasons: list[str] = []
-        try:
-            before_meta, before_body = parse_frontmatter(_git_show(root, base or "HEAD", rel) or "")
-            after_meta, after_body = parse_frontmatter(_content_at(root, rel, head=head) or "")
-        except Exception as ex:
-            out[rel] = [f"cannot compare with the base: {ex}"]
-            continue
-        # A rewind (`decide --gap`, a rejected accepted specification) puts slices back to `draft`
-        # and implemented tasks back to `declared` under its own receipt, not an `artifact-status` one; with
-        # the step's base before the rewind, the status there is the one the rewind took away.
-        if rel not in reset and before_meta.get("status") != entries[0].get("from"):
-            reasons.append(f"status at the base is not the receipt's '{entries[0].get('from')}'")
-        if after_meta.get("status") != entries[-1].get("to"):
-            reasons.append(f"status is not the receipt's '{entries[-1].get('to')}'")
-        rest_before = {k: v for k, v in before_meta.items() if k != "status"}
-        rest_after = {k: v for k, v in after_meta.items() if k != "status"}
-        if rest_before != rest_after:
-            reasons.append("frontmatter changed beyond status")
-        # Line endings are not content: the base is read as bytes of the blob, the working file
-        # as text, so a task committed with CRLF read as "body changed" after `deltafuse state`.
-        if _eol_text(before_body).strip() != _eol_text(after_body).strip():
-            reasons.append("body changed")
-        out[rel] = reasons
-    return out
-
-
 def _eol_text(text: str) -> str:
     return text.replace("\r\n", "\n")
 
@@ -1355,37 +1371,26 @@ def collect_chain_envelopes(
     transition - so a task the Worker never touched adds no paths.
     """
     root = Path(product_root)
-    last_gates, step_after = _last_gates, _step_after
-
-    rel = ".deltafuse/transitions.jsonl"
-    at_base, now = _journal_lines(root, rel, base=base, head=head)
-    base_last, now_last = last_gates(at_base), last_gates(now)
+    step_after = _step_after
     changed = {posix_relpath(path) for path in (dirty or [])}
-
-    def rewinds(lines: list[str]) -> dict[str, list[str]]:
-        out: dict[str, list[str]] = {}
-        for entry in _json_rows(lines):
-            gate = rewind_gate(entry)
-            if gate is not None and isinstance(entry.get("change"), str):
-                out.setdefault(entry["change"], []).append(gate)
-        return out
-
-    # Change -> the gates its rewinds since the base went back to (the journal is append-only).
-    seen = rewinds(at_base)
-    rewound_since_base = {
-        change_id: gates[len(seen.get(change_id, [])):] for change_id, gates in rewinds(now).items()
-    }
 
     final_gate = STEP_CONTRACTS[STEP_ORDER[-1]]["gate"]
     envelopes: list[dict[str, Any]] = []
     # R6: a Change archived in this diff counts like a live one (a live one of that id wins).
     judged = {**_archived_in_diff(root, changed), **_change_dirs(root)}
     for change_id, change_dir in judged.items():
-        low, high = step_after(base_last.get(change_id)), step_after(now_last.get(change_id))
-        if rewound_since_base.get(change_id):
+        # The Change's own journal at the base (where the Change was then) and now.
+        rel_now = change_dir.relative_to(root).as_posix()
+        at_base = _base_journal_rows(root, f"{rel_now}/{receipts.JOURNAL}", base=base, head=head)
+        now = _journal_rows_at(root, rel_now, head=head)
+        base_last, now_last = last_gate(at_base), last_gate(now)
+        # The gates its rewinds since the base went back to (the journal is append-only).
+        rewound_since_base = [g for g in (rewind_gate(row) for row in now[len(at_base):]) if g is not None]
+        low, high = step_after(base_last), step_after(now_last)
+        if rewound_since_base:
             # The chain since base went back (to Analyze, to Specify, to Implement) and on from there.
-            low = min([low] + [step_after(gate) for gate in rewound_since_base[change_id]])
-        elif base_last.get(change_id) == final_gate:
+            low = min([low] + [step_after(gate) for gate in rewound_since_base])
+        elif base_last == final_gate:
             # FW-11: converged at the base and not reopened since - no step is left to write for.
             # (`step_after` of the last gate is the last step, so its envelope stayed open for good.)
             continue
@@ -1468,9 +1473,6 @@ def check_paths(
         if step_label == "declare"
         else ""
     )
-    status_writes = (
-        core_status_writes(product_root, base=base, head=head) if product_root is not None else {}
-    )
     vouched = vouched_digests(product_root, head=head) if product_root is not None else {}
     human = human_decision_judge(product_root, base=base, head=head) if product_root is not None else None
     archived = archive_move_judge(product_root, base=base, head=head) if product_root is not None else None
@@ -1478,6 +1480,11 @@ def check_paths(
         # DF3-007 runs before the exemptions: `.deltafuse/**` is exempt as a
         # whole, so checking it second would make the Core-owned guard dead code.
         top, _, tail = posix_relpath(raw).partition("/")
+        if product_root is not None and receipts.record_path_kind(raw) is not None:
+            # 3.4 П1: a Change journal, a manifest, a declaring-gate copy, a product-level record.
+            reasons = core_record_errors(product_root, posix_relpath(raw), base=base, head=head, moved=archived)
+            errors.extend(f"leash: '{raw}' is not what the Core writes: {reason} (DF3-007)" for reason in reasons)
+            continue
         if (
             top == ".deltafuse" and tail == "lock.yaml" and product_root is not None
             and _bytes_at(Path(product_root), LOCK_REL, head=head) is None
@@ -1509,6 +1516,8 @@ def check_paths(
             continue
         if human is not None and human(raw):
             continue  # written by the human's `deltafuse decide`, as its receipt or archive shows
+        if product_root is not None and vouched_path(product_root, raw, head=head, vouched=vouched):
+            continue  # bytes (or a removal) a record of the Core vouches for: `state`, `decide`, ...
         if archived is not None and archived(raw):
             continue  # moved by `deltafuse archive`: the file is in the Change's archive
         if _covered_by(raw, env_list) is not None:
@@ -1525,16 +1534,6 @@ def check_paths(
                 continue
             # Not vouched: fall through to the ordinary checks. The catalog is
             # the human's file and a human edit is not a Worker violation.
-        status_reasons = status_writes.get(posix_relpath(raw))
-        if status_reasons is not None:
-            if not status_reasons:
-                continue  # a `deltafuse state` rewrite, vouched for by its receipt
-            errors.extend(
-                f"leash: '{raw}' is outside the {step_label} write envelope and not a pure "
-                f"Core status write: {reason}"
-                for reason in status_reasons
-            )
-            continue
         if is_product_path(raw, baseline=baseline, product_root=product_root):
             if not env_list:
                 errors.append(f"leash: '{raw}' is not covered by any Change")
@@ -1695,16 +1694,15 @@ def step_base(product_root: Path, change_dir: Path) -> str | None:
         data = yaml.safe_load((Path(change_dir) / "change.yaml").read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         return None
-    change_id = str((data.get("id") if isinstance(data, dict) else None) or Path(change_dir).name)
-    text = (root / ".deltafuse" / "transitions.jsonl")
-    lines = text.read_text(encoding="utf-8").splitlines() if text.is_file() else []
+    if not isinstance(data, dict):
+        return None
     digest = None
-    for entry in _json_rows(lines):
-        if entry.get("change") == change_id and (entry.get("kind") == "transition" or rewind_gate(entry)):
-            digest = entry.get("receipt") if isinstance(entry.get("receipt"), str) else digest
+    for row in receipts.records(change_dir):
+        if row.get("kind") == "transition" or rewind_gate(row):
+            digest = row.get("digest") if isinstance(row.get("digest"), str) else digest
     if digest:
-        found = _git(root, "log", "--reverse", "--format=%H", "-S", digest, "HEAD", "--",
-                     ".deltafuse/transitions.jsonl")
+        journal = (Path(change_dir).resolve() / receipts.JOURNAL).relative_to(root.resolve()).as_posix()
+        found = _git(root, "log", "--reverse", "--format=%H", "-S", digest, "HEAD", "--", journal)
     else:
         rel = (Path(change_dir).resolve() / "change.yaml").relative_to(root.resolve()).as_posix()
         found = _git(root, "log", "--reverse", "--format=%H", "--diff-filter=A", "HEAD", "--", rel)

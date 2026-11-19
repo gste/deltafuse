@@ -6,46 +6,35 @@ four of its own frozen tests contradictory and blocked the task, leaving its cod
 so the corrected oracle passed on it - Red `already-green` for a task promising a delta - and the
 run ended. A reopened task is declared again against the product as it was before Implement.
 
-The `declaring` gate - every Red taken, no product code written for the tasks yet - copies each
-task's product files (its `allowed_paths` outside Declare's test globs, stubs included) to
-`.deltafuse/snapshots/<sha256>` and records `{path: sha256}` in its transition receipt. Reopening a
-task restores that task's files to the copies. The copies are named by content, not by path:
-Fuse-Back, Gradle J01 (2026-10-21) - a mirror of the tree under `.deltafuse/snapshots/<change>/`
-added ~45 characters to a 104-character test path, and `git add` on Windows failed with
-"Filename too long". A content name is 85 characters from the product root whatever the source
-path; 3.3.8's mirrored copies are still read. A sibling that changed the same file loses that
-change too; its evidence goes stale and the queue sends it back to Implement (owner decision
-2026-10-11: honest, though it costs).
+The `declaring` gate - every Red taken, no product code written for the tasks yet - records the
+manifest of the code and the specification in its record (`tree`, core/manifest.py) and copies
+each task's product files (its `allowed_paths` outside Declare's test globs, stubs included) into
+the Change: `<change>/snapshots/<sha256>`, named by line-ending-normalised content, so the copies
+go to the archive with the Change and a deep source path does not make a long one (Fuse-Back,
+Gradle J01, 2026-10-21: "Filename too long"). The record names the paths it covered
+(`act.copied`). Reopening a task restores each of its files to what the first `declaring` gate that
+covered the path recorded (FL-9: the gate is passed again after a rewind, with the tasks' code
+already written; a path a task gained later is taken by the gate that first saw it). A path the manifest does not cover - outside the code roots,
+the ops roots and the specification - is not restored (3.4 П2 adds the Change's write set to the
+code section). A sibling that changed the same file loses that change too; its evidence goes stale
+and the queue sends it back to Implement (owner decision 2026-10-11: honest, though it costs).
 """
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 from typing import Any
 
+from deltafuse.core import manifest, receipts
 from deltafuse.core.context import matches_contract_globs, phase_write_globs, posix_relpath
 
 ABSENT = "absent"
 _CLOSED = frozenset({"cancelled", "superseded"})
 
 
-def snapshot_store(product_root: Path) -> Path:
-    return Path(product_root) / ".deltafuse" / "snapshots"
-
-
-def snapshot_copy(product_root: Path, digest: str) -> Path:
-    """Where the copy of the bytes with this sha256 is kept."""
-    return snapshot_store(product_root) / digest
-
-
-def snapshot_dir(product_root: Path, change_id: str) -> Path:
-    """3.3.8's layout, a mirror of the tree per Change: read, never written."""
-    return snapshot_store(product_root) / change_id
-
-
-def _digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+def snapshot_copy(change_path: Path, digest: str) -> Path:
+    """Where the copy of the content with this digest is kept: in the Change."""
+    return Path(change_path) / receipts.SNAPSHOTS / digest
 
 
 def task_product_paths(meta: dict[str, Any]) -> list[str]:
@@ -75,71 +64,97 @@ def _tasks(change_path: Path) -> list[dict[str, Any]]:
     return out
 
 
-def record_declaring_snapshot(product_root: Path, change_path: Path) -> dict[str, str]:
-    """Copy every live task's product files; return {path: sha256 | 'absent'}.
+def declaring_paths(change_path: Path) -> list[str]:
+    """The product files of the Change's live tasks: what a `declaring` gate covers (`act.copied`)."""
+    return sorted({rel for meta in _tasks(Path(change_path)) for rel in task_product_paths(meta)})
 
-    A path an earlier `declaring` gate of this Change already copied keeps that copy (FL-9). The
-    gate is passed again after a rewind - a reopened gap, a rejected specification - with the
-    tasks' code already written, and a fresh copy then recorded the implemented product as "the
-    product before Implement": reopening a task restored nothing.
-    """
+
+def record_declaring_snapshot(product_root: Path, change_path: Path) -> dict[str, str]:
+    """Copy every live task's existing product files into the Change; return the copies written
+    ({product-relative path of the copy: its digest}) - the bytes the gate's record vouches for."""
+    from deltafuse.core.artifact_storage import atomic_create
+
     root = Path(product_root)
-    earlier = declaring_snapshot(change_path) or {}
-    snapshot: dict[str, str] = {}
+    written: dict[str, str] = {}
     for meta in _tasks(Path(change_path)):
         for rel in task_product_paths(meta):
-            if rel in snapshot:
-                continue
-            if isinstance(earlier.get(rel), str):
-                snapshot[rel] = earlier[rel]
-                continue
             source = root / rel
             if not source.is_file():
-                snapshot[rel] = ABSENT
                 continue
             data = source.read_bytes()
-            digest = _digest(data)
-            copy = snapshot_copy(root, digest)
+            digest = receipts.content_digest(data)
+            copy = snapshot_copy(change_path, digest)
             if not copy.is_file():
                 copy.parent.mkdir(parents=True, exist_ok=True)
-                copy.write_bytes(data)
-            snapshot[rel] = digest
-    return dict(sorted(snapshot.items()))
+                atomic_create(copy, data)
+            written[receipts.rel_to(root, copy)] = digest
+    return dict(sorted(written.items()))
 
 
-def declaring_snapshot(change_path: Path) -> dict[str, str] | None:
-    """The digests the Change's latest `declaring` transition recorded, or None."""
-    from deltafuse.core.transitions import latest_transition_field
+def _declaring_records(change_path: Path) -> list[dict[str, Any]]:
+    return [
+        row for row in receipts.records(change_path)
+        if row.get("kind") == "transition" and (row.get("act") or {}).get("gate") == "declaring"
+        and isinstance(row.get("tree"), dict)
+    ]
 
-    snap = latest_transition_field(change_path, "declaring", "product_snapshot")
-    return dict(snap) if isinstance(snap, dict) else None
+
+def declaring_snapshot(change_path: Path, meta: dict[str, Any] | None = None) -> dict[str, str] | None:
+    """{path: digest or `absent`} of the product files of the Change's live tasks (or of one task,
+    ``meta``) as its first `declaring` gate found them; None before that gate."""
+    change_path = Path(change_path)
+    gates = _declaring_records(change_path)
+    if not gates:
+        return None
+    from deltafuse.core.fsm import find_repo_root
+
+    root = find_repo_root(change_path)
+    loaded: dict[str, dict[str, str] | None] = {}
+    out: dict[str, str] = {}
+    for task in [meta] if meta is not None else _tasks(change_path):
+        for rel in task_product_paths(task):
+            section = manifest.section_of(root, rel)
+            # The first gate that covered the path (FL-9); a path no gate covered yet: the latest.
+            gate = next((g for g in gates if rel in ((g.get("act") or {}).get("copied") or [])), gates[-1])
+            digest = gate["tree"].get(section) if section else None
+            if not digest:
+                continue
+            if digest not in loaded:
+                loaded[digest] = manifest.load(change_path, digest)
+            entries = loaded[digest]
+            if entries is not None:
+                out[rel] = entries.get(rel, ABSENT)
+    return dict(sorted(out.items()))
 
 
-def restore_plan(product_root: Path, change_path: Path, meta: dict[str, Any]) -> tuple[list[tuple[str, bytes | None]], list[str]]:
+def restore_plan(
+    product_root: Path, change_path: Path, meta: dict[str, Any]
+) -> tuple[list[tuple[str, bytes | None]], list[str]]:
     """What restoring a task's files would write: [(path, bytes or None to delete)], and why not.
 
-    A copy whose bytes no longer match the receipt's digest is refused: the receipt, in the journal
-    the leash guards, is the record of what the gate saw.
+    A copy whose content no longer matches its name, or a manifest of the gate that does not
+    rebuild, is refused: the gate's record is what it saw.
     """
-    snap = declaring_snapshot(change_path)
-    if snap is None:
+    change_path = Path(change_path)
+    gates = _declaring_records(change_path)
+    if not gates:
         return [], []
-    plan: list[tuple[str, bytes | None]] = []
     problems: list[str] = []
-    for rel in task_product_paths(meta):
-        digest = snap.get(rel)
-        if digest is None:
-            continue  # not a product file at the gate (added to the task later): left as it is
+    for gate in gates:
+        for section in ("code", "spec"):
+            digest = gate["tree"].get(section)
+            if digest and manifest.load(change_path, digest) is None:
+                problems.append(f"the {section} manifest a declaring gate recorded ({digest[:12]}) is missing or altered")
+    if problems:
+        return [], sorted(set(problems))
+    plan: list[tuple[str, bytes | None]] = []
+    for rel, digest in (declaring_snapshot(change_path, meta) or {}).items():
         if digest == ABSENT:
             plan.append((rel, None))
             continue
-        copy = snapshot_copy(Path(product_root), digest)
-        if not copy.is_file():
-            from deltafuse.core.transitions import change_id_of
-
-            copy = snapshot_dir(Path(product_root), change_id_of(change_path)) / rel  # taken by 3.3.8
+        copy = snapshot_copy(change_path, digest)
         data = copy.read_bytes() if copy.is_file() else None
-        if data is None or _digest(data) != digest:
+        if data is None or receipts.content_digest(data) != digest:
             problems.append(f"the copy of {rel} taken at the declaring gate is missing or altered ({copy})")
             continue
         plan.append((rel, data))

@@ -89,21 +89,17 @@ def test_the_leash_accepts_writer_output_and_refuses_a_hand_edit(tmp_path: Path,
 
 
 def test_a_core_status_write_is_vouched_by_its_receipt(tmp_path: Path, repo_root: Path):
-    from deltafuse.core.transitions import append_receipt
+    from deltafuse.core.receipts import content_digest
+    from tests.fixtures.change_builder import record
 
     install(target_dir=tmp_path, framework_root=repo_root)
     task = tmp_path / "docs" / "changes" / "CHG-603-x" / "tasks" / "TASK-001.md"
     task.parent.mkdir(parents=True)
     task.write_bytes(b"---\nid: TASK-001\nstatus: declaring\n---\n")
-    import hashlib
 
-    append_receipt(tmp_path, {
-        "kind": "artifact-status", "change": "CHG-603-x", "artifact": "task",
-        "artifact_id": "TASK-001", "from": "pending", "to": "declaring",
-        "recorded": "2026-09-22T00:00:00Z",
-        "path": "docs/changes/CHG-603-x/tasks/TASK-001.md",
-        "sha256": hashlib.sha256(task.read_bytes()).hexdigest(),
-    })
+    record(task.parent.parent, "CHG-603-x", "state",
+           {"artifact": "task", "id": "TASK-001", "from": "pending", "to": "declaring"},
+           {"docs/changes/CHG-603-x/tasks/TASK-001.md": content_digest(task.read_bytes())})
     rel = "docs/changes/CHG-603-x/tasks/TASK-001.md"
     assert hand_written_errors(tmp_path, rel, head=None, vouched=vouched_digests(tmp_path)) == []
 

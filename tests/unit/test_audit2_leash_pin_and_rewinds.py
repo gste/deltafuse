@@ -4,10 +4,10 @@ FW-10: the pre-commit hook and `deltafuse leash` judge only on the Core the prod
 config that matches the lock (df-lifecycle made the gates, `state`, `evidence` and `next` ask the
 same; the check lives in core/lock.py so both read one answer).
 
-Rewinds: the receipts with which the Core takes a Change back are step boundaries for the leash -
-a reopened gap (to Analyze), a rejected accepted specification (`gap-reopen` with gap
+Rewinds: the records with which the Core takes a Change back are step boundaries for the leash -
+a reopened gap (to Analyze), a rejected accepted specification (`decide` with rewind
 `spec-rejected`, to `analyzed`; FL-6) and a task reopened after the `implemented` gate
-(`artifact-status` of the Change, reason "task reopened", to `declared`; FL-8).
+(`decide` with rewind `task-reopen`, to `declared`; FL-8).
 """
 
 from __future__ import annotations
@@ -73,16 +73,18 @@ def test_the_pin_check_is_the_one_in_lock(product_at):
 
 # --- rewind receipts --------------------------------------------------------------------
 
-def _rewind(root, **entry) -> None:
-    from deltafuse.core.transitions import append_receipt
+def _rewind(root, **act) -> None:
+    from tests.fixtures.change_builder import record
 
-    append_receipt(root, {"change": CHANGE, **entry})
+    record(root / "docs" / "changes" / CHANGE, CHANGE, "decide", act, by="human")
 
 
-TASK_REOPEN = {"kind": "artifact-status", "artifact": "change", "reason": "task reopened",
-               "from": "implemented", "to": "declared"}
-SPEC_REJECTED = {"kind": "gap-reopen", "gap": "spec-rejected", "from": "implemented", "to": "analyzed"}
-GAP = {"kind": "gap-reopen", "gap": "spec-gap", "from": "verifying", "to": "analyzing"}
+TASK_REOPEN = {"verdict": "task", "status": "reopened", "rewind": "task-reopen", "from": "implemented",
+               "to": "declared"}
+SPEC_REJECTED = {"verdict": "spec", "status": "rejected", "rewind": "spec-rejected", "gap": "spec-rejected",
+                 "from": "implemented", "to": "analyzed"}
+GAP = {"verdict": "gap", "status": "reopened", "rewind": "gap", "gap": "spec-gap", "from": "verifying",
+       "to": "analyzing"}
 
 
 TASK_FILE = f"docs/changes/{CHANGE}/tasks/TASK-001.md"
@@ -97,17 +99,15 @@ def _steps(root, base="HEAD") -> list[str]:
 
 @pytest.mark.parametrize("entry,gate", [(TASK_REOPEN, "declaring"), (SPEC_REJECTED, "analyzed"), (GAP, "intake")])
 def test_a_rewind_receipt_sets_the_last_gate(entry, gate):
-    import json
+    from deltafuse.core.leash import last_gate
 
-    from deltafuse.core.leash import _last_gates
-
-    lines = [json.dumps({"kind": "transition", "change": CHANGE, "gate": "implemented"}),
-             json.dumps({"change": CHANGE, **entry})]
-    assert _last_gates(lines) == {CHANGE: gate}
-    # an ordinary status receipt of the Change is not a rewind
-    lines.append(json.dumps({"kind": "artifact-status", "artifact": "change", "change": CHANGE,
-                             "from": "analyzed", "to": "specification-proposed"}))
-    assert _last_gates(lines) == {CHANGE: gate}
+    rows = [{"kind": "transition", "change": CHANGE, "act": {"gate": "implemented"}},
+            {"kind": "decide", "change": CHANGE, "act": entry}]
+    assert last_gate(rows) == gate
+    # an ordinary status record of the Change is not a rewind
+    rows.append({"kind": "state", "change": CHANGE, "act": {"artifact": "change", "from": "analyzed",
+                                                            "to": "specification-proposed"}})
+    assert last_gate(rows) == gate
 
 
 def test_after_a_task_reopen_rewind_the_step_is_implement_again(product_at):

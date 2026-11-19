@@ -343,8 +343,8 @@ def _specification_moved(change_path: Path, product_root: Path, facts: dict[str,
 
     if _spec_delta_changes_spec(change_path / "spec-delta.md"):
         return True
-    base = facts.get("spec_tree")
-    return not isinstance(base, dict) or bool(spec_tree_changes(base, product_root))
+    changed = spec_tree_changes(change_path, product_root, facts.get("spec"))
+    return changed is None or bool(changed)
 
 
 def _scan_change(product_root: Path, change_path: Path) -> tuple[list[WorkItem], list[WorkItem]]:

@@ -23,14 +23,15 @@ from deltafuse.core.transitions import (
     CLOSE_RECEIPT_KIND,
     CLOSE_STATUSES,
     GAP_REOPEN_FROM,
-    GAP_REOPEN_KIND,
     GAP_REOPEN_TO,
     GATE_TARGETS,
     SPEC_REJECT_FROM,
     SPEC_REJECT_TO,
     SPEC_REJECTED_GAP,
+    REWIND_GAP,
+    REWIND_SPEC_REJECTED,
+    REWIND_TASK_REOPEN,
     TASK_REOPEN_FROM,
-    TASK_REOPEN_REASON,
     TASK_REOPEN_TO,
     TransitionError,
     _artifact_file,
@@ -100,7 +101,7 @@ def _unblock_change_if_decisions_resolved(product_root: Path, change_id: str, ch
         return None
     # V3-FIX-009: decide is a Core command, so its unblock transition is
     # journaled like any other Core status write - receipt first.
-    record_change_status(change_dir, status="analyzing", kind="unblock", gate="decide")
+    record_change_status(change_dir, status="analyzing", act={"verdict": "unblock"})
     return "analyzing"
 
 
@@ -375,11 +376,8 @@ def reopen_task(
             record_change_status(
                 change_dir,
                 status=TASK_REOPEN_TO,
-                kind="artifact-status",
-                gate="decide",
-                artifact="change",
-                reason=TASK_REOPEN_REASON,
-                task=task_id,
+                act={"verdict": "task", "status": "reopened", "id": task_id, "rewind": REWIND_TASK_REOPEN},
+                human_check=human_check,
             )
             change_status = TASK_REOPEN_TO
     written = [rel, _rel(product_root, archive), *restored]
@@ -529,10 +527,15 @@ def _rewind_to_specify(
     record_change_status(
         change_dir,
         status=to_status,
-        kind=GAP_REOPEN_KIND,
-        gate="decide",
-        gap=gap,
-        archive=_rel(product_root, archive),
+        act={
+            "verdict": "spec" if gap == SPEC_REJECTED_GAP else "gap",
+            "status": "rejected" if gap == SPEC_REJECTED_GAP else "reopened",
+            "id": change_id,
+            "rewind": REWIND_SPEC_REJECTED if gap == SPEC_REJECTED_GAP else REWIND_GAP,
+            "gap": gap,
+            "archive": _rel(product_root, archive),
+        },
+        human_check=human_check,
     )
     return archive, drafted
 
@@ -617,11 +620,8 @@ def close_change(
         record_change_status(
             change_dir,
             status=status,
-            kind="artifact-status",
-            gate="decide",
-            artifact="change",
-            reason=f"closed {status}",
-            note=note.strip(),
+            act={"verdict": "close", "status": status, "id": change_id, "note": note.strip()},
+            human_check=human_check,
         )
         try:
             gate_receipts.record_receipt(
@@ -817,10 +817,8 @@ def apply_decision(
                 record_change_status(
                     change_dir,
                     status="analyzed",
-                    kind="artifact-status",
-                    gate="decide",
-                    artifact="change",
-                    reason="spec rejected",
+                    act={"verdict": "spec", "status": "rejected", "id": change_id or change_dir.name},
+                    human_check=human_check,
                 )
                 change_status = "analyzed"
                 written.append(_rel(product_root, change_file))

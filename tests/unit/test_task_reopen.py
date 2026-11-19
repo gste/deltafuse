@@ -155,9 +155,9 @@ def test_reopening_restores_the_tasks_product_files_as_declaring_found_them(tmp_
     assert _red(tmp_path, builder, WRONG_ORACLE).payload["result"] == "expected-failure"
     set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
     advance_change(builder.change_dir, "declaring")
-    assert declaring_snapshot(builder.change_dir) == {
-        "src/core.py": __import__("hashlib").sha256(product.read_bytes()).hexdigest()
-    }
+    from deltafuse.core.receipts import content_digest
+
+    assert declaring_snapshot(builder.change_dir) == {"src/core.py": content_digest(product.read_bytes())}
 
     product.write_text("VALUE = 42  # Implement's attempt\n", encoding="utf-8")
     record_green_attempt(builder.change_dir, "TASK-001")
@@ -182,7 +182,9 @@ def test_an_altered_copy_refuses_the_reopen(tmp_path: Path, repo_root: Path):
     _red(tmp_path, builder, WRONG_ORACLE)
     set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
     advance_change(builder.change_dir, "declaring")
-    copy = snapshot_copy(tmp_path, hashlib.sha256((tmp_path / "src" / "core.py").read_bytes()).hexdigest())
+    from deltafuse.core.receipts import content_digest
+
+    copy = snapshot_copy(builder.change_dir, content_digest((tmp_path / "src" / "core.py").read_bytes()))
     assert copy.is_file()
     copy.write_text("VALUE = 99\n", encoding="utf-8")
     record_green_attempt(builder.change_dir, "TASK-001")
@@ -232,7 +234,8 @@ def test_red_may_not_change_a_test_another_tasks_red_froze(tmp_path: Path, repo_
 def test_a_snapshot_copy_is_named_by_content_so_a_deep_path_stays_short(tmp_path: Path, repo_root: Path):
     """Fuse-Back, Gradle J01 (2026-10-21): the copy mirrored the tree under
     `.deltafuse/snapshots/<change>/`, ~45 characters on top of a 104-character test path, and
-    `git add` on Windows failed with "Filename too long". The copy is now named by its sha256."""
+    `git add` on Windows failed with "Filename too long". The copy is named by its sha256, and since
+    3.4 (П1) it lies in the Change, which takes it to the archive."""
     from deltafuse.core.task_snapshot import record_declaring_snapshot, snapshot_copy
 
     deep = "src/main/java/fuseback/characterization/traffic_management/rate_limiting/TokenBucketLimiter.java"
@@ -243,32 +246,13 @@ def test_a_snapshot_copy_is_named_by_content_so_a_deep_path_stays_short(tmp_path
     (change / "tasks" / "TASK-001.md").write_text(
         f"---\nid: TASK-001\nstatus: declared\nallowed_paths: [{deep}]\n---\n", encoding="utf-8"
     )
-    snapshot = record_declaring_snapshot(tmp_path, change)
-    copy = snapshot_copy(tmp_path, snapshot[deep])
+    written = record_declaring_snapshot(tmp_path, change)
+    [(rel, digest)] = written.items()
+    copy = snapshot_copy(change, digest)
+    assert rel == copy.relative_to(tmp_path).as_posix()
     assert copy.read_bytes() == (tmp_path / deep).read_bytes()
-    assert len(copy.relative_to(tmp_path).as_posix()) == len(".deltafuse/snapshots/") + 64
-    assert not (tmp_path / ".deltafuse" / "snapshots" / "CHG-001-negative-amount").exists()
-
-
-def test_a_copy_taken_by_3_3_8_in_the_mirrored_layout_is_still_restored(tmp_path: Path, repo_root: Path):
-    from deltafuse.core.task_snapshot import restore_plan, snapshot_copy, snapshot_dir
-    from deltafuse.core.transitions import advance_change
-
-    builder = _decomposed(tmp_path, repo_root)
-    product = tmp_path / "src" / "core.py"
-    product.parent.mkdir(parents=True, exist_ok=True)
-    product.write_text("VALUE = 0\n", encoding="utf-8")
-    _red(tmp_path, builder, WRONG_ORACLE)
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    advance_change(builder.change_dir, "declaring")
-    data = product.read_bytes()
-    copy = snapshot_copy(tmp_path, __import__("hashlib").sha256(data).hexdigest())
-    legacy = snapshot_dir(tmp_path, "CHG-180") / "src" / "core.py"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_bytes(data)
-    copy.unlink()
-    plan, problems = restore_plan(tmp_path, builder.change_dir, {"allowed_paths": ["src/core.py"]})
-    assert problems == [] and plan == [("src/core.py", data)]
+    assert len(copy.relative_to(change).as_posix()) == len("snapshots/") + 64
+    assert not (tmp_path / ".deltafuse" / "snapshots").exists()
 
 
 def test_a_reopen_counts_only_for_the_task_of_its_own_change(tmp_path: Path, repo_root: Path):

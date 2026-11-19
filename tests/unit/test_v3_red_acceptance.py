@@ -79,13 +79,13 @@ def test_f01b_archive_refuses_a_change_that_never_reached_converged(
     # every artifact the converged gate reads, but never asked the Core to
     # close implemented or converged. The chain replay stays valid because
     # `declared` is a legitimately receipted status.
-    from deltafuse.core.transitions import receipt_chain_errors, transitions_path
+    from deltafuse.core.transitions import receipt_chain_errors
 
-    journal = transitions_path(tmp_path)
+    journal = builder.change_dir / "receipts.jsonl"
     kept = [
         line
         for line in journal.read_text(encoding="utf-8").splitlines()
-        if json.loads(line).get("to") not in {"implemented", "converged"}
+        if json.loads(line)["act"].get("to") not in {"implemented", "converged"}
     ]
     journal.write_text("\n".join(kept) + "\n", encoding="utf-8")
     builder._update_change_yaml({"status": "declared"})

@@ -82,19 +82,18 @@ class MockChangeBuilder:
     def _core_advance(self, gate: str) -> None:
         """V3-FIX-009: simulate the Core applying a gate transition.
 
-        Appends a genuine transitions.jsonl receipt and moves change.yaml to
-        the gate target, the way `deltafuse advance` does — test fixtures must
-        not hand-edit receipted statuses.
+        Appends a genuine transition record to the Change's journal - with the manifest tree,
+        and at `declaring` the copies of the tasks' product files - and moves change.yaml to the
+        gate target, the way `deltafuse advance` does; test fixtures must not hand-edit
+        receipted statuses.
         """
-        import json as _json
-        from datetime import datetime, timezone
-
+        from deltafuse.core.task_snapshot import declaring_paths, record_declaring_snapshot
         from deltafuse.core.transitions import (
             GATE_ALLOWED_FROM,
             GATE_TARGETS,
+            INITIAL_STATUS,
             _gate_reachable,
-            _receipt,
-            transitions_path,
+            record_status_move,
         )
 
         cfile = self.change_dir / "change.yaml"
@@ -109,27 +108,15 @@ class MockChangeBuilder:
             raise AssertionError(
                 f"fixture bug: the Core would refuse gate {gate!r} from status {current!r}"
             )
-        entry: dict[str, Any] = {
-            "kind": "transition",
-            "change": data.get("id", self.change_id),
-            "gate": gate,
-            "from": data.get("status"),
-            "to": GATE_TARGETS[gate],
-            "recorded": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        }
-        if current == "normalized":
+        act: dict[str, Any] = {"gate": gate}
+        if current == INITIAL_STATUS:
             # What `advance` records when a Change leaves `normalized` (audit 2026-11, FL-1).
-            from deltafuse.core.spec_acceptance import spec_tree
-
-            entry["intent"] = data.get("intent")
-            entry["spec_tree"] = spec_tree(self.root_dir)
-        entry["receipt"] = _receipt(entry)
-        path = transitions_path(self.root_dir)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8", newline=chr(10)) as handle:
-            handle.write(_json.dumps(entry, ensure_ascii=False) + chr(10))
-        data["status"] = GATE_TARGETS[gate]
-        cfile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+            act["intent"] = data.get("intent")
+        copies: dict[str, str] = {}
+        if gate == "declaring":
+            copies = record_declaring_snapshot(self.root_dir, self.change_dir)
+            act["copied"] = declaring_paths(self.change_dir)
+        record_status_move(self.change_dir, kind="transition", status=target, act=act, paths=copies, data=data)
 
     def step_intake(self, claims: list[str] | None = None, intent: str = "feature") -> MockChangeBuilder:
         if claims is None:
@@ -345,7 +332,7 @@ class MockChangeBuilder:
         already-green Red on a task that changes no requirement. The fixture skips the status
         table, never the record a gate asks for."""
         from deltafuse.core import gate_receipts
-        from deltafuse.core.transitions import append_receipt
+        from deltafuse.core.receipts import content_digest
 
         task_file = self.change_dir / "tasks" / f"{task_id}.md"
         meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
@@ -377,10 +364,10 @@ class MockChangeBuilder:
                 artifact_id=task_id, change=self.change_id, artifact=task_file,
             )
         else:
-            append_receipt(
-                self.root_dir,
-                {"kind": "artifact-status", "change": self.change_id, "artifact": "task",
-                 "artifact_id": task_id, "from": before, "to": status},
+            record(
+                self.change_dir, self.change_id, "state",
+                {"artifact": "task", "id": task_id, "from": before, "to": status},
+                {task_file.relative_to(self.root_dir).as_posix(): content_digest(task_file.read_bytes())},
             )
         return self
 
@@ -727,6 +714,13 @@ def record_green_attempt(change_dir: Path, task_id: str = "TASK-001") -> Path:
         product_root,
     )
     return dest
+
+
+def flat_records(change_dir: Path) -> list[dict[str, Any]]:
+    """The Change's records with `act` folded in, for asserting on (`gate`, `from`, `to`, ...)."""
+    from deltafuse.core.receipts import records
+
+    return [{**row, **(row.get("act") or {})} for row in records(change_dir)]
 
 
 def record(

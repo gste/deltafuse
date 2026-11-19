@@ -14,10 +14,9 @@ from deltafuse.core.queue import build_work_queue, select_next
 from deltafuse.core.transitions import (
     TransitionError,
     advance_change,
-    load_receipts,
     receipt_mismatch,
 )
-from tests.fixtures.change_builder import MockChangeBuilder, record_red
+from tests.fixtures.change_builder import MockChangeBuilder, flat_records, record_red
 
 GATE = "analyzed"
 
@@ -85,8 +84,8 @@ def test_advance_records_receipt_that_matches_change_status(
     assert result["from"] == "analyzing"
     assert result["to"] == "analyzed"
     assert _read_status(builder.change_dir) == "analyzed"
-    last = load_receipts(tmp_path, "CHG-411")[-1]
-    assert last is not None and last["receipt"] == result["receipt"]
+    last = flat_records(builder.change_dir)[-1]
+    assert last is not None and last["digest"] == result["receipt"]
     assert receipt_mismatch(tmp_path, builder.change_dir) is None
 
 
@@ -159,7 +158,7 @@ def test_hand_set_advanced_status_is_rejected_in_every_state(
         builder = _analyze_ready(tmp_path, repo_root, f"CHG-{900 + hand_statuses.index(status)}")
         # start from a pristine normalized package
         _write_status(builder.change_dir, "normalized")
-        (builder.change_dir.parent.parent.parent / ".deltafuse" / "transitions.jsonl").unlink(missing_ok=True)
+        (builder.change_dir / "receipts.jsonl").unlink(missing_ok=True)
         _write_status(builder.change_dir, status)
 
         assert receipt_mismatch(tmp_path, builder.change_dir) is not None, status
@@ -336,9 +335,9 @@ def test_state_finds_a_task_by_its_frontmatter_id(tmp_path: Path, repo_root: Pat
     record_red(builder.change_dir)  # `declared` needs the task's Red (audit 3, A-13)
     assert main(["state", str(builder.change_dir), "--task", "TASK-001", "--status", "declared"]) == 0
     assert "status: declared" in slug.read_text(encoding="utf-8")
-    receipt = load_receipts(tmp_path, "CHG-965")[-1]
-    assert receipt["artifact_id"] == "TASK-001"
-    assert receipt["path"].endswith("/tasks/TASK-001-penalty-config.md")
+    receipt = flat_records(builder.change_dir)[-1]
+    assert receipt["id"] == "TASK-001"
+    assert list(receipt["paths"]) == [f"docs/changes/CHG-965/tasks/TASK-001-penalty-config.md"]
     capsys.readouterr()
 
     assert main(["state", str(builder.change_dir), "--task", "TASK-009", "--status", "declared"]) == 1
@@ -366,16 +365,14 @@ def test_a_task_status_receipt_is_not_resumed_as_an_advance(tmp_path: Path, repo
 def test_asking_for_the_status_a_task_already_has_is_not_an_error(tmp_path: Path, repo_root: Path):
     """q0 run M03 20260921T215701Z re-sent `verified` for a verified task and
     was refused; nothing needs to happen, and nothing is journaled."""
-    from deltafuse.core.transitions import load_receipts
-
     builder = _analyze_ready(tmp_path, repo_root, "CHG-967")
     advance_change(builder.change_dir, GATE)
     builder.step_decompose()
     record_red(builder.change_dir)  # `declared` needs the task's Red (audit 3, A-13)
     assert main(["state", str(builder.change_dir), "--task", "TASK-001", "--status", "declared"]) == 0
-    receipts_before = len(load_receipts(tmp_path, "CHG-967"))
+    receipts_before = len(flat_records(builder.change_dir))
     assert main(["state", str(builder.change_dir), "--task", "TASK-001", "--status", "declared"]) == 0
-    assert len(load_receipts(tmp_path, "CHG-967")) == receipts_before
+    assert len(flat_records(builder.change_dir)) == receipts_before
 
 
 def test_a_rejected_spec_returns_to_analyzed_with_a_receipt(tmp_path: Path, repo_root: Path):
@@ -396,7 +393,7 @@ def test_a_rejected_spec_returns_to_analyzed_with_a_receipt(tmp_path: Path, repo
     result = apply_decision(builder.change_dir, status="rejected", spec=True)
     assert result["change_status"] == "analyzed"
     assert _read_status(builder.change_dir) == "analyzed"
-    receipt = load_receipts(tmp_path, "CHG-968")[-1]
-    assert (receipt["kind"], receipt["from"], receipt["to"]) == ("artifact-status", "specification-proposed", "analyzed")
-    assert receipt["reason"] == "spec rejected"
+    receipt = flat_records(builder.change_dir)[-1]
+    assert (receipt["kind"], receipt["from"], receipt["to"]) == ("decide", "specification-proposed", "analyzed")
+    assert (receipt["verdict"], receipt["status"]) == ("spec", "rejected")
     assert receipt_chain_errors(tmp_path, builder.change_dir) == []

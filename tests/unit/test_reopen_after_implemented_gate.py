@@ -19,11 +19,10 @@ from deltafuse.core.queue import build_work_queue, select_next
 from deltafuse.core.transitions import (
     TransitionError,
     advance_change,
-    load_receipts,
     receipt_chain_errors,
     set_artifact_status,
 )
-from tests.fixtures.change_builder import MockChangeBuilder, record_red
+from tests.fixtures.change_builder import MockChangeBuilder, flat_records, record_red
 
 
 def _status(path: Path) -> str:
@@ -66,7 +65,7 @@ def test_the_gate_already_passed_is_not_resumed_but_asked_again(tmp_path: Path, 
     `advance` must not read it as its own interrupted write and put `implemented` back."""
     change = _blocked_after_the_gate(tmp_path, repo_root, "CHG-801")
     apply_decision(change, status="reopened", task="TASK-001")
-    transitions = [r for r in load_receipts(tmp_path, "CHG-801") if r.get("kind") == "transition"]
+    transitions = [r for r in flat_records(change) if r.get("kind") == "transition"]
     assert (transitions[-1]["from"], transitions[-1]["to"]) == ("declared", "implemented")
 
     with pytest.raises(TransitionError, match="gate 'implemented' failed"):

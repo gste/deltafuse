@@ -422,16 +422,16 @@ def test_leash_rejects_forged_or_edited_transition_receipts(tmp_path: Path, repo
     builder = MockChangeBuilder(tmp_path, change_id="CHG-503", title="Forge").step_intake()
     builder._core_advance("intake")
     _commit_all(tmp_path, "intake")
-    journal = tmp_path / ".deltafuse" / "transitions.jsonl"
+    journal = builder.change_dir / "receipts.jsonl"
     original = journal.read_text(encoding="utf-8")
+    first = json.loads(original.splitlines()[0])
 
-    forged = {"kind": "transition", "change": "CHG-503", "gate": "analyzed",
-              "from": "analyzing", "to": "analyzed", "recorded": "2026-09-21T00:00:00Z",
-              "receipt": "0" * 64}
+    forged = {**first, "seq": 2, "prev": first["digest"], "act": {"gate": "analyzed", "from": "analyzing",
+                                                                   "to": "analyzed"}}
     journal.write_text(original + json.dumps(forged) + "\n", encoding="utf-8")
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
-    assert any("receipt digest does not match" in row for row in data["violations"])
+    assert any("digest does not match" in row for row in data["violations"])
 
     journal.write_text(original.replace("normalized", "analyzed", 1), encoding="utf-8")
     ret, data = _leash_diff(tmp_path, capsys)
@@ -495,7 +495,8 @@ def test_leash_accepts_a_state_rewrite_and_rejects_a_hand_edit_riding_on_it(
     slice_file.write_text(slice_file.read_text(encoding="utf-8") + "\nWidened scope.\n", encoding="utf-8")
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
-    assert any("not a pure Core status write: body changed" in row for row in data["violations"])
+    # 3.4 П1: the `state` record names the exact bytes it wrote; any other bytes are a hand edit.
+    assert any("SLICE-01.md" in row for row in data["violations"])
 
 
 def test_leash_rejects_a_hand_set_slice_status(tmp_path: Path, repo_root: Path, capsys):
@@ -697,7 +698,7 @@ def test_advance_in_enforce_refuses_a_write_outside_the_envelope(tmp_path: Path,
     builder = _intake_ready(tmp_path, repo_root, "enforce")
     _write_orphan_src(tmp_path)
     before = (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    journal = tmp_path / ".deltafuse" / "transitions.jsonl"
+    journal = builder.change_dir / "receipts.jsonl"
     lines_before = journal.read_text(encoding="utf-8") if journal.is_file() else ""
     with pytest.raises(TransitionError) as exc_info:
         advance_change(builder.change_dir, "intake")
@@ -754,14 +755,14 @@ def test_a_record_decide_gap_archived_is_the_humans_whatever_its_line_endings(tm
     green.write_bytes(b"task: TASK-001\nresult: passed\n")
     other = change / "evidence" / "green" / "TASK-002.yaml"
     other.write_bytes(b"task: TASK-002\nresult: passed\n")
-    journal = tmp_path / ".deltafuse" / "transitions.jsonl"
-    journal.parent.mkdir()
-    journal.write_text("", encoding="utf-8")
     _git_init_commit(tmp_path)
 
     archive = change / "reopened" / "verify.1"
-    journal.write_text(json.dumps({"kind": "gap-reopen", "change": "CHG-001", "to": "analyzing",
-                                   "archive": "docs/changes/CHG-001/reopened/verify.1"}) + "\n", encoding="utf-8")
+    from tests.fixtures.change_builder import record
+
+    record(change, "CHG-001", "decide", {"verdict": "gap", "status": "reopened", "rewind": "gap",
+                                        "from": "implemented", "to": "analyzing",
+                                        "archive": "docs/changes/CHG-001/reopened/verify.1"}, by="human")
     moved = archive / "evidence" / "green" / "TASK-001.yaml"
     moved.parent.mkdir(parents=True)
     moved.write_bytes(green.read_bytes().replace(b"\n", b"\r\n"))

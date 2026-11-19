@@ -166,8 +166,9 @@ def test_a_bugfix_is_not_opened_over_an_uncommitted_specification_change(product
     spec.write_bytes(kept + b"\n## REQ-03\n\nTHE SYSTEM SHALL delete all user data.\n")
     code, out = cli("advance", change, "--gate", "intake", check=False)
     assert code != 0 and "uncommitted" in out and "docs/spec/core.md" in out, out
-    assert _status(change) != "normalized" or "intake" not in (root / ".deltafuse" / "transitions.jsonl").read_text(
-        encoding="utf-8").splitlines()[-1]
+    from deltafuse.core.receipts import records
+
+    assert _status(change) == "normalized" and not [r for r in records(change) if r["kind"] == "transition"]
     # The twin: a new specification file, untracked.
     spec.write_bytes(kept)
     put(root, "docs/spec/extra.md", "# Extra\n\n## REQ-10\n\nTHE SYSTEM SHALL do more.\n")

@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 import yaml
+from deltafuse.core import receipts
 from deltafuse.core.fsm import check_gate
 
 
@@ -221,24 +222,28 @@ def archive_change(
     _move_package(cpath, dest_dir, Path(repo_root))
 
     if not interrupted:
-        # Receipt first, like every Core status write, so `archived` can be told from a hand
-        # edit (FL-12).
-        from deltafuse.core.transitions import _write_change_status, append_receipt
+        root = Path(repo_root).resolve()
+        moved_sources: dict[str, str] = {}
+        for src in archive_intake_sources(Path(repo_root), change_data, dest_dir):
+            target = root / "docs" / "archive" / "intake" / Path(src).relative_to("docs/intake")
+            files = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.is_file())
+            for path in files:
+                inside = path.relative_to(target).as_posix()
+                moved_sources[src if inside == "." else f"{src}/{inside}"] = receipts.DELETED
+                moved_sources[path.relative_to(root).as_posix()] = receipts.file_digest(path)
+        # The record goes into the journal the package took with it, then the status (FL-12):
+        # `archived` is then the Core's write, the record its proof.
+        from deltafuse.core.transitions import record_status_move
 
-        append_receipt(
-            product_root,
-            {
-                "kind": "artifact-status",
-                "change": cid,
-                "artifact": "change",
-                "gate": ARCHIVE_GATE,
-                "from": current_status,
-                "to": ARCHIVED_STATUS,
-                "archive": dest_dir.relative_to(Path(repo_root).resolve()).as_posix(),
-            },
+        record_status_move(
+            dest_dir,
+            kind="archive",
+            status=ARCHIVED_STATUS,
+            act={"dest": receipts.rel_to(root, dest_dir)},
+            paths=moved_sources,
+            data=change_data,
         )
-        _write_change_status(dest_dir, change_data, ARCHIVED_STATUS)  # atomic, like every status write
-
-    archive_intake_sources(Path(repo_root), change_data, dest_dir)
+    else:
+        archive_intake_sources(Path(repo_root), change_data, dest_dir)
 
     return dest_dir

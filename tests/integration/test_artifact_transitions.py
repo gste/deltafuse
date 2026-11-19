@@ -13,10 +13,9 @@ from deltafuse.core.decide import apply_decision, DecideError
 from deltafuse.core.installer import install
 from deltafuse.core.transitions import (
     advance_change,
-    load_receipts,
     receipt_chain_errors,
 )
-from tests.fixtures.change_builder import MockChangeBuilder
+from tests.fixtures.change_builder import MockChangeBuilder, flat_records
 
 
 def _builder(tmp_path: Path, repo_root: Path, change_id: str) -> MockChangeBuilder:
@@ -86,7 +85,7 @@ def test_crash_recovery_between_journal_and_status_write(tmp_path: Path, repo_ro
     assert resumed["resumed"] is True
     assert resumed["receipt"] == first["receipt"]
 
-    receipts = load_receipts(tmp_path, "CHG-132")
+    receipts = flat_records(b.change_dir)
     # Total 2 transition receipts: 1 for intake, 1 for analyzed (resumed without duplicate)
     assert len(receipts) == 2
     assert receipt_chain_errors(tmp_path, b.change_dir) == []

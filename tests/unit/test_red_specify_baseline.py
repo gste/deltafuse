@@ -17,7 +17,7 @@ from pathlib import Path
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import load_receipts
+from tests.fixtures.change_builder import flat_records
 from tests.fixtures.change_builder import MockChangeBuilder
 from tests.fixtures.git import git
 
@@ -48,8 +48,11 @@ def _red(tmp_path: Path, builder: MockChangeBuilder):
 
 def test_the_specified_gate_records_the_uncommitted_spec(tmp_path: Path, repo_root: Path):
     _specified_with_uncommitted_spec(tmp_path, repo_root)
-    specified = [r for r in load_receipts(tmp_path, "CHG-210") if r.get("gate") == "specified"]
-    assert specified and SPEC in (specified[-1].get("spec_snapshot") or {})
+    from deltafuse.core.manifest import load
+
+    builder_dir = tmp_path / "docs" / "changes" / "CHG-210"
+    specified = [r for r in flat_records(builder_dir) if r.get("gate") == "specified"]
+    assert specified and SPEC in (load(builder_dir, specified[-1]["tree"]["spec"]) or {})
 
 
 def test_red_leaves_out_the_spec_specify_wrote(tmp_path: Path, repo_root: Path):

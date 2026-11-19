@@ -496,8 +496,8 @@ def _core_computed_changed_paths(repo_root: Path, change_path: Path | None = Non
     accepted: set[str] = set()
     if change_path is not None:
         # Specify's output, uncommitted and untouched since the `specified` gate accepted it,
-        # is not this phase's change (core/spec_baseline.py; Fuse-Back shopkit 2026-10-08).
-        from deltafuse.core.spec_baseline import unchanged_since_specified
+        # is not this phase's change (core/spec_acceptance.py; Fuse-Back shopkit 2026-10-08).
+        from deltafuse.core.spec_acceptance import unchanged_since_specified
 
         accepted = unchanged_since_specified(repo_root, change_path)
     out: list[str] = []

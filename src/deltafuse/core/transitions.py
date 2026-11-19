@@ -28,7 +28,7 @@ from deltafuse.core.fsm import (
     frozen_oracle_errors,
     product_pin_errors,
 )
-from deltafuse.core.gate_receipts import read_jsonl
+from deltafuse.core import manifest, receipts
 
 # Gate -> target status. Human Gates (intake via decide, specified via decide
 # spec) are journaled by check_gate's own human-gate replay.
@@ -145,6 +145,8 @@ def _artifact_file(folder: Path, artifact_id: str, kind: str) -> tuple[Path, str
 
 
 def transitions_path(product_root: Path) -> Path:
+    """3.3's shared journal. Only `capability propose` still appends to it (until it records in
+    its Change's journal); no reader of a Change's status reads it."""
     return product_root / ".deltafuse" / TRANSITION_JOURNAL
 
 
@@ -161,12 +163,14 @@ def _load_change_yaml(change_path: Path) -> dict[str, Any]:
     return data
 
 
+def _status_bytes(data: dict[str, Any], status: str) -> bytes:
+    """change.yaml as it reads with `status` - the bytes a status write puts on disk."""
+    return yaml.safe_dump({**data, "status": status}, sort_keys=False, allow_unicode=True).encode("utf-8")
+
+
 def _write_change_status(change_path: Path, data: dict[str, Any], status: str) -> None:
     data["status"] = status
-    atomic_write(
-        change_path / "change.yaml",
-        yaml.safe_dump(data, sort_keys=False, allow_unicode=True).encode("utf-8"),
-    )
+    atomic_write(change_path / "change.yaml", _status_bytes(data, status))
 
 
 def _receipt(entry: dict[str, Any]) -> str:
@@ -176,11 +180,8 @@ def _receipt(entry: dict[str, Any]) -> str:
 
 
 def append_receipt(product_root: Path, entry: dict[str, Any]) -> dict[str, Any]:
-    """The single writer of transitions.jsonl: stamp the digest, append a line.
-
-    `advance`, `state` and `decide` each carried their own copy of this; one
-    writer keeps the receipt format in one place (roadmap item 1).
-    """
+    """3.3's writer of transitions.jsonl, left to `capability propose` until it records in its
+    Change's journal (3.4 П1, step 7)."""
     entry = dict(entry)
     entry.setdefault("recorded", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     entry["receipt"] = _receipt(entry)
@@ -189,40 +190,6 @@ def append_receipt(product_root: Path, entry: dict[str, Any]) -> dict[str, Any]:
     with path.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry
-
-
-def record_change_status(
-    change_path: Path | str, *, status: str, kind: str, gate: str, **extra: Any
-) -> dict[str, Any]:
-    """A Core status write outside `advance` - decide's unblock, a rejected spec.
-
-    The receipt is appended first and change.yaml written second, the order
-    `advance` uses: a crash in between leaves the receipt as the source of
-    truth. decide's unblock wrote the status first and the receipt after, so a
-    crash there left a status no receipt backed. The caller holds the product
-    mutation lock.
-    """
-    change_path = Path(change_path)
-    product_root = find_repo_root(change_path)
-    data = _load_change_yaml(change_path)
-    entry = append_receipt(
-        product_root,
-        {
-            "kind": kind,
-            "change": data.get("id") or change_path.name,
-            "gate": gate,
-            "from": data.get("status"),
-            "to": status,
-            **extra,
-        },
-    )
-    _write_change_status(change_path, data, status)
-    return entry
-
-
-def load_receipts(product_root: Path, change_id: str) -> list[dict[str, Any]]:
-    """All recorded receipts for one Change, oldest first."""
-    return [row for row in read_jsonl(transitions_path(product_root)) if row.get("change") == change_id]
 
 
 def change_id_of(change_path: Path | str) -> str:
@@ -235,17 +202,72 @@ def change_id_of(change_path: Path | str) -> str:
 
 
 def change_records(change_path: Path | str) -> list[dict[str, Any]]:
-    """The Core's records of one Change, oldest first: what every reader of a Change's history
-    goes through (3.4 П1, step 3)."""
+    """The Core's records of one Change, oldest first: its own journal (core/receipts.py)."""
+    return receipts.records(change_path)
+
+
+def _rel(product_root: Path, path: Path) -> str:
+    return receipts.rel_to(product_root, path)
+
+
+def record_status_move(
+    change_path: Path | str,
+    *,
+    kind: str,
+    status: str,
+    act: dict[str, Any],
+    paths: dict[str, str] | None = None,
+    by: str = "worker",
+    human_check: str = "none",
+    data: dict[str, Any] | None = None,
+    with_tree: bool = True,
+) -> dict[str, Any]:
+    """Record an act that moves the Change's own status, then write change.yaml.
+
+    The record goes first and change.yaml second: a crash in between leaves the record as the
+    source of truth (`resume_incomplete`). The record names the bytes of the new change.yaml and
+    the tree as it is with them. The caller holds the product mutation lock.
+    """
     change_path = Path(change_path)
-    return load_receipts(find_repo_root(change_path), change_id_of(change_path))
+    product_root = find_repo_root(change_path)
+    if data is None:
+        data = _load_change_yaml(change_path)
+    change_id = str(data.get("id") or change_path.name)
+    new = _status_bytes(data, status)
+    rel = _rel(product_root, change_path / "change.yaml")
+    written = dict(paths or {})
+    written[rel] = receipts.content_digest(new)
+    tree = manifest.record_tree(product_root, change_path, overrides={rel: written[rel]}) if with_tree else None
+    record = receipts.append(
+        change_path,
+        change=change_id,
+        kind=kind,
+        act={**act, "from": data.get("status"), "to": status},
+        paths=written,
+        tree=tree,
+        by=by,
+        human_check=human_check,
+    )
+    _write_change_status(change_path, data, status)
+    return record
 
 
-def latest_transition_field(change_path: Path | str, gate: str, field: str) -> Any:
-    """`field` of the Change's latest `gate` transition receipt; None when there is none."""
+def record_change_status(
+    change_path: Path | str, *, status: str, act: dict[str, Any], paths: dict[str, str] | None = None,
+    human_check: str = "none",
+) -> dict[str, Any]:
+    """A status write of `decide` (an unblock, a rejected spec, a rewind, a close): one `decide`
+    record, then change.yaml. The caller holds the product mutation lock."""
+    return record_status_move(
+        change_path, kind="decide", status=status, act=act, paths=paths, by="human", human_check=human_check
+    )
+
+
+def latest_transition(change_path: Path | str, gate: str) -> dict[str, Any] | None:
+    """The Change's latest `gate` transition record, or None."""
     for row in reversed(change_records(change_path)):
-        if row.get("kind") == "transition" and row.get("gate") == gate:
-            return row.get(field)
+        if row.get("kind") == "transition" and (row.get("act") or {}).get("gate") == gate:
+            return row
     return None
 
 
@@ -262,73 +284,97 @@ def task_reopened(change_path: Path | str, task: str) -> bool:
 
 
 def intake_facts(change_path: Path | str) -> dict[str, Any]:
-    """What the Core recorded when the Change left `normalized`: `intent` and `spec_tree`.
+    """What the Core recorded when the Change left `normalized`: `intent`, and `spec`, the digest
+    of the specification manifest then (stored in the Change, core/manifest.py).
 
     Audit 2026-11 (FL-1): the gates read "is this a bugfix" and "did the specification change"
     from here, not from change.yaml, which the Worker can rewrite. Empty when no transition of
-    this Change carries them.
+    this Change left `normalized`.
     """
     for row in change_records(change_path):
-        if row.get("kind") == "transition" and isinstance(row.get("spec_tree"), dict):
-            return {"intent": row.get("intent"), "spec_tree": dict(row["spec_tree"])}
+        act = row.get("act") or {}
+        if row.get("kind") == "transition" and act.get("from") == INITIAL_STATUS:
+            return {"intent": act.get("intent"), "spec": (row.get("tree") or {}).get("spec")}
     return {}
 
 
 # The human sends a Change whose Verify recorded a gap back to Analyze (`deltafuse decide
 # <change> --gap spec-gap|tasks-missing --status reopened`); the chain replays it as a rewind.
-GAP_REOPEN_KIND = "gap-reopen"
 GAP_REOPEN_FROM = frozenset({"implemented", "verifying"})
 GAP_REOPEN_TO = "analyzing"
 
 
 # The human rejects a specification already accepted (`deltafuse decide <change> --spec --status
-# rejected` past `specified`): the Change returns to `analyzed` (owner decision R8, FL-6). The
-# receipt is a `gap-reopen` whose gap is `spec-rejected`, replayed as a rewind like the others.
+# rejected` past `specified`): the Change returns to `analyzed` (owner decision R8, FL-6),
+# replayed as a rewind like the others.
 SPEC_REJECTED_GAP = "spec-rejected"
 SPEC_REJECT_TO = "analyzed"
 SPEC_REJECT_FROM = frozenset(
     {"specified", "decomposed", "declaring", "declared", "implementing", "implemented", "verifying"}
 )
-# The same set as the chain replay sees it: in-flight statuses hold no receipt of their own.
+# The same set as the chain replay sees it: in-flight statuses hold no record of their own.
 _SPEC_REJECT_CHAIN_FROM = frozenset({"specified", "decomposed", "declared", "implemented"})
 
 
 # The human reopens a task blocked after the `implemented` gate (FL-8): the task is declared
 # and implemented again, so the gate it had passed has to be passed again - the Change returns
-# to `declared`. The receipt is a Change status write of `decide`, replayed as a rewind.
-TASK_REOPEN_REASON = "task reopened"
+# to `declared`, replayed as a rewind.
 TASK_REOPEN_FROM = frozenset({"implemented", "verifying"})
 TASK_REOPEN_TO = "declared"
 
+# The rewinds a `decide` record names in `act.rewind`.
+REWIND_GAP = "gap"
+REWIND_SPEC_REJECTED = SPEC_REJECTED_GAP
+REWIND_TASK_REOPEN = "task-reopen"
+REWINDS = frozenset({REWIND_GAP, REWIND_SPEC_REJECTED, REWIND_TASK_REOPEN})
 
-def is_task_reopen_rewind(row: dict[str, Any]) -> bool:
-    return (
-        row.get("kind") == "artifact-status"
-        and row.get("artifact") == "change"
-        and row.get("reason") == TASK_REOPEN_REASON
-    )
+
+def rewind_of(row: dict[str, Any]) -> str | None:
+    """`gap`, `spec-rejected` or `task-reopen` for a `decide` record that rewound the Change."""
+    if row.get("kind") != "decide":
+        return None
+    rewind = (row.get("act") or {}).get("rewind")
+    return rewind if rewind in REWINDS else None
+
+
+def change_move(row: dict[str, Any]) -> tuple[Any, Any] | None:
+    """(from, to) when the record wrote the Change's own status, else None."""
+    kind, act = row.get("kind"), row.get("act") or {}
+    if kind == "transition":
+        return act.get("from"), act.get("to")
+    if kind == "archive":
+        return act.get("from"), ARCHIVED_STATUS
+    if kind == "state" and act.get("artifact") == "change" and "field" not in act:
+        return act.get("from"), act.get("to")
+    if kind == "decide" and "to" in act:
+        return act.get("from"), act.get("to")
+    return None
 
 
 def _rewind_target(row: dict[str, Any], current: str) -> str | None:
-    """Where a `gap-reopen` receipt legally takes the chain from `current`, or None."""
-    if row.get("gap") == SPEC_REJECTED_GAP:
-        return SPEC_REJECT_TO if current in _SPEC_REJECT_CHAIN_FROM and row.get("to") == SPEC_REJECT_TO else None
-    return GAP_REOPEN_TO if current in GAP_REOPEN_FROM and row.get("to") == GAP_REOPEN_TO else None
+    """Where a rewind record legally takes the chain from `current`, or None."""
+    rewind, to = rewind_of(row), (row.get("act") or {}).get("to")
+    if rewind == REWIND_SPEC_REJECTED:
+        return SPEC_REJECT_TO if current in _SPEC_REJECT_CHAIN_FROM and to == SPEC_REJECT_TO else None
+    if rewind == REWIND_TASK_REOPEN:
+        return TASK_REOPEN_TO if current == "implemented" and to == TASK_REOPEN_TO else None
+    return GAP_REOPEN_TO if current in GAP_REOPEN_FROM and to == GAP_REOPEN_TO else None
 
 
 def open_gap_reopen(change_path: Path | str, *, until_gate: str) -> dict[str, Any] | None:
-    """The Change's latest rewind (a reopened gap, a rejected accepted specification), unless a
-    `until_gate` transition has followed it. A rejection lands on `analyzed`, so for that gate it
-    is never open: Analyze has nothing to redo."""
+    """The Change's latest rewind to Analyze or Specify (a reopened gap, a rejected accepted
+    specification) as its `act`, unless a `until_gate` transition has followed it. A rejection
+    lands on `analyzed`, so for that gate it is never open: Analyze has nothing to redo."""
     rows = change_records(change_path)
     for index in range(len(rows) - 1, -1, -1):
-        if rows[index].get("kind") == GAP_REOPEN_KIND:
+        rewind = rewind_of(rows[index])
+        if rewind in (REWIND_GAP, REWIND_SPEC_REJECTED):
             later = rows[index + 1 :]
-            if any(r.get("kind") == "transition" and r.get("gate") == until_gate for r in later):
+            if any(r.get("kind") == "transition" and (r.get("act") or {}).get("gate") == until_gate for r in later):
                 return None
-            if rows[index].get("gap") == SPEC_REJECTED_GAP and until_gate == "analyzed":
+            if rewind == REWIND_SPEC_REJECTED and until_gate == "analyzed":
                 return None
-            return rows[index]
+            return dict(rows[index].get("act") or {})
     return None
 
 
@@ -376,45 +422,41 @@ def terminal_status_errors(product_root: Path, change_path: Path) -> list[str]:
 # `archived` can be told from a hand edit (FL-12) and the move finished (FL-15).
 ARCHIVED_STATUS = "archived"
 ARCHIVE_GATE = "archive"
-_STATUS_ROW_KINDS = frozenset({"transition", "unblock", GAP_REOPEN_KIND})
-
-
-def _moves_change_status(row: dict[str, Any]) -> bool:
-    """Whether a receipt records a write of the Change's own status."""
-    if row.get("kind") in _STATUS_ROW_KINDS:
-        return True
-    return row.get("kind") == "artifact-status" and row.get("artifact") == "change" and "field" not in row
 
 
 def _last_status_row(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
-    return next((row for row in reversed(rows) if _moves_change_status(row)), None)
+    return next((row for row in reversed(rows) if change_move(row) is not None), None)
 
 
 def receipt_chain_errors(product_root: Path, change_path: Path) -> list[str]:
-    """V3-FIX-009: fail-closed receipt chain validation.
+    """V3-FIX-009: fail-closed validation of the Change's own journal.
 
-    Replays the recorded Core transitions against the gate table starting from
-    the initial state. Any status past the initial state must be reachable
-    through the journal: a missing receipt, an out-of-order gate, or a status
-    the journal does not reach is an error. Hand-edited statuses are never
-    evidence.
+    First the chain itself (core/receipts.py): `seq` without a gap, each `prev` and `digest`
+    right, every record of this Change. Then the replay: the recorded transitions and rewinds
+    against the gate table from the initial state. Any status past the initial state must be
+    reachable through the journal: a missing record, an out-of-order gate, or a status the
+    journal does not reach is an error. Hand-edited statuses are never evidence.
     """
     try:
         data = _load_change_yaml(change_path)
     except TransitionError:
         return []  # package validation reports a missing or unreadable change.yaml
-    change_id = data.get("id") or change_path.name
+    change_id = str(data.get("id") or change_path.name)
+    broken = receipts.chain_errors(change_path, change_id)
+    if broken:
+        return [f"{change_id}: {error}" for error in broken]
     status = data.get("status")
     if status == INITIAL_STATUS:
         return []
     if status in CLOSE_STATUSES:
         return terminal_status_errors(product_root, change_path)
+    all_receipts = change_records(change_path)
     if status == ARCHIVED_STATUS:
-        # FL-12: `archived` is written by `deltafuse archive` alone, a moment before it moves
-        # the package out of docs/changes/. Found there, it is that command interrupted - its
-        # receipt is the journal's last word on the Change - or a hand edit.
-        last = _last_status_row(change_records(change_path))
-        if last is not None and last.get("gate") == ARCHIVE_GATE and last.get("to") == ARCHIVED_STATUS:
+        # FL-12: `archived` is written by `deltafuse archive` alone, after it moved the package
+        # out of docs/changes/. Found there, it is a hand edit - or an archive interrupted, whose
+        # record is then the journal's last word on the Change.
+        last = _last_status_row(all_receipts)
+        if last is not None and last.get("kind") == "archive":
             return []
         return [
             f"status '{status}' was not written by `deltafuse archive`: a hand-set status is not "
@@ -439,70 +481,58 @@ def receipt_chain_errors(product_root: Path, change_path: Path) -> list[str]:
             "evidence - restore change.yaml to the status the journal ends at"
         ]
 
-    all_receipts = change_records(change_path)
-    # Auxiliary Core receipts (decide unblock) confirm the status but are not
-    # part of the forward gate chain.
-    receipts = [r for r in all_receipts if r.get("kind") == "transition"]
+    transitions = [r for r in all_receipts if r.get("kind") == "transition"]
     if not all_receipts:
         return [
-            f"status '{status}' requires a Core transition chain, but "
-            f"transitions.jsonl has no receipts for this Change; a hand-edited "
-            "status is not evidence - rewind change.yaml to 'normalized' and "
-            "re-run the gates via deltafuse advance"
+            f"status '{status}' requires a Core transition chain, but the Change's journal "
+            f"({receipts.JOURNAL}) has no records; a hand-edited status is not evidence - rewind "
+            "change.yaml to 'normalized' and re-run the gates via deltafuse advance"
         ]
-    if not receipts:
+    if not transitions:
         return [
             f"status '{status}' requires a Core transition chain, but the "
-            "journal only holds auxiliary receipts; re-run the gates via "
+            "journal only holds auxiliary records; re-run the gates via "
             "deltafuse advance"
         ]
 
     errors: list[str] = []
-    # Replay: each receipt must apply a known gate from a status the chain
+    # Replay: each record must apply a known gate from a status the chain
     # has actually reached (the bugfix path legally skips 'specified').
     current = INITIAL_STATUS
-    replay = [
-        r for r in all_receipts if r.get("kind") in ("transition", GAP_REOPEN_KIND) or is_task_reopen_rewind(r)
-    ]
+    replay = [r for r in all_receipts if r.get("kind") == "transition" or rewind_of(r)]
     for i, row in enumerate(replay):
-        if is_task_reopen_rewind(row):
-            if current != "implemented" or row.get("to") != TASK_REOPEN_TO:
-                errors.append(
-                    f"task reopen at step {i + 1} rewinds from '{current}' to '{row.get('to')}'; only "
-                    f"'implemented' -> '{TASK_REOPEN_TO}' is that rewind"
-                )
-                break
-            current = TASK_REOPEN_TO
-            continue
-        if row.get("kind") == GAP_REOPEN_KIND:
+        act = row.get("act") or {}
+        rewind = rewind_of(row)
+        if rewind:
             target = _rewind_target(row, current)
             if target is None:
                 errors.append(
-                    f"gap reopen at step {i + 1} rewinds from '{current}' to '{row.get('to')}'; "
-                    f"only {sorted(GAP_REOPEN_FROM)} -> '{GAP_REOPEN_TO}' (a reopened gap) and "
+                    f"{rewind} rewind at step {i + 1} goes from '{current}' to '{act.get('to')}'; "
+                    f"only {sorted(GAP_REOPEN_FROM)} -> '{GAP_REOPEN_TO}' (a reopened gap), "
                     f"{sorted(_SPEC_REJECT_CHAIN_FROM)} -> '{SPEC_REJECT_TO}' (a rejected "
-                    "specification) are Core rewinds"
+                    f"specification) and 'implemented' -> '{TASK_REOPEN_TO}' (a reopened task) are "
+                    "Core rewinds"
                 )
                 break
             current = target
             continue
-        gate = row.get("gate")
+        gate = act.get("gate")
         target = GATE_TARGETS.get(gate or "")
-        if target is None or row.get("to") != target:
+        if target is None or act.get("to") != target:
             errors.append(
                 f"transition {i + 1} in the journal is not a known Core gate "
-                f"outcome: gate '{gate}' -> '{row.get('to')}'"
+                f"outcome: gate '{gate}' -> '{act.get('to')}'"
             )
             break
         allowed_from = GATE_ALLOWED_FROM.get(gate or "", set())
-        # The replayed state decides, not the receipt's own `from`: a receipt whose `from`
+        # The replayed state decides, not the record's own `from`: a record whose `from`
         # merely matched the chain let one `normalized -> converged` line replay as a valid
         # chain (df-gates #8). `from` may be an in-flight status the gate also starts from.
         if current not in allowed_from:
             errors.append(
                 f"Core transition chain is out of order at step {i + 1}: "
                 f"gate '{gate}' cannot apply from the chain state "
-                f"'{current}' (receipt says '{row.get('from')}')"
+                f"'{current}' (the record says '{act.get('from')}')"
             )
         current = target
 
@@ -521,17 +551,12 @@ def receipt_chain_errors(product_root: Path, change_path: Path) -> list[str]:
             f"status '{status}' is not reachable from the Core transition "
             f"chain, which ends at '{current}'"
         )
-    status_receipts = [
-        r
-        for r in all_receipts
-        if r.get("kind") in ("transition", "unblock", GAP_REOPEN_KIND) or is_task_reopen_rewind(r)
-    ]
-    last = status_receipts[-1] if status_receipts else None
-    if status in RECEIPTED_TARGETS and last is not None and last.get("to") not in (status, current):
+    last = _last_status_row(all_receipts)
+    moved = change_move(last) if last is not None else None
+    if status in RECEIPTED_TARGETS and moved is not None and moved[1] not in (status, current):
         errors.append(
-            f"status '{status}' does not match the last transition "
-            f"receipt '{last.get('to')}' "
-            f"({last.get('receipt', '')[:12]}); re-run: deltafuse advance"
+            f"status '{status}' does not match the last status record '{moved[1]}' "
+            f"(seq {last.get('seq')}); re-run: deltafuse advance"
         )
     return errors
 
@@ -547,9 +572,9 @@ def receipt_mismatch(product_root: Path, change_path: Path) -> str | None:
 
 
 def resume_incomplete(product_root: Path, change_path: Path, gate: str | None = None) -> dict[str, Any] | None:
-    """Finish a transition whose receipt was recorded but whose change.yaml
+    """Finish a transition whose record was written but whose change.yaml
     write never landed (crash between validation and write). Returns the
-    resumed receipt entry, or None when there is nothing to resume.
+    resumed record, or None when there is nothing to resume.
 
     `gate` is the gate the caller asked for. FL-17: the pending write was finished whatever
     gate was named, so with the status rewound by hand `advance --gate converged` exited 0
@@ -557,30 +582,28 @@ def resume_incomplete(product_root: Path, change_path: Path, gate: str | None = 
     asked for another gate, the Core refuses and says which one is pending.
     """
     data = _load_change_yaml(change_path)
-    change_id = data.get("id") or change_path.name
     # Only a gate transition can be crash residue of `advance`. q0 run
-    # 20260921T130115Z: the last receipt was `state` moving a task from
+    # 20260921T130115Z: the last record was `state` moving a task from
     # 'declared' to 'implemented' while the Change was 'declared'; the
-    # matching 'from' was read as an unfinished advance, the Change was
-    # written 'implemented' with no gate, and advance crashed on the missing
-    # 'gate' key - the Worker then chased the traceback's source path.
+    # matching 'from' was read as an unfinished advance.
     # The journal's last word on the Change's status must be that transition: a later rewind
     # (a reopened gap, a rejected specification, a reopened task) may land on its `from`.
     last = _last_status_row(change_records(change_path))
     if last is None or last.get("kind") != "transition":
         return None
-    if data.get("status") == last.get("to"):
+    act = last.get("act") or {}
+    if data.get("status") == act.get("to"):
         return None
-    if data.get("status") != last.get("from"):
+    if data.get("status") != act.get("from"):
         return None  # hand-edited status, not a crash residue
-    if gate is not None and last.get("gate") != gate:
+    if gate is not None and act.get("gate") != gate:
         raise TransitionError(
             f"gate '{gate}' was not applied: change.yaml says '{data.get('status')}', but the journal's "
-            f"last transition is gate '{last.get('gate')}' ({last.get('from')} -> {last.get('to')}). "
+            f"last transition is gate '{act.get('gate')}' ({act.get('from')} -> {act.get('to')}). "
             "Either that advance was interrupted or the status was edited by hand; finish it with "
-            f"`deltafuse advance <change-dir> --gate {last.get('gate')}`, then go on"
+            f"`deltafuse advance <change-dir> --gate {act.get('gate')}`, then go on"
         )
-    _write_change_status(change_path, data, last["to"])
+    _write_change_status(change_path, data, act["to"])
     return last
 
 
@@ -634,9 +657,10 @@ def _change_dir(start: Path | str) -> tuple[Path, Path]:
     return change_path, product_root
 
 
-def _advanced(entry: dict[str, Any], *, resumed: bool) -> dict[str, Any]:
-    keys = ("gate", "from", "to", "receipt")
-    return {"ok": True, **{k: entry[k] for k in keys}, "resumed": resumed}
+def _advanced(record: dict[str, Any], *, resumed: bool) -> dict[str, Any]:
+    act = record.get("act") or {}
+    return {"ok": True, **{k: act.get(k) for k in ("gate", "from", "to")}, "receipt": record["digest"],
+            "resumed": resumed}
 
 
 def advance_change(
@@ -718,40 +742,26 @@ def advance_change(
         if gate == "converged":
             _record_trace_warnings(change_path)
 
-        entry: dict[str, Any] = {
-            "kind": "transition",
-            "change": change_id,
-            "gate": gate,
-            "from": current,
-            "to": target,
-        }
-        if current == INITIAL_STATUS and not intake_facts(change_path):
-            # Intake's own facts, read by every later gate instead of change.yaml (FL-1).
-            from deltafuse.core.spec_acceptance import spec_tree
-
-            entry["intent"] = data.get("intent") if isinstance(data.get("intent"), str) else None
-            entry["spec_tree"] = spec_tree(product_root)
+        act: dict[str, Any] = {"gate": gate}
+        if current == INITIAL_STATUS:
+            # Intake's own facts, read by every later gate instead of change.yaml (FL-1); the
+            # specification as Intake left it is the record's `tree.spec`.
+            act["intent"] = data.get("intent") if isinstance(data.get("intent"), str) else None
+        copies: dict[str, str] = {}
         if gate == "declaring":
-            # The tasks' product files before Implement: a reopened task is declared again
-            # against them (core/task_snapshot.py, ref-m04-363-2).
-            from deltafuse.core.task_snapshot import record_declaring_snapshot
+            # The tasks' product files before Implement, copied into the Change: a reopened
+            # task is declared again against them (core/task_snapshot.py, ref-m04-363-2).
+            from deltafuse.core.task_snapshot import declaring_paths, record_declaring_snapshot
 
-            snapshot = record_declaring_snapshot(product_root, change_path)
-            if snapshot:
-                entry["product_snapshot"] = snapshot
-        if gate == "specified":
-            # What Specify left uncommitted, as accepted: evidence leaves it out of later
-            # changed_paths while its bytes still match (core/spec_baseline.py).
-            from deltafuse.core.spec_baseline import spec_snapshot
+            copies = record_declaring_snapshot(product_root, change_path)
+            act["copied"] = declaring_paths(change_path)
+        # Every record of a gate carries the manifest of the code, the specification and the
+        # Change (`tree`): what Specify accepted, what Declare found, what changed in a step.
+        record = record_status_move(
+            change_path, kind="transition", status=target, act=act, paths=copies, data=data
+        )
 
-            snapshot = spec_snapshot(product_root)
-            if snapshot:
-                entry["spec_snapshot"] = snapshot
-        entry = append_receipt(product_root, entry)
-
-        _write_change_status(change_path, data, target)
-
-        result = _advanced(entry, resumed=False)
+        result = _advanced(record, resumed=False)
         if leash is not None:
             result["leash"] = leash
         return result
@@ -996,25 +1006,18 @@ def set_change_intent(start: Path | str, intent: str) -> dict[str, Any]:
         if current == intent:
             return {"ok": True, "artifact": "change", "field": "intent", "from": current, "to": intent,
                     "receipt": None, "unchanged": True}
-        entry = append_receipt(
-            product_root,
-            {
-                "kind": "artifact-status",
-                "change": data.get("id") or change_path.name,
-                "artifact": "change",
-                "gate": "state",
-                "field": "intent",
-                "from": current,
-                "to": intent,
-            },
-        )
         data["intent"] = intent
-        atomic_write(
-            change_path / "change.yaml",
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True).encode("utf-8"),
+        new = yaml.safe_dump(data, sort_keys=False, allow_unicode=True).encode("utf-8")
+        entry = receipts.append(
+            change_path,
+            change=str(data.get("id") or change_path.name),
+            kind="state",
+            act={"artifact": "change", "field": "intent", "from": current, "to": intent},
+            paths={_rel(product_root, change_path / "change.yaml"): receipts.content_digest(new)},
         )
+        atomic_write(change_path / "change.yaml", new)
     return {"ok": True, "artifact": "change", "field": "intent", "from": current, "to": intent,
-            "receipt": entry["receipt"]}
+            "receipt": entry["digest"]}
 
 
 # Change-level in-flight statuses the Worker may request through the Core.
@@ -1082,7 +1085,10 @@ def set_artifact_status(
                     "spec delta is not ready for the Human Gate; fix and propose again: "
                     + "; ".join(gate_errors)
                 )
-            _write_change_status(change_path, data, status)
+            record = record_status_move(
+                change_path, kind="state", status=status, act={"artifact": "change"}, data=data, with_tree=False
+            )
+            return {"ok": True, "artifact": "change", "from": current, "to": status, "receipt": record["digest"]}
         else:
             allowed = TASK_STATUS_TRANSITIONS if task_id else SLICE_STATUS_TRANSITIONS
             meta, body = parse_frontmatter(file.read_text(encoding="utf-8"))
@@ -1153,25 +1159,17 @@ def set_artifact_status(
                 if refusals:
                     raise TransitionError("; ".join(refusals))
             meta["status"] = status
-            atomic_write(
-                file, f"---\n{yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)}---\n{body}".encode("utf-8")
-            )
+            new = f"---\n{yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)}---\n{body}".encode("utf-8")
+            atomic_write(file, new)
 
-        entry: dict[str, Any] = {
-            "kind": "artifact-status",
-            "change": change_id,
-            "artifact": "change" if change_status else ("task" if task_id else "slice"),
-            "artifact_id": task_id or slice_id,
-            "from": current,
-            "to": status,
-        }
-        if not change_status:
-            # The file name need not be the id (TASK-NNN-<slug>.md): the leash
-            # reads the rewritten file from here, not from the id.
-            entry["path"] = file.relative_to(product_root).as_posix()
-            # The leash accepts a structural artifact only when its last writer
-            # is known: the Artifact Writer or the Core, each by the sha256 of
-            # what it wrote (roadmap item 1).
-            entry["sha256"] = hashlib.sha256(file.read_bytes()).hexdigest()
-        entry = append_receipt(product_root, entry)
-        return {"ok": True, "artifact": entry["artifact"], "from": current, "to": status, "receipt": entry["receipt"]}
+        artifact = "task" if task_id else "slice"
+        # The record names the file it rewrote (TASK-NNN-<slug>.md may hold TASK-NNN) and the
+        # bytes it wrote: the leash vouches for a structural artifact by them (roadmap item 1).
+        entry = receipts.append(
+            change_path,
+            change=str(change_id),
+            kind="state",
+            act={"artifact": artifact, "id": task_id or slice_id, "from": current, "to": status},
+            paths={_rel(product_root, file): receipts.content_digest(new)},
+        )
+        return {"ok": True, "artifact": artifact, "from": current, "to": status, "receipt": entry["digest"]}

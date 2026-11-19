@@ -8,9 +8,9 @@ Human Gate; an accepted requirement was rewritten in Decompose and converged as 
 
 The Core records two facts of its own, in journals the leash guards:
 
-- the first transition of a Change (the `intake` gate) carries `spec_tree`, a digest of every
-  file under `docs/spec/`, and `intent` as Intake left it. "Did the specification change" is the
-  diff of that tree against the disk, whatever change.yaml says now;
+- the first transition of a Change (the `intake` gate) carries `intent` as Intake left it and,
+  like every gate record, the manifest of `docs/spec/**` (`tree.spec`, core/manifest.py). "Did the
+  specification change" is the diff of that manifest against the disk, whatever change.yaml says;
 - the `decide --spec --status accepted` receipt carries `spec_sections`, a digest of the text of
   every section the spec delta and the slices cite. An edit of such a section after the verdict
   makes every later gate refuse (owner decision R3).
@@ -37,35 +37,42 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
-def spec_tree(product_root: Path | str) -> dict[str, str]:
-    """{path: digest} of every file under `docs/spec/`, paths relative to the product root."""
-    root = Path(product_root)
-    base = root / SPEC_ROOT
-    out: dict[str, str] = {}
-    if not base.is_dir():
-        return out
-    for path in sorted(base.rglob("*")):
-        if not path.is_file():
-            continue
-        try:
-            out[path.relative_to(root).as_posix()] = _digest(path.read_bytes())
-        except OSError:
-            out[path.relative_to(root).as_posix()] = MISSING
-    return out
+def spec_tree_changes(change_path: Path | str, product_root: Path | str, spec_digest: str | None) -> list[str] | None:
+    """What differs between the specification manifest recorded as ``spec_digest`` in the Change
+    and the disk: `<path> (added|modified|removed)`; None when that manifest is not there."""
+    from deltafuse.core import manifest
 
-
-def spec_tree_changes(base: dict[str, str], product_root: Path | str) -> list[str]:
-    """What differs between a recorded tree and the disk: `<path> (added|modified|removed)`."""
-    now = spec_tree(product_root)
+    if not spec_digest:
+        return None
+    base = manifest.load(change_path, spec_digest)
+    if base is None:
+        return None
+    now = manifest.compute(product_root, None, ("spec",))["spec"]
     out: list[str] = []
-    for rel in sorted(set(base) | set(now)):
-        if rel not in base:
-            out.append(f"{rel} (added)")
-        elif rel not in now:
-            out.append(f"{rel} (removed)")
-        elif base[rel] != now[rel]:
-            out.append(f"{rel} (modified)")
+    for rel, (old, new) in manifest.diff(base, now).items():
+        out.append(f"{rel} ({'added' if old is None else 'removed' if new is None else 'modified'})")
     return out
+
+
+def unchanged_since_specified(product_root: Path | str, change_path: Path | str) -> set[str]:
+    """Specification files whose content is still what the Change's latest `specified` gate
+    recorded (`tree.spec` of that record): Specify's output, not a later phase's change.
+
+    Fuse-Back, shopkit (2026-10-08): Specify changed a spec file and nobody committed between
+    steps; Red's Core-computed `changed_paths` took it along with the test and the `declaring`
+    gate refused the record as outside the Declare contract. A file changed after acceptance no
+    longer matches and still counts.
+    """
+    from deltafuse.core import manifest
+    from deltafuse.core.transitions import latest_transition
+
+    record = latest_transition(change_path, "specified")
+    digest = ((record or {}).get("tree") or {}).get("spec")
+    accepted = manifest.load(change_path, digest) if digest else None
+    if not accepted:
+        return set()
+    now = manifest.compute(product_root, None, ("spec",))["spec"]
+    return {rel for rel, sha in accepted.items() if now.get(rel) == sha}
 
 
 def _section_lines(lines: list[str], anchor: str) -> list[str] | None:

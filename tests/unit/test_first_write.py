@@ -76,37 +76,14 @@ def _analyze_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Pa
 
 def _core_advance(root: Path, dest: Path, gate: str) -> None:
     """V3-FIX-009: record a Core transition like `deltafuse advance` does."""
-    import json as _json
-    from datetime import datetime, timezone
-
-    from deltafuse.core.transitions import (
-        GATE_TARGETS,
-        _receipt,
-        transitions_path,
-    )
+    from deltafuse.core.transitions import GATE_TARGETS, INITIAL_STATUS, record_status_move
 
     data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
-    entry = {
-        "kind": "transition",
-        "change": data.get("id"),
-        "gate": gate,
-        "from": data.get("status"),
-        "to": GATE_TARGETS[gate],
-        "recorded": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-    if data.get("status") == "normalized":
+    act = {"gate": gate}
+    if data.get("status") == INITIAL_STATUS:
         # What `advance` records when a Change leaves `normalized` (audit 2026-11, FL-1).
-        from deltafuse.core.spec_acceptance import spec_tree
-
-        entry["intent"] = data.get("intent")
-        entry["spec_tree"] = spec_tree(root)
-    entry["receipt"] = _receipt(entry)
-    path = transitions_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline=chr(10)) as handle:
-        handle.write(_json.dumps(entry, ensure_ascii=False) + chr(10))
-    data["status"] = GATE_TARGETS[gate]
-    _write_yaml(dest / "change.yaml", data)
+        act["intent"] = data.get("intent")
+    record_status_move(dest, kind="transition", status=GATE_TARGETS[gate], act=act, data=data)
 
 
 def _decompose_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Path:

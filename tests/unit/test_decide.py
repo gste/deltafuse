@@ -123,13 +123,14 @@ def test_decide_spec_accepted_applies_the_transition_with_a_receipt(tmp_path: Pa
     """decide --spec used to write 'specified' into change.yaml itself: no
     transition receipt, so the chain replay refused every later Core command and
     no step existed to repair it. The verdict now goes through advance_change."""
-    from deltafuse.core.transitions import load_receipts, receipt_chain_errors
+    from deltafuse.core.transitions import receipt_chain_errors
+    from tests.fixtures.change_builder import flat_records
 
     builder = _spec_proposed(tmp_path, repo_root, "CHG-076", "proposed")
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 0
 
     assert _change_status(builder) == "specified"
-    last = [r for r in load_receipts(tmp_path, "CHG-076") if r.get("kind") == "transition"][-1]
+    last = [r for r in flat_records(builder.change_dir) if r.get("kind") == "transition"][-1]
     assert (last["gate"], last["from"], last["to"]) == ("specified", "specification-proposed", "specified")
     assert receipt_chain_errors(tmp_path, builder.change_dir) == []
     assert main(["check-gate", str(builder.change_dir), "--gate", "specified"]) == 0

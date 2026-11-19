@@ -14,8 +14,8 @@ from pathlib import Path
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.installer import install
 from deltafuse.core.task_snapshot import declaring_snapshot
-from deltafuse.core.transitions import advance_change, load_receipts, set_artifact_status
-from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
+from deltafuse.core.transitions import advance_change, set_artifact_status
+from tests.fixtures.change_builder import MockChangeBuilder, flat_records, record_green_attempt
 
 BEFORE = "def limit():\n    return None\n"
 AFTER = "def limit():\n    return 10\n"
@@ -48,7 +48,7 @@ def _implemented_then_reopened_from_a_gap(tmp_path: Path, repo_root: Path, cid: 
     set_artifact_status(change, status="specified", slice_id="SLICE-01")
     set_artifact_status(change, status="specification-proposed", change_status=True)
     assert apply_decision(change, status="accepted", spec=True)["change_status"] == "declared"
-    walked = [r for r in load_receipts(tmp_path, cid) if r.get("kind") == "transition" and r.get("gate") == "declaring"]
+    walked = [r for r in flat_records(change) if r.get("kind") == "transition" and r.get("gate") == "declaring"]
     assert len(walked) == 2  # the declaring gate was passed a second time
     return change
 
@@ -77,12 +77,17 @@ def test_a_file_a_task_gained_after_the_first_gate_is_snapshotted_as_it_is(tmp_p
     builder.step_decompose(tasks=tasks).step_declare()
     advance_change(builder.change_dir, "declaring")
 
-    from deltafuse.core.task_snapshot import record_declaring_snapshot
+    from deltafuse.core.task_snapshot import declaring_paths, record_declaring_snapshot
+    from deltafuse.core.transitions import record_status_move
 
     extra = tmp_path / "src" / "extra.py"
     extra.write_bytes(b"X = 1\n")
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(task.read_text(encoding="utf-8").replace("- src/core.py\n", "- src/core.py\n- src/extra.py\n"), encoding="utf-8")
     code.write_bytes(AFTER.encode())
-    snapshot = record_declaring_snapshot(tmp_path, builder.change_dir)
+    # The declaring gate passed a second time (after a rewind), as `advance` records it.
+    copies = record_declaring_snapshot(tmp_path, builder.change_dir)
+    record_status_move(builder.change_dir, kind="transition", status="declared",
+                       act={"gate": "declaring", "copied": declaring_paths(builder.change_dir)}, paths=copies)
+    snapshot = declaring_snapshot(builder.change_dir)
     assert snapshot == {"src/core.py": _sha(BEFORE), "src/extra.py": _sha("X = 1\n")}

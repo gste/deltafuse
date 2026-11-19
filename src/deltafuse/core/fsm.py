@@ -792,8 +792,9 @@ def closed_task_errors(change_path: Path, repo_root: Path, change_id: str) -> li
         return []
     moves: dict[str, Any] = {}
     for row in change_records(change_path):
-        if row.get("kind") == "artifact-status" and row.get("artifact") == "task":
-            moves[str(row.get("artifact_id"))] = row.get("to")
+        act = row.get("act") or {}
+        if row.get("kind") == "state" and act.get("artifact") == "task":
+            moves[str(act.get("id"))] = act.get("to")
     errors: list[str] = []
     for task_id, meta in sorted(tasks.items()):
         status = meta.get("status")
@@ -2062,7 +2063,7 @@ def _bugfix_intake_spec_errors(repo_root: Path) -> list[str]:
 
 
 def _unaccepted_spec_tree_errors(
-    gate: str, facts: dict[str, Any], repo_root: Path, *, has_delta: bool = True
+    gate: str, facts: dict[str, Any], repo_root: Path, change_path: Path, *, has_delta: bool = True
 ) -> list[str]:
     """A Change with no accepted specification may not have moved `docs/spec/**` (FL-1).
 
@@ -2073,14 +2074,13 @@ def _unaccepted_spec_tree_errors(
     """
     from deltafuse.core.spec_acceptance import spec_tree_changes
 
-    base = facts.get("spec_tree")
-    if not isinstance(base, dict):
+    changed = spec_tree_changes(change_path, repo_root, facts.get("spec"))
+    if changed is None:
         return [
             f"Gate {gate}: the Core has no record of docs/spec/** at this Change's Intake (its first "
             "transition was not applied by `deltafuse advance`), so it cannot show the specification "
             f"is unchanged; this Change goes through the specification Human Gate: {_PROPOSE}"
         ]
-    changed = spec_tree_changes(base, repo_root)
     if not changed:
         return []
     more = f" and {len(changed) - 5} more" if len(changed) > 5 else ""
@@ -2165,7 +2165,7 @@ def _specification_errors(
     skipping = gate == "decomposed"
     if intent == "bugfix" and not _spec_delta_changes_spec(spec_delta_file):
         return _unaccepted_spec_tree_errors(
-            gate, intake_facts(change_path), repo_root, has_delta=spec_delta_file.is_file()
+            gate, intake_facts(change_path), repo_root, change_path, has_delta=spec_delta_file.is_file()
         )
     if skipping and intent != "bugfix":
         return [
