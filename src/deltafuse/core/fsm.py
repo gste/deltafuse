@@ -172,10 +172,15 @@ def validate_change_package(
 
 
 def _validate_package(
-    change_dir: Path | str, registry: SchemaRegistry | None
+    change_dir: Path | str, registry: SchemaRegistry | None, *, judge_runs: bool = True
 ) -> tuple[list[str], tuple[str, list[str]] | None]:
     """The package's errors, and its route as load_change_route read it (None when the
-    package was refused before the route was read)."""
+    package was refused before the route was read).
+
+    ``judge_runs=False`` (the gate table, core/gates.py) leaves out what a run's record says about
+    the run - its result, exit code, tests, suite and tree: the requirements that own those facts
+    (`declared.red`, `implemented.green`, `.regression`, `.current`, `converged.run`) judge them in
+    their own order."""
     if registry is None:
         registry = SchemaRegistry()
 
@@ -497,6 +502,8 @@ def _validate_package(
                             f"{rel_ev}: phase mismatch (file in '{parent_phase_dir}/' has phase '{phase}')"
                         )
 
+                if not judge_runs:
+                    continue
                 # Phase-specific result & exit_code rules (T2)
                 if phase == "red":
                     errors.extend(f"{rel_ev}: {e}" for e in _red_record_rules(ev_data, route, repo_root))
@@ -687,7 +694,7 @@ def _validate_specified_live_spec(
     """RM-010: specified requires live docs/spec files, a valid catalog, and exact none-refs."""
     errors: list[str] = []
     allowed_status = {"specified", "specification-proposed"}
-    if change_status not in allowed_status:
+    if change_status is not None and change_status not in allowed_status:
         errors.append(
             "Gate specified: change.yaml status must be 'specified' or "
             f"'specification-proposed' (got {change_status!r})"
