@@ -21,7 +21,7 @@ from deltafuse.core import leash as leash_mod
 from deltafuse.core import product_layout as layout_mod
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.hasher import compute_product_baseline_revision
+from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
 from deltafuse.core.leash_run import run_leash
 from deltafuse.core.product_layout import ProductLayout, product_layout
 from deltafuse.core.queue import WorkItem

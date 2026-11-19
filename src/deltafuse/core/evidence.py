@@ -29,7 +29,7 @@ from deltafuse.core.fsm import (
     find_repo_root,
     green_record_errors,
 )
-from deltafuse.core.hasher import compute_product_baseline_revision, compute_red_oracle_digest
+from deltafuse.core.hasher import compute_red_oracle_digest
 from deltafuse.core.oracle import freeze_red_oracle, isolation_plan
 from deltafuse.core.integrity import scan_changed_paths_for_private_test_access
 from deltafuse.core.red_cause import environment_error, own_code_error
@@ -887,8 +887,13 @@ def _run_evidence(
         isolation = _isolated_oracle_run(change_path, task, argv, repo_root, timeout)
         if isolation is not None:
             payload["oracle_isolation"] = isolation
+    # The manifests of the code and the specification, stored in the Change (core/manifest.py,
+    # 3.4 П1), under the stamp: П3 reads Green against Red and the regression key from them.
+    from deltafuse.core import manifest
+
+    payload["tree"] = manifest.record_tree(repo_root, change_path, sections=manifest.EVIDENCE_SECTIONS)
     if phase in {"green", "regression", "verification"}:
-        payload["base_revision"] = compute_product_baseline_revision(repo_root)
+        payload["base_revision"] = manifest.base_revision_of(payload["tree"])
     if phase == "red":
         # Freezes the declared oracle at the moment Red is taken: the
         # implemented gate recomputes it and refuses a Green recorded over a

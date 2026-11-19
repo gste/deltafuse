@@ -13,7 +13,6 @@ from deltafuse.core.specify import next_specify_pass
 from deltafuse.core.config import config_section
 from deltafuse.core.frontmatter import iter_frontmatter
 from deltafuse.core.fsm import check_gate, find_repo_root, verification_gap
-from deltafuse.core.hasher import compute_product_baseline_revision
 from deltafuse.core.integrity import (
     find_unrecorded_terminal_decisions_for_change,
     find_unresolved_decisions_for_change,
@@ -267,7 +266,9 @@ def _stale_task_evidence(
     product_root: Path, change_path: Path, task_ids: list[str]
 ) -> list[tuple[str, list[str]]]:
     """Tasks whose green/regression evidence was stamped on an older tree."""
-    current = compute_product_baseline_revision(product_root)
+    from deltafuse.core.manifest import base_revision
+
+    current = base_revision(product_root)
     out: list[tuple[str, list[str]]] = []
     for tid in task_ids:
         phases: list[str] = []

@@ -204,6 +204,7 @@ def _capability_command(args) -> int:
             summary=args.summary,
             spec=args.spec,
             code_roots=args.code_root or [],
+            change=Path(args.change).resolve(),
         )
     except capability.CapabilityError as ex:
         print(f"capability: {ex}", file=sys.stderr)
@@ -535,6 +536,8 @@ def _main(argv: list[str] | None = None) -> int:
     cap_propose.add_argument("--code-root", action="append", default=[],
                              help="Code root it will own (repeatable)")
     cap_propose.add_argument("--path", default=".", help="Product root")
+    cap_propose.add_argument("--change", required=True,
+                             help="The Change directory that needs it: its journal records the proposal")
 
     # board snapshot (FM-001)
     board_parser = subparsers.add_parser("board",

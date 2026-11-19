@@ -23,13 +23,26 @@ from tests.fixtures.change_builder import MockChangeBuilder
 CATALOG = "docs/spec/_capabilities.yaml"
 
 
+
+def _change(root, change_id: str = "CHG-900") -> Path:
+    """The Change a proposal is recorded for (3.4 П1: `capability propose --change`)."""
+    from pathlib import Path as _P
+
+    found = sorted(_P(root).glob("docs/changes/*/change.yaml"))
+    if found:
+        return found[0].parent
+    change = _P(root) / "docs" / "changes" / change_id
+    change.mkdir(parents=True, exist_ok=True)
+    (change / "change.yaml").write_text(f"id: {change_id}\nstatus: analyzing\n", encoding="utf-8")
+    return change
+
 def _proposed_into_draft(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-311", title="Draft").step_intake().step_analyze()
     builder._core_advance("analyzed")
-    propose_capability(tmp_path, "monitoring.usage_stats", summary="Counters", spec="docs/spec/monitoring/usage_stats.md")
+    propose_capability(tmp_path, "monitoring.usage_stats", summary="Counters", spec="docs/spec/monitoring/usage_stats.md", change=_change(tmp_path))
     # A second draft this Change does not route into: the verdict is not about it.
-    propose_capability(tmp_path, "monitoring.other", summary="Other", spec="docs/spec/monitoring/other.md")
+    propose_capability(tmp_path, "monitoring.other", summary="Other", spec="docs/spec/monitoring/other.md", change=_change(tmp_path))
     routing_file = builder.change_dir / "routing.yaml"
     routing = yaml.safe_load(routing_file.read_text(encoding="utf-8"))
     for claim in routing["claims"].values():
@@ -125,7 +138,7 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     cli("advance", change, "--gate", "intake")
     commit(root, "intake")
     cli("capability", "propose", "monitoring.usage_stats", "--summary", "Counters",
-        "--spec", "docs/spec/monitoring/usage_stats.md", "--path", root)
+        "--spec", "docs/spec/monitoring/usage_stats.md", "--path", root, "--change", change)
     write(root, "routing", {"identity": "routing", "fields": {"route": "code", "claims": {
         "CR-001": {"summary": "Counters", "primary_capability": "monitoring.usage_stats",
                    "related_capabilities": [], "policies": [], "confidence": "high"}}}}, change=change)

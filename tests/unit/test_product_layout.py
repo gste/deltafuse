@@ -14,7 +14,8 @@ import pytest
 from deltafuse.core.context import validate_task_context_budget
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.hasher import compute_product_baseline_revision, compute_red_oracle_digest
+from deltafuse.core.hasher import compute_red_oracle_digest
+from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
 from deltafuse.core.product_layout import ProductLayout, product_layout
 from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.evidence_kit import only, product, pytest_argv, write

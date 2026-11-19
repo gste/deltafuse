@@ -614,7 +614,7 @@ def test_implemented_rejects_stale_green_after_spec_change(tmp_path: Path, repo_
     errs = check_gate(builder.change_dir, "implemented")
     assert any("stale evidence" in e for e in errs)
 
-    from deltafuse.core.hasher import compute_product_baseline_revision
+    from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
     fresh = compute_product_baseline_revision(tmp_path)
     for rel in ("green/TASK-001.yaml", "regression/TASK-001.yaml"):
         ev_file = builder.change_dir / "evidence" / rel
@@ -625,7 +625,7 @@ def test_implemented_rejects_stale_green_after_spec_change(tmp_path: Path, repo_
 
 
 def _restamp_evidence(change_dir: Path, repo_root: Path) -> None:
-    from deltafuse.core.hasher import compute_product_baseline_revision
+    from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
 
     fresh = compute_product_baseline_revision(repo_root)
     evidence_dir = change_dir / "evidence"

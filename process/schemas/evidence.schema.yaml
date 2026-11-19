@@ -55,7 +55,18 @@ properties:
   base_revision:
     type: string
     pattern: '^sha256:[a-fA-F0-9]{64}$'
-    description: Content hash of docs/spec/** and the product code roots (workflow.code_roots, else src/** and tests/**) when the evidence was recorded; line endings do not count.
+    description: Content hash of docs/spec/** and the product code roots (workflow.code_roots, else src/** and tests/**) when the evidence was recorded; line endings do not count. Since 3.4 the digest of `tree` (code and spec together).
+  tree:
+    type: object
+    additionalProperties: false
+    required: [code, spec]
+    description: >
+      The digests of the code and specification manifests when the evidence was recorded
+      (core/manifest.py); the manifests themselves are stored in the Change's `manifests/`.
+      Under the stamp.
+    properties:
+      code: {type: string, pattern: '^[a-f0-9]{64}$'}
+      spec: {type: string, pattern: '^[a-f0-9]{64}$'}
   red_oracle:
     type: string
     pattern: '^sha256:[a-fA-F0-9]{64}$'

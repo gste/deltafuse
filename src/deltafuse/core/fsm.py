@@ -20,7 +20,6 @@ from deltafuse.core.context import (
     product_root_of,
 )
 from deltafuse.core.graph import topological_sort, DependencyCycleError
-from deltafuse.core.hasher import compute_product_baseline_revision
 from deltafuse.core.product_layout import product_layout
 from deltafuse.core.analyze import uncovered_primary_capabilities, unrouted_name_family_errors
 from deltafuse.core.specify import spec_delta_outside_slice_files
@@ -37,6 +36,7 @@ from deltafuse.core.integrity import (
     validate_catalog_capability_specs,
     scan_changed_paths_for_private_test_access,
 )
+from deltafuse.core import manifest as manifest_module
 from deltafuse.core.receipts import TERMINAL_STATUSES
 from deltafuse.core.schemas import SchemaRegistry
 from deltafuse.core.test_reports import no_test_error, no_test_ran, suite_errors
@@ -529,7 +529,7 @@ def _validate_package(
                 if phase in {"green", "regression", "verification"}:
                     recorded = ev_data.get("base_revision")
                     if current is None:
-                        current = compute_product_baseline_revision(repo_root)
+                        current = manifest_module.base_revision(repo_root)
                     if not recorded:
                         errors.append(
                             f"{rel_ev}: missing base_revision; Green/regression/verification "
@@ -1135,7 +1135,7 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
     itself - 25 files in one call. The Core writes what it knows into coverage.yaml instead, with
     the same checks the implemented gate makes, so Verify reads one file.
     """
-    current = compute_product_baseline_revision(repo_root)
+    current = manifest_module.base_revision(repo_root)
     evidence = change_path / "evidence"
     code_route = load_change_route(change_path)[0] == "code"
     summary: dict[str, dict[str, Any]] = {}

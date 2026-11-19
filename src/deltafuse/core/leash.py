@@ -599,6 +599,57 @@ def vouched_digests(product_root: Path, *, head: str | None = None) -> dict[str,
     return vouched(product_root, head=head)
 
 
+def _catalog_split(data: Any) -> tuple[dict[str, Any], Any]:
+    """(`<domain>.<name>` -> entry, the catalog without its entries)."""
+    import copy
+
+    skeleton = copy.deepcopy(data) if isinstance(data, dict) else {}
+    entries: dict[str, Any] = {}
+    domains = skeleton.get("domains") if isinstance(skeleton.get("domains"), dict) else {}
+    for domain, node in domains.items():
+        if isinstance(node, dict) and isinstance(node.get("capabilities"), dict):
+            for name, entry in node["capabilities"].items():
+                entries[f"{domain}.{name}"] = entry
+            node["capabilities"] = {}
+    return entries, skeleton
+
+
+def catalog_entries_vouched(
+    product_root: Path, *, base: str | None, head: str | None, vouched: dict[str, set[str]]
+) -> bool:
+    """Every entry of the capability catalog that differs from the base is one a record vouches
+    for by its own key (`capability propose`, the activation in `decide --spec`), and nothing else
+    changed but a new domain node as `propose` adds it (3.4 П1, owner's decision 4)."""
+    from deltafuse.core import receipts
+
+    root = Path(product_root)
+    after = _bytes_at(root, CATALOG_REL, head=head)
+    if after is None:
+        return False
+    try:
+        now = yaml.safe_load(after.decode("utf-8")) or {}
+        then = yaml.safe_load((_bytes_at(root, CATALOG_REL, head=base or "HEAD") or b"").decode("utf-8")) or {}
+    except (UnicodeDecodeError, yaml.YAMLError):
+        return False
+    entries_now, skeleton_now = _catalog_split(now)
+    entries_then, skeleton_then = _catalog_split(then)
+    if isinstance(skeleton_now, dict) and isinstance(skeleton_then, dict):
+        added = (skeleton_now.get("domains") or {}).keys() - (skeleton_then.get("domains") or {}).keys()
+        for domain in added:
+            if skeleton_now["domains"][domain] == {"summary": domain, "capabilities": {}}:
+                skeleton_then.setdefault("domains", {})[domain] = skeleton_now["domains"][domain]
+    if skeleton_now != skeleton_then:
+        return False
+    for name in set(entries_now) | set(entries_then):
+        if entries_now.get(name) == entries_then.get(name):
+            continue
+        digests = vouched.get(receipts.catalog_key(name), set())
+        want = receipts.entry_digest(entries_now[name]) if name in entries_now else receipts.DELETED
+        if want not in digests:
+            return False
+    return True
+
+
 def hand_written_errors(
     product_root: Path, rel_path: str, *, head: str | None, vouched: dict[str, set[str]]
 ) -> list[str]:
@@ -1351,6 +1402,8 @@ def check_paths(
             catalog = _bytes_at(product_root, posix_relpath(raw), head=head)
             if _vouched_bytes(catalog, vouched.get(CATALOG_REL, set())):
                 continue
+            if catalog_entries_vouched(product_root, base=base, head=head, vouched=vouched):
+                continue  # each changed entry is a record's (two branches' drafts merged, 3.4 П1)
             # Not vouched: fall through to the ordinary checks. The catalog is
             # the human's file and a human edit is not a Worker violation.
         if is_product_path(raw, baseline=baseline, product_root=product_root):

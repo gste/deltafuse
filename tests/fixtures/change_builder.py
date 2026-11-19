@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 import yaml
 from deltafuse.core.frontmatter import parse_frontmatter
-from deltafuse.core.hasher import compute_product_baseline_revision
+from deltafuse.core.manifest import base_revision
 
 # The test every code-route regression and verification fixture reports as passed.
 REGRESSION_TEST = "tests.test_core::test_existing_behaviour"
@@ -63,7 +63,7 @@ class MockChangeBuilder:
         catalog_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
     def _baseline_revision(self) -> str:
-        return compute_product_baseline_revision(self.root_dir)
+        return base_revision(self.root_dir)
 
     def _update_change_yaml(self, updates: dict[str, Any]) -> None:
         cfile = self.change_dir / "change.yaml"
@@ -709,7 +709,7 @@ def record_green_attempt(change_dir: Path, task_id: str = "TASK-001") -> Path:
             "summary": "the frozen Red test still fails",
             "changed_paths": [],
             "spec_status": "unchanged",
-            "base_revision": compute_product_baseline_revision(product_root),
+            "base_revision": base_revision(product_root),
         },
         product_root,
     )

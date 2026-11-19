@@ -1,7 +1,8 @@
 """Unit tests for DeltaFuse framework hasher and sensitivity invariant."""
 
 from pathlib import Path
-from deltafuse.core.hasher import compute_framework_content_hash, compute_product_baseline_revision
+from deltafuse.core.hasher import compute_framework_content_hash
+from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
 
 
 def test_hasher_skips_transient_caches(tmp_path: Path):

@@ -10,7 +10,6 @@ from deltafuse.core.product_layout import content_sha256, normalize_line_endings
 __all__ = [
     "compute_file_sha256",
     "compute_framework_content_hash",
-    "compute_product_baseline_revision",
     "compute_red_oracle_digest",
     "normalize_line_endings",
     "oracle_paths",
@@ -111,27 +110,3 @@ def compute_framework_content_hash(framework_root: Path | str | None = None) -> 
     return hashlib.sha256(payload.encode("utf-8")).hexdigest().lower()
 
 
-def compute_product_baseline_revision(repo_root: Path | str) -> str:
-    """SHA-256 of the live specification and of every file under the product's code roots.
-    Used as evidence base_revision (F-006 / RM-006).
-
-    Content hash, not git HEAD and not a timestamp: a merged spec/code tree must
-    invalidate Green recorded against the previous tree. The tree is the layout's
-    (core/product_layout.py): `docs/spec/**` and `workflow.code_roots` (else `src/**` and
-    `tests/**`), without caches and build products. Until 3.3.14 it was `docs/spec/**` and a
-    literal `src/**`, so the evidence of a product with its code elsewhere never went stale
-    (audit 2026-11-17, FE-4); and it was taken over raw bytes, so a checkout that rewrote line
-    endings moved it (FE-10).
-    """
-    root = Path(repo_root).resolve()
-    layout = product_layout(root)
-    records: list[str] = []
-    for rel in sorted(set(layout.spec_files()) | set(layout.code_files())):
-        try:
-            records.append(f"{rel.lower()}:{content_sha256(root / rel)}")
-        except OSError:
-            continue
-    records.sort()
-    payload = "\n".join(records) + "\n"
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest().lower()
-    return f"sha256:{digest}"

@@ -7,7 +7,7 @@ from deltafuse.core.fsm import check_gate, validate_change_package
 from deltafuse.core.archiver import archive_change, ArchivalError
 from deltafuse.core.evidence import write_stamped_evidence
 from deltafuse.core.installer import install
-from deltafuse.core.hasher import compute_product_baseline_revision
+from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
