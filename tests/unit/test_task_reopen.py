@@ -22,7 +22,7 @@ from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.installer import install
 from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import TransitionError, set_artifact_status
+from deltafuse.core.transitions import TransitionError, set_artifact_status, task_reopened
 from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
 
 WRONG_ORACLE = "def test_penalty():\n    assert 10 > 100  # still blocked at t=100\n"
@@ -80,7 +80,7 @@ def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_r
     info = yaml.safe_load((archive / "reopen.yaml").read_text(encoding="utf-8"))
     # The failed Green the block rests on goes with the Red it answered.
     assert info["archived"] == ["red.yaml", "green.yaml"] and info["note"] == "t=100 contradicts a 10 s penalty"
-    assert gate_receipts.task_reopened(tmp_path, change="CHG-180", task="TASK-001")
+    assert task_reopened(builder.change_dir, "TASK-001")
 
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "declare" and ready[0].task == "TASK-001"
@@ -155,7 +155,7 @@ def test_reopening_restores_the_tasks_product_files_as_declaring_found_them(tmp_
     assert _red(tmp_path, builder, WRONG_ORACLE).payload["result"] == "expected-failure"
     set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
     advance_change(builder.change_dir, "declaring")
-    assert declaring_snapshot(tmp_path, "CHG-180") == {
+    assert declaring_snapshot(builder.change_dir) == {
         "src/core.py": __import__("hashlib").sha256(product.read_bytes()).hexdigest()
     }
 
@@ -243,7 +243,7 @@ def test_a_snapshot_copy_is_named_by_content_so_a_deep_path_stays_short(tmp_path
     (change / "tasks" / "TASK-001.md").write_text(
         f"---\nid: TASK-001\nstatus: declared\nallowed_paths: [{deep}]\n---\n", encoding="utf-8"
     )
-    snapshot = record_declaring_snapshot(tmp_path, change, "CHG-001-negative-amount")
+    snapshot = record_declaring_snapshot(tmp_path, change)
     copy = snapshot_copy(tmp_path, snapshot[deep])
     assert copy.read_bytes() == (tmp_path / deep).read_bytes()
     assert len(copy.relative_to(tmp_path).as_posix()) == len(".deltafuse/snapshots/") + 64
@@ -267,7 +267,7 @@ def test_a_copy_taken_by_3_3_8_in_the_mirrored_layout_is_still_restored(tmp_path
     legacy.parent.mkdir(parents=True)
     legacy.write_bytes(data)
     copy.unlink()
-    plan, problems = restore_plan(tmp_path, "CHG-180", {"allowed_paths": ["src/core.py"]})
+    plan, problems = restore_plan(tmp_path, builder.change_dir, {"allowed_paths": ["src/core.py"]})
     assert problems == [] and plan == [("src/core.py", data)]
 
 

@@ -28,7 +28,7 @@ from deltafuse.core.fsm import (
     frozen_oracle_errors,
     product_pin_errors,
 )
-from deltafuse.core.gate_receipts import read_jsonl, task_reopened
+from deltafuse.core.gate_receipts import read_jsonl
 
 # Gate -> target status. Human Gates (intake via decide, specified via decide
 # spec) are journaled by check_gate's own human-gate replay.
@@ -225,22 +225,50 @@ def load_receipts(product_root: Path, change_id: str) -> list[dict[str, Any]]:
     return [row for row in read_jsonl(transitions_path(product_root)) if row.get("change") == change_id]
 
 
-def latest_transition_field(product_root: Path | str, change_id: str, gate: str, field: str) -> Any:
+def change_id_of(change_path: Path | str) -> str:
+    """The Change's id as change.yaml names it, else its directory name."""
+    try:
+        data = _load_change_yaml(Path(change_path))
+    except TransitionError:
+        data = {}
+    return str(data.get("id") or Path(change_path).name)
+
+
+def change_records(change_path: Path | str) -> list[dict[str, Any]]:
+    """The Core's records of one Change, oldest first: what every reader of a Change's history
+    goes through (3.4 П1, step 3)."""
+    change_path = Path(change_path)
+    return load_receipts(find_repo_root(change_path), change_id_of(change_path))
+
+
+def latest_transition_field(change_path: Path | str, gate: str, field: str) -> Any:
     """`field` of the Change's latest `gate` transition receipt; None when there is none."""
-    for row in reversed(load_receipts(Path(product_root), change_id)):
+    for row in reversed(change_records(change_path)):
         if row.get("kind") == "transition" and row.get("gate") == gate:
             return row.get(field)
     return None
 
 
-def intake_facts(product_root: Path | str, change_id: str) -> dict[str, Any]:
+def task_verdict(change_path: Path | str, task: str) -> str | None:
+    """The human's latest verdict on this task of the Change (`cancelled`, `reopened`), or None."""
+    from deltafuse.core.gate_receipts import task_verdict as _verdict
+
+    change_path = Path(change_path)
+    return _verdict(find_repo_root(change_path), change=change_id_of(change_path), task=task)
+
+
+def task_reopened(change_path: Path | str, task: str) -> bool:
+    return task_verdict(change_path, task) == "reopened"
+
+
+def intake_facts(change_path: Path | str) -> dict[str, Any]:
     """What the Core recorded when the Change left `normalized`: `intent` and `spec_tree`.
 
     Audit 2026-11 (FL-1): the gates read "is this a bugfix" and "did the specification change"
     from here, not from change.yaml, which the Worker can rewrite. Empty when no transition of
     this Change carries them.
     """
-    for row in load_receipts(Path(product_root), change_id):
+    for row in change_records(change_path):
         if row.get("kind") == "transition" and isinstance(row.get("spec_tree"), dict):
             return {"intent": row.get("intent"), "spec_tree": dict(row["spec_tree"])}
     return {}
@@ -288,11 +316,11 @@ def _rewind_target(row: dict[str, Any], current: str) -> str | None:
     return GAP_REOPEN_TO if current in GAP_REOPEN_FROM and row.get("to") == GAP_REOPEN_TO else None
 
 
-def open_gap_reopen(product_root: Path, change_id: str, *, until_gate: str) -> dict[str, Any] | None:
+def open_gap_reopen(change_path: Path | str, *, until_gate: str) -> dict[str, Any] | None:
     """The Change's latest rewind (a reopened gap, a rejected accepted specification), unless a
     `until_gate` transition has followed it. A rejection lands on `analyzed`, so for that gate it
     is never open: Analyze has nothing to redo."""
-    rows = load_receipts(product_root, change_id)
+    rows = change_records(change_path)
     for index in range(len(rows) - 1, -1, -1):
         if rows[index].get("kind") == GAP_REOPEN_KIND:
             later = rows[index + 1 :]
@@ -385,7 +413,7 @@ def receipt_chain_errors(product_root: Path, change_path: Path) -> list[str]:
         # FL-12: `archived` is written by `deltafuse archive` alone, a moment before it moves
         # the package out of docs/changes/. Found there, it is that command interrupted - its
         # receipt is the journal's last word on the Change - or a hand edit.
-        last = _last_status_row(load_receipts(product_root, change_id))
+        last = _last_status_row(change_records(change_path))
         if last is not None and last.get("gate") == ARCHIVE_GATE and last.get("to") == ARCHIVED_STATUS:
             return []
         return [
@@ -411,7 +439,7 @@ def receipt_chain_errors(product_root: Path, change_path: Path) -> list[str]:
             "evidence - restore change.yaml to the status the journal ends at"
         ]
 
-    all_receipts = load_receipts(product_root, change_id)
+    all_receipts = change_records(change_path)
     # Auxiliary Core receipts (decide unblock) confirm the status but are not
     # part of the forward gate chain.
     receipts = [r for r in all_receipts if r.get("kind") == "transition"]
@@ -538,7 +566,7 @@ def resume_incomplete(product_root: Path, change_path: Path, gate: str | None = 
     # 'gate' key - the Worker then chased the traceback's source path.
     # The journal's last word on the Change's status must be that transition: a later rewind
     # (a reopened gap, a rejected specification, a reopened task) may land on its `from`.
-    last = _last_status_row(load_receipts(product_root, change_id))
+    last = _last_status_row(change_records(change_path))
     if last is None or last.get("kind") != "transition":
         return None
     if data.get("status") == last.get("to"):
@@ -697,7 +725,7 @@ def advance_change(
             "from": current,
             "to": target,
         }
-        if current == INITIAL_STATUS and not intake_facts(product_root, change_id):
+        if current == INITIAL_STATUS and not intake_facts(change_path):
             # Intake's own facts, read by every later gate instead of change.yaml (FL-1).
             from deltafuse.core.spec_acceptance import spec_tree
 
@@ -708,7 +736,7 @@ def advance_change(
             # against them (core/task_snapshot.py, ref-m04-363-2).
             from deltafuse.core.task_snapshot import record_declaring_snapshot
 
-            snapshot = record_declaring_snapshot(product_root, change_path, change_id)
+            snapshot = record_declaring_snapshot(product_root, change_path)
             if snapshot:
                 entry["product_snapshot"] = snapshot
         if gate == "specified":
@@ -958,7 +986,7 @@ def set_change_intent(start: Path | str, intent: str) -> dict[str, Any]:
     with ProductMutationLock(product_root):
         data = _load_change_yaml(change_path)
         current = data.get("intent")
-        if data.get("status") != INITIAL_STATUS or intake_facts(product_root, data.get("id") or change_path.name):
+        if data.get("status") != INITIAL_STATUS or intake_facts(change_path):
             raise TransitionError(
                 f"intent is fixed when Intake closes (it is {current!r}, the Change is "
                 f"'{data.get('status')}'): the gates read it from the intake receipt. A Change opened "
@@ -1107,7 +1135,7 @@ def set_artifact_status(
                 if (
                     status in REOPENED_DECLARE_STATUSES
                     and change_status_now in REOPENED_CHANGE_STATUSES
-                    and task_reopened(product_root, change=data.get("id"), task=task_id)
+                    and task_reopened(change_path, task_id)
                 ):
                     # The human reopened this task after its oracle proved wrong
                     # (ref-m01-352): it is declared again while its siblings implement.

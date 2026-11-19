@@ -429,6 +429,7 @@ def vouched(product_root: Path | str, *, head: str | None = None) -> dict[str, s
     if head == leash.INDEX:
         for rel, digests in vouched(root, head=None).items():
             out.setdefault(rel, set()).update(digests)
+    _legacy_vouched(root, head, out)
     for rel in record_files(root, head=head):
         data = leash._bytes_at(root, rel, head=head)
         if data is None:
@@ -442,6 +443,36 @@ def vouched(product_root: Path | str, *, head: str | None = None) -> dict[str, s
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
     return out
+
+
+def _legacy_vouched(root: Path, head: str | None, out: dict[str, set[str]]) -> None:
+    """The 3.3 writers' digests: Writer receipt files, `sha256` of transitions.jsonl and
+    `artifact_sha256` of the gate journal. Read while those writers still write them."""
+    from deltafuse.core import leash
+
+    def add(rel: Any, digest: Any) -> None:
+        if isinstance(rel, str) and isinstance(digest, str) and digest:
+            out.setdefault(posix_relpath(rel), set()).add(digest.removeprefix("sha256:").lower())
+
+    if head is None:
+        folder = product_dir(root)
+        names = [f"{PRODUCT_DIR}/{p.name}" for p in folder.glob("*.json")] if folder.is_dir() else []
+    else:
+        listing = ("ls-files",) if head == leash.INDEX else ("ls-tree", "-r", "--name-only", head)
+        names = [line for line in leash._git(root, *listing, PRODUCT_DIR).stdout.splitlines() if line.endswith(".json")]
+    for rel in names:
+        if product_name_ok(rel.rsplit("/", 1)[-1]):
+            continue
+        try:
+            receipt = json.loads(leash._bytes_at(root, rel, head=head) or b"{}")
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if isinstance(receipt, dict) and receipt.get("outcome", "committed") == "committed":
+            add(receipt.get("target"), receipt.get("result_sha256"))
+    for journal, key in ((".deltafuse/transitions.jsonl", "sha256"), (".deltafuse/gate-journal.jsonl", "artifact_sha256")):
+        text = leash._bytes_at(root, journal, head=head) or b""
+        for row in parse_journal(text.decode("utf-8", errors="replace"))[0]:
+            add(row.get("path"), row.get(key))
 
 
 def record_files(product_root: Path | str, *, head: str | None = None) -> list[str]:

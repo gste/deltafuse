@@ -505,7 +505,7 @@ def human_decision_judge(
                         stamped.add(origin)
                 task_reopened = task_reopened or _REOPEN_ARCHIVE.match(rel) is not None
         if task_reopened:
-            restored.update((declaring_snapshot(root, change_id) or {}).items())
+            restored.update((declaring_snapshot(change_dir) or {}).items())
 
     def judge(raw: str) -> bool:
         rel = posix_relpath(raw)
@@ -633,15 +633,10 @@ def _task_reopened_in(product_root: Path, rel: str, task: str) -> bool:
     Codebase audit 2026-10-21: the check named the task id only, so reopening TASK-001 of one
     Change let a Red record or an archive of TASK-001 in any other Change through.
     """
-    from deltafuse.core import gate_receipts
+    from deltafuse.core.transitions import task_reopened
 
     change_dir = Path(product_root) / "/".join(rel.split("/")[:3])
-    try:
-        data = yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        data = {}
-    change_id = data.get("id") if isinstance(data, dict) and isinstance(data.get("id"), str) else change_dir.name
-    return gate_receipts.task_reopened(Path(product_root), change=change_id, task=task)
+    return (change_dir / "change.yaml").is_file() and task_reopened(change_dir, task)
 
 
 def code_and_ops_globs(product_root: Path | None = None) -> tuple[str, ...]:
@@ -743,50 +738,14 @@ def _vouched_bytes(data: bytes | None, digests: set[str]) -> bool:
 
 
 def vouched_digests(product_root: Path, *, head: str | None = None) -> dict[str, set[str]]:
-    """sha256 of every structural write whose writer is known, per path.
+    """sha256 of every write whose writer is known, per path: core/receipts.py's `vouched`.
 
-    Three writers leave a digest of what they wrote: the Artifact Writer
-    (`result_sha256` in `.deltafuse/receipts/`), `deltafuse state`
-    (`sha256` in its artifact-status receipt) and `decide` (`artifact_sha256`
-    in the gate journal). A file whose bytes match none of them was written by
-    hand. The digests are not keyed: like the journals, this proves the shape
-    of the Core's path, not provenance (docs/contracts/leash.md).
+    The digests are not keyed: like the journals, this proves the shape of the Core's path, not
+    provenance (docs/contracts/leash.md).
     """
-    root = Path(product_root)
-    out: dict[str, set[str]] = {}
+    from deltafuse.core.receipts import vouched
 
-    def add(rel: Any, digest: Any) -> None:
-        if isinstance(rel, str) and isinstance(digest, str) and digest:
-            out.setdefault(posix_relpath(rel), set()).add(digest.removeprefix("sha256:").lower())
-
-    receipt_names: list[str] = []
-    if head == INDEX:
-        # A receipt vouches for the bytes its writer wrote, staged or not: a task file staged
-        # without its receipt is still the Writer's.
-        for rel, digests in vouched_digests(root, head=None).items():
-            out.setdefault(rel, set()).update(digests)
-        listing = _git(root, "ls-files", ".deltafuse/receipts")
-        receipt_names = [line for line in listing.stdout.splitlines() if line.endswith(".json")]
-    elif head:
-        listing = _git(root, "ls-tree", "-r", "--name-only", head, ".deltafuse/receipts")
-        receipt_names = [line for line in listing.stdout.splitlines() if line.endswith(".json")]
-    else:
-        folder = root / ".deltafuse" / "receipts"
-        if folder.is_dir():
-            receipt_names = [f".deltafuse/receipts/{p.name}" for p in folder.glob("*.json")]
-    for rel in receipt_names:
-        try:
-            receipt = json.loads(_bytes_at(root, rel, head=head) or b"{}")
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            continue
-        if isinstance(receipt, dict) and receipt.get("outcome", "committed") == "committed":
-            add(receipt.get("target"), receipt.get("result_sha256"))
-    for journal, digest_key in ((".deltafuse/transitions.jsonl", "sha256"),
-                                (".deltafuse/gate-journal.jsonl", "artifact_sha256")):
-        text = _bytes_at(root, journal, head=head)
-        for entry in _json_rows((text or b"").decode("utf-8", errors="replace").splitlines()):
-            add(entry.get("path"), entry.get(digest_key))
-    return out
+    return vouched(product_root, head=head)
 
 
 def hand_written_errors(

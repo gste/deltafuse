@@ -785,20 +785,19 @@ def closed_task_errors(change_path: Path, repo_root: Path, change_id: str) -> li
     `deltafuse state`, given only while the task's Red is already-green and it changes no
     requirement; both the receipt and that condition are asked again here.
     """
-    from deltafuse.core.gate_receipts import task_verdict
-    from deltafuse.core.transitions import load_receipts, supersede_errors
+    from deltafuse.core.transitions import change_records, supersede_errors, task_verdict
 
     tasks = _task_frontmatter_by_id(change_path)
     if not any(meta.get("status") in _TASKS_CLOSED for meta in tasks.values()):
         return []
     moves: dict[str, Any] = {}
-    for row in load_receipts(repo_root, change_id):
+    for row in change_records(change_path):
         if row.get("kind") == "artifact-status" and row.get("artifact") == "task":
             moves[str(row.get("artifact_id"))] = row.get("to")
     errors: list[str] = []
     for task_id, meta in sorted(tasks.items()):
         status = meta.get("status")
-        if status == "cancelled" and task_verdict(repo_root, change=change_id, task=task_id) != "cancelled":
+        if status == "cancelled" and task_verdict(change_path, task_id) != "cancelled":
             errors.append(
                 f"task {task_id} is 'cancelled', but the human did not cancel it: no `deltafuse decide "
                 f"<change-dir> --task {task_id} --status cancelled` verdict is its latest. A status set by "
@@ -1735,7 +1734,8 @@ def _hand_written_causes(change_path: Path, errors: list[str]) -> list[str]:
     `[deltas -> N] is a required property`, 34 for routing.yaml). A Worker patching those
     one at a time never learned the file should not exist in that form.
     """
-    from deltafuse.core.leash import hand_written_errors, structural_kind, vouched_digests
+    from deltafuse.core.leash import hand_written_errors, structural_kind
+    from deltafuse.core.receipts import vouched as vouched_digests
 
     try:
         root = find_repo_root(change_path)
@@ -1818,7 +1818,7 @@ def _check_gate(
     # transition recorded it.
     from deltafuse.core.transitions import intake_facts
 
-    facts = intake_facts(repo_root, change_id)
+    facts = intake_facts(change_path)
     errors.extend(_intake_intent_errors(gate_lower, intent, facts))
     if isinstance(facts.get("intent"), str):
         intent = facts["intent"]
@@ -2165,7 +2165,7 @@ def _specification_errors(
     skipping = gate == "decomposed"
     if intent == "bugfix" and not _spec_delta_changes_spec(spec_delta_file):
         return _unaccepted_spec_tree_errors(
-            gate, intake_facts(repo_root, change_id), repo_root, has_delta=spec_delta_file.is_file()
+            gate, intake_facts(change_path), repo_root, has_delta=spec_delta_file.is_file()
         )
     if skipping and intent != "bugfix":
         return [

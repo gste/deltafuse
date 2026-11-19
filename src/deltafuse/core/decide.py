@@ -335,7 +335,7 @@ def reopen_task(
             f"'{meta.get('status') if isinstance(meta, dict) else None}'"
         )
     change_id = _change_id_from_dir(change_dir) or change_dir.name
-    plan, problems = restore_plan(product_root, change_id, meta)
+    plan, problems = restore_plan(product_root, change_dir, meta)
     if problems:
         raise DecideError("cannot reopen: " + "; ".join(problems) + "; nothing was written")
     human_check = _check_password(product_root, password_prompt)
@@ -662,7 +662,7 @@ def _walk_gates_after_gap(change_dir: Path) -> list[str]:
 
     product_root = find_repo_root(change_dir)
     change_id = _change_id_from_dir(change_dir) or change_dir.name
-    reopen = open_gap_reopen(product_root, change_id, until_gate="converged")
+    reopen = open_gap_reopen(change_dir, until_gate="converged")
     if reopen is None:
         return []
     if reopen.get("gap") == "tasks-missing" and slices_without_tasks(change_dir):

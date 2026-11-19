@@ -131,7 +131,7 @@ def test_intent_is_set_through_the_core_until_intake_closes(tmp_path: Path, repo
     assert result["to"] == "analyzing"
     from deltafuse.core.transitions import intake_facts
 
-    facts = intake_facts(tmp_path, "CHG-704")
+    facts = intake_facts(change)
     assert facts["intent"] == "bugfix" and "docs/spec/_capabilities.yaml" in facts["spec_tree"]
 
     capsys.readouterr()

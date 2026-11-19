@@ -75,7 +75,7 @@ def _tasks(change_path: Path) -> list[dict[str, Any]]:
     return out
 
 
-def record_declaring_snapshot(product_root: Path, change_path: Path, change_id: str) -> dict[str, str]:
+def record_declaring_snapshot(product_root: Path, change_path: Path) -> dict[str, str]:
     """Copy every live task's product files; return {path: sha256 | 'absent'}.
 
     A path an earlier `declaring` gate of this Change already copied keeps that copy (FL-9). The
@@ -84,7 +84,7 @@ def record_declaring_snapshot(product_root: Path, change_path: Path, change_id: 
     product before Implement": reopening a task restored nothing.
     """
     root = Path(product_root)
-    earlier = declaring_snapshot(root, change_id) or {}
+    earlier = declaring_snapshot(change_path) or {}
     snapshot: dict[str, str] = {}
     for meta in _tasks(Path(change_path)):
         for rel in task_product_paths(meta):
@@ -107,21 +107,21 @@ def record_declaring_snapshot(product_root: Path, change_path: Path, change_id: 
     return dict(sorted(snapshot.items()))
 
 
-def declaring_snapshot(product_root: Path, change_id: str) -> dict[str, str] | None:
+def declaring_snapshot(change_path: Path) -> dict[str, str] | None:
     """The digests the Change's latest `declaring` transition recorded, or None."""
     from deltafuse.core.transitions import latest_transition_field
 
-    snap = latest_transition_field(product_root, change_id, "declaring", "product_snapshot")
+    snap = latest_transition_field(change_path, "declaring", "product_snapshot")
     return dict(snap) if isinstance(snap, dict) else None
 
 
-def restore_plan(product_root: Path, change_id: str, meta: dict[str, Any]) -> tuple[list[tuple[str, bytes | None]], list[str]]:
+def restore_plan(product_root: Path, change_path: Path, meta: dict[str, Any]) -> tuple[list[tuple[str, bytes | None]], list[str]]:
     """What restoring a task's files would write: [(path, bytes or None to delete)], and why not.
 
     A copy whose bytes no longer match the receipt's digest is refused: the receipt, in the journal
     the leash guards, is the record of what the gate saw.
     """
-    snap = declaring_snapshot(product_root, change_id)
+    snap = declaring_snapshot(change_path)
     if snap is None:
         return [], []
     plan: list[tuple[str, bytes | None]] = []
@@ -135,7 +135,9 @@ def restore_plan(product_root: Path, change_id: str, meta: dict[str, Any]) -> tu
             continue
         copy = snapshot_copy(Path(product_root), digest)
         if not copy.is_file():
-            copy = snapshot_dir(Path(product_root), change_id) / rel  # taken by 3.3.8
+            from deltafuse.core.transitions import change_id_of
+
+            copy = snapshot_dir(Path(product_root), change_id_of(change_path)) / rel  # taken by 3.3.8
         data = copy.read_bytes() if copy.is_file() else None
         if data is None or _digest(data) != digest:
             problems.append(f"the copy of {rel} taken at the declaring gate is missing or altered ({copy})")

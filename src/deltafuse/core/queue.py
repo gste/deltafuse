@@ -388,7 +388,7 @@ def _scan_change(product_root: Path, change_path: Path) -> tuple[list[WorkItem],
     # Intent as the intake receipt recorded it, not as change.yaml reads now (FL-1).
     from deltafuse.core.transitions import intake_facts
 
-    facts = intake_facts(product_root, change_id)
+    facts = intake_facts(change_path)
     intent = facts.get("intent") if isinstance(facts.get("intent"), str) else data.get("intent")
     intent = intent if isinstance(intent, str) else "unknown"
     unresolved = find_unresolved_decisions_for_change(change_id, product_root)

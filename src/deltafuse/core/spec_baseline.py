@@ -44,18 +44,18 @@ def spec_snapshot(product_root: Path) -> dict[str, str]:
     return dict(sorted(out.items()))
 
 
-def accepted_spec_snapshot(product_root: Path, change_id: str) -> dict[str, str]:
+def accepted_spec_snapshot(change_path: Path) -> dict[str, str]:
     """The snapshot of the Change's latest `specified` transition, or nothing."""
     from deltafuse.core.transitions import latest_transition_field
 
-    snapshot = latest_transition_field(product_root, change_id, "specified", "spec_snapshot")
+    snapshot = latest_transition_field(change_path, "specified", "spec_snapshot")
     return dict(snapshot) if isinstance(snapshot, dict) else {}
 
 
-def unchanged_since_specified(product_root: Path, change_id: str) -> set[str]:
+def unchanged_since_specified(product_root: Path, change_path: Path) -> set[str]:
     """Specification files Specify left uncommitted and nobody has touched since acceptance."""
     out: set[str] = set()
-    for rel, digest in accepted_spec_snapshot(product_root, change_id).items():
+    for rel, digest in accepted_spec_snapshot(change_path).items():
         if isinstance(rel, str) and _digest(product_root / rel) == digest:
             out.add(posix_relpath(rel))
     return out

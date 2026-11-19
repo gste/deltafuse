@@ -262,7 +262,7 @@ def _gap_pass(change_path: Path, product_root: Path | str) -> PassCursor | None:
     except (OSError, yaml.YAMLError):
         return None
     change_id = change.get("id") if isinstance(change, dict) else None
-    if not change_id or open_gap_reopen(Path(product_root), str(change_id), until_gate="analyzed") is None:
+    if not change_id or open_gap_reopen(change_path, until_gate="analyzed") is None:
         return None
     info = latest_gap_reopen(change_path) or {}
     note = str(info.get("note") or "").strip()

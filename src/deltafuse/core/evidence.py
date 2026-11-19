@@ -499,7 +499,7 @@ def _core_computed_changed_paths(repo_root: Path, change_path: Path | None = Non
         # is not this phase's change (core/spec_baseline.py; Fuse-Back shopkit 2026-10-08).
         from deltafuse.core.spec_baseline import unchanged_since_specified
 
-        accepted = unchanged_since_specified(repo_root, _load_change_id(change_path))
+        accepted = unchanged_since_specified(repo_root, change_path)
     out: list[str] = []
     for raw in paths:
         rel = posix_relpath(raw)

@@ -34,7 +34,7 @@ def _implemented_then_reopened_from_a_gap(tmp_path: Path, repo_root: Path, cid: 
     builder.step_decompose(tasks=tasks).step_declare()
     change = builder.change_dir
     advance_change(change, "declaring")  # the Core's own gate: it copies src/core.py as it is
-    assert declaring_snapshot(tmp_path, cid)["src/core.py"] == _sha(BEFORE)
+    assert declaring_snapshot(builder.change_dir)["src/core.py"] == _sha(BEFORE)
 
     code.write_bytes(AFTER.encode())
     forge, builder._core_advance = builder._core_advance, lambda gate: None
@@ -55,7 +55,7 @@ def _implemented_then_reopened_from_a_gap(tmp_path: Path, repo_root: Path, cid: 
 
 def test_the_second_declaring_gate_keeps_the_first_snapshot(tmp_path: Path, repo_root: Path):
     change = _implemented_then_reopened_from_a_gap(tmp_path, repo_root, "CHG-810")
-    assert declaring_snapshot(tmp_path, "CHG-810")["src/core.py"] == _sha(BEFORE)
+    assert declaring_snapshot(change)["src/core.py"] == _sha(BEFORE)
 
     # Implement again; the oracle proves wrong, the task is blocked, the human reopens it.
     record_green_attempt(change, "TASK-001")
@@ -84,5 +84,5 @@ def test_a_file_a_task_gained_after_the_first_gate_is_snapshotted_as_it_is(tmp_p
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(task.read_text(encoding="utf-8").replace("- src/core.py\n", "- src/core.py\n- src/extra.py\n"), encoding="utf-8")
     code.write_bytes(AFTER.encode())
-    snapshot = record_declaring_snapshot(tmp_path, builder.change_dir, "CHG-811")
+    snapshot = record_declaring_snapshot(tmp_path, builder.change_dir)
     assert snapshot == {"src/core.py": _sha(BEFORE), "src/extra.py": _sha("X = 1\n")}
