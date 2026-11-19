@@ -71,19 +71,17 @@ def test_mutation_t2_red_evidence_with_passed_result_rejected(tmp_path: Path):
 
 
 def test_mutation_t3_converged_gate_fails_with_pending_tasks(tmp_path: Path):
-    """T3: Gate converged must fail if any task is still in 'pending' status."""
+    """T3: a task with no Green does not reach Verify. 3.4 П9: a task's state is computed from its
+    evidence (a status written back to `pending` is not read), and the `implemented` gate is what
+    holds the tasks done - the converged gate stands on its record and does not ask again."""
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-203", title="T3 Mutation Test")
         .step_through_decompose()
         .step_declare()
         .step_implement()
     )
-    # Revert task frontmatter back to pending
-    from deltafuse.core.frontmatter import parse_frontmatter
-    task_file = builder.change_dir / "tasks" / "TASK-001.md"
-    meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-    meta["status"] = "pending"
-    task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
+    # Take the task back: its Green is gone.
+    (builder.change_dir / "evidence" / "green" / "TASK-001.yaml").unlink()
 
     # Add verification artifacts
     (builder.change_dir / "verification.md").write_text(
@@ -98,8 +96,8 @@ def test_mutation_t3_converged_gate_fails_with_pending_tasks(tmp_path: Path):
         "base_revision": compute_product_baseline_revision(tmp_path),
     }, tmp_path)
 
-    gate_errs = check_gate(builder.change_dir, "converged")
-    assert any("has non-terminal status 'pending'" in e for e in gate_errs)
+    gate_errs = check_gate(builder.change_dir, "implemented")
+    assert any("implemented.green (TASK-001)" in e for e in gate_errs), gate_errs
 
 
 def test_mutation_t3_converged_accepts_cancelled_task(tmp_path: Path, repo_root: Path):
@@ -154,7 +152,8 @@ def test_mutation_t4_evidence_for_nonexistent_task_rejected(tmp_path: Path):
 
 
 def test_mutation_t5_status_mismatch_rejected(tmp_path: Path):
-    """T5: change.yaml claiming status 'normalized' with decomposed tasks/evidence must be rejected."""
+    """T5: change.yaml claiming status 'normalized' with decomposed tasks. 3.4 П9: no status is
+    read - the Change stands where its records put it, and the hand-set field changes nothing."""
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-205", title="T5 Mutation Test")
         .step_through_decompose()
@@ -166,7 +165,10 @@ def test_mutation_t5_status_mismatch_rejected(tmp_path: Path):
     cfile.write_text(yaml.safe_dump(cdata, sort_keys=False), encoding="utf-8")
 
     errs = validate_change_package(builder.change_dir)
-    assert any("Status mismatch" in e and "normalized" in e for e in errs)
+    assert not any("Status mismatch" in e for e in errs)
+    from deltafuse.core.gates import fold
+
+    assert fold(builder.change_dir).current == "declared"
 
 
 def test_mutation_t7_broken_spec_anchor_rejected(tmp_path: Path):

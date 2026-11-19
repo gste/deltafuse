@@ -40,7 +40,8 @@ def test_the_leash_reads_the_rewind_marks_from_the_receipt_chain():
 
     assert not hasattr(leash_mod, "REWIND_TASK_REOPEN") and not hasattr(leash_mod, "SPEC_REJECTED_GAP")
     reopen = {"kind": "decide", "act": {"rewind": transitions.REWIND_TASK_REOPEN}}
-    assert transitions.rewind_of(reopen) and leash_mod.rewind_gate(reopen) == "declaring"
+    # 3.4 П9: the gate the rewind leaves standing (void_from declared -> decomposed).
+    assert transitions.rewind_of(reopen) and leash_mod.rewind_gate(reopen) == "decomposed"
     reject = {"kind": "decide", "act": {"rewind": transitions.REWIND_SPEC_REJECTED}}
     assert leash_mod.rewind_gate(reject) == "analyzed"
 
@@ -52,12 +53,19 @@ def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(pr
     cli("decide", change, "--task", "TASK-001", "--status", "reopened", "--note", "the banner is wrong")
     _clean(root)
     _hooked(root, "the human reopens the task")
-    assert _steps(root, [TASK_FILE]) == ["implement"]  # as the `declaring` gate left it; not Verify
+    assert _steps(root, [TASK_FILE]) == ["declare"]  # the reopen voided `declared` (3.4 П9); not Verify
 
     # Declare again: the oracle, Red, the gate.
     put(root, "tests/test_banner.py", ORACLE.replace("BANNER", "GREETING").replace("no banner", "no greeting"))
     cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *RUN)
     cli("state", change, "--task", "TASK-001", "--status", "declared")
+    # 3.4 П9: the reopen voided `declared`; with the Red back the gate holds and is recorded again
+    # (here as the Core records it, until `deltafuse done` does).
+    from deltafuse.core.gates import first_unmet, Ctx
+    from deltafuse.core.transitions import record_status_move
+
+    assert first_unmet(Ctx(change)) is None
+    record_status_move(change, kind="transition", status="declared", act={"gate": "declaring"})
     _clean(root)
     _hooked(root, "declared again")
     # Implement again: the product file the task owns is inside the envelope, not Verify's.
@@ -66,9 +74,10 @@ def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(pr
     assert code == 0 and not payload.get("violations"), payload.get("violations") or payload
     for phase in ("green", "regression"):
         cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *RUN)
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
-    code, out = cli("advance", change, "--gate", "implemented", check=False)
-    assert code == 0, out
+    # The step's writes are inside the Implement envelope, and the gate holds again.
+    _clean(root)
+    assert first_unmet(Ctx(change)) is None
+    record_status_move(change, kind="transition", status="implemented", act={"gate": "implemented"})
     _hooked(root, "implemented again")
 
 

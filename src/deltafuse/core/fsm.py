@@ -213,7 +213,6 @@ def _validate_package(
                 yield f"{label}: {s_err}"
 
     change_id: str | None = None
-    change_status: str | None = None
 
     # 1. Validate change.yaml
     change_file = change_path / "change.yaml"
@@ -226,9 +225,6 @@ def _validate_package(
             errors.extend(f"change.yaml: {e}" for e in errs)
             if isinstance(change_data, dict):
                 change_id = change_data.get("id")
-                change_status = change_data.get("status")
-                if change_status and change_status not in VALID_CHANGE_STATUSES:
-                    errors.append(f"change.yaml: invalid status '{change_status}'")
 
                 # Lock hash verification (P7.3)
                 lock_file = repo_root / ".deltafuse" / "lock.yaml"
@@ -247,18 +243,6 @@ def _validate_package(
                     except Exception:
                         pass
 
-                # Status vs Artifacts consistency check (P1 / T5)
-                has_tasks = (change_path / "tasks").is_dir() and any((change_path / "tasks").glob("*.md"))
-                has_evidence = (change_path / "evidence").is_dir() and any((change_path / "evidence").rglob("*.yaml"))
-
-                if change_status == "normalized" and (has_tasks or has_evidence):
-                    errors.append(
-                        "Status mismatch: change.yaml has status 'normalized' but package already contains decomposed tasks or evidence"
-                    )
-                elif change_status == "decomposed" and not has_tasks:
-                    errors.append(
-                        "Status mismatch: change.yaml has status 'decomposed' but no task files exist in tasks/"
-                    )
         except Exception as ex:
             errors.append(f"change.yaml parsing error: {ex}{yaml_error_hint(ex)}")
 
@@ -471,7 +455,8 @@ def _validate_package(
                 # Audit 2026-11-16 (df-gates #2, df-evidence #6): the record is written even when
                 # `deltafuse evidence` refused its command, so the gate asks again whether the
                 # runner was authorized and whether it is one that reports the tests it ran.
-                errors.extend(f"{rel_ev}: {e}" for e in _runner_errors(ev_data, route, repo_root))
+                if judge_runs:
+                    errors.extend(f"{rel_ev}: {e}" for e in _runner_errors(ev_data, route, repo_root))
 
                 rel_path = ev_file.relative_to(evidence_dir)
                 parent_phase_dir = rel_path.parts[0] if len(rel_path.parts) > 1 else None
@@ -687,18 +672,11 @@ def _iter_slice_frontmatter(change_path: Path) -> list[tuple[str, dict[str, Any]
 def _validate_specified_live_spec(
     change_path: Path,
     repo_root: Path,
-    change_status: str | None,
     spec_delta_file: Path,
     registry: SchemaRegistry,
 ) -> list[str]:
     """RM-010: specified requires live docs/spec files, a valid catalog, and exact none-refs."""
     errors: list[str] = []
-    allowed_status = {"specified", "specification-proposed"}
-    if change_status is not None and change_status not in allowed_status:
-        errors.append(
-            "Gate specified: change.yaml status must be 'specified' or "
-            f"'specification-proposed' (got {change_status!r})"
-        )
 
     catalog, catalog_load_errs = load_capability_catalog(repo_root)
     errors.extend(f"Gate specified: {e}" for e in catalog_load_errs)
@@ -773,87 +751,6 @@ def _task_frontmatter_by_id(change_path: Path) -> dict[str, dict[str, Any]]:
         if isinstance(meta.get("id"), str)
     }
 
-
-_TASKS_CLOSED = frozenset({"cancelled", "superseded"})
-_TASKS_IMPLEMENTED = frozenset({"implemented", "verified"})
-# Statuses whose Red is taken and its oracle frozen. A `declared` task may still retake Red
-# while the Change is in Declare: ref-m02-340 (2026-10-05) needed to, once this guard also
-# covered that phase - nothing has consumed the oracle yet.
-RED_TAKEN_STATUSES = frozenset({"declared", "implementing"}) | _TASKS_IMPLEMENTED
-
-
-def closed_task_errors(change_path: Path, repo_root: Path, change_id: str) -> list[str]:
-    """Why a `cancelled` or `superseded` task is not closed by the one who may close it (FL-3).
-
-    Every gate skips a closed task - no Red, no Green, no regression is asked of it - so the
-    status itself was the proof, and a status written by hand dropped the task: the Change
-    converged and archived without it. `cancelled` is the human's verdict, the latest
-    `decide --task` receipt of this Change for the task. `superseded` is the Core's write through
-    `deltafuse state`, given only while the task's Red is already-green and it changes no
-    requirement; both the receipt and that condition are asked again here.
-    """
-    from deltafuse.core.transitions import change_records, supersede_errors, task_verdict
-
-    tasks = _task_frontmatter_by_id(change_path)
-    if not any(meta.get("status") in _TASKS_CLOSED for meta in tasks.values()):
-        return []
-    moves: dict[str, Any] = {}
-    for row in change_records(change_path):
-        act = row.get("act") or {}
-        if row.get("kind") == "state" and act.get("artifact") == "task":
-            moves[str(act.get("id"))] = act.get("to")
-    errors: list[str] = []
-    for task_id, meta in sorted(tasks.items()):
-        status = meta.get("status")
-        if status == "cancelled" and task_verdict(change_path, task_id) != "cancelled":
-            errors.append(
-                f"task {task_id} is 'cancelled', but the human did not cancel it: no `deltafuse decide "
-                f"<change-dir> --task {task_id} --status cancelled` verdict is its latest. A status set by "
-                "hand drops what the task promised - restore it, or ask the human"
-            )
-        elif status == "superseded":
-            if moves.get(task_id) != "superseded":
-                errors.append(
-                    f"task {task_id} is 'superseded', but not by `deltafuse state <change-dir> --task "
-                    f"{task_id} --status superseded` (the Core's last write of it is "
-                    f"{moves.get(task_id)!r}). A status set by hand drops what the task promised - restore it"
-                )
-            else:
-                errors.extend(
-                    f"task {task_id} is 'superseded', which no longer holds: {why}"
-                    for why in supersede_errors(change_path, task_id, meta)
-                )
-    return errors
-
-
-def _tasks_behind_gate(
-    change_path: Path, gate: str, reached: set[str], phases: tuple[str, ...]
-) -> list[str]:
-    """Every live task must have reached `reached` with its own evidence.
-
-    The declaring and implemented gates asked for any evidence file at all. In
-    q0 run 20260921T130115Z the declaring gate closed with one task of three
-    declared - the other two could no longer be declared - and
-    `check-gate implemented` read "passed" with two tasks still pending.
-    """
-    command = {"declaring": "declared", "implemented": "implemented"}[gate]
-    errors: list[str] = []
-    for task_id, meta in sorted(_task_frontmatter_by_id(change_path).items()):
-        status = meta.get("status")
-        if status in _TASKS_CLOSED:
-            continue
-        if status not in reached:
-            errors.append(
-                f"Gate {gate}: task {task_id} is '{status}'; every task must be "
-                f"{command} first (deltafuse state <change> --task {task_id} --status {command})"
-            )
-        for phase in phases:
-            if not (change_path / "evidence" / phase / f"{task_id}.yaml").is_file():
-                errors.append(
-                    f"Gate {gate}: task {task_id} has no {phase} evidence "
-                    f"(evidence/{phase}/{task_id}.yaml)"
-                )
-    return errors
 
 
 VERIFICATION_OUTCOMES = (
@@ -1079,14 +976,17 @@ def change_test_ids(change_path: Path) -> set[str]:
     superseded task (its test stays as regression), and every regression run's passing
     tests.
     """
+    from deltafuse.core.gates import closed_tasks
+
+    closed = closed_tasks(change_path)
     ids: set[str] = set()
     for task_file, meta in _frontmatters(change_path / "tasks"):
-        if meta.get("status") == "cancelled":
-            continue
         tid = str(meta.get("id") or task_file.stem)
+        if closed.get(tid) == "cancelled":
+            continue
         red = _load_record(change_path / "evidence" / "red" / f"{tid}.yaml")
         ids |= _record_tests(red, "failed")
-        if meta.get("status") == "superseded":
+        if closed.get(tid) == "superseded":
             ids |= _record_tests(red, "passed")
         ids |= _record_tests(_load_record(change_path / "evidence" / "regression" / f"{tid}.yaml"), "passed")
     return ids
@@ -1142,12 +1042,15 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
     itself - 25 files in one call. The Core writes what it knows into coverage.yaml instead, with
     the same checks the implemented gate makes, so Verify reads one file.
     """
+    from deltafuse.core.gates import task_states
+
     current = manifest_module.base_revision(repo_root)
     evidence = change_path / "evidence"
     code_route = load_change_route(change_path)[0] == "code"
+    states = task_states(change_path)
     summary: dict[str, dict[str, Any]] = {}
     for tid, meta in sorted(_task_frontmatter_by_id(change_path).items()):
-        row: dict[str, Any] = {"status": str(meta.get("status") or "unknown")}
+        row: dict[str, Any] = {"status": states.get(tid, "pending")}
         problems: list[str] = []
         red_file = evidence / "red" / f"{tid}.yaml"
         green_file = evidence / "green" / f"{tid}.yaml"
@@ -1158,7 +1061,7 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
             f"{len(_record_tests(red, 'failed'))} failing test(s)"
             if red else "none"
         )
-        if row["status"] in _TASKS_CLOSED:
+        if row["status"] in ("cancelled", "superseded"):
             row["green"] = row["regression"] = f"not owed ({row['status']})"
         else:
             green = _load_record(green_file)
@@ -1265,11 +1168,14 @@ def _validate_evidence_changed_paths_contract(
     contract_phase = contract_phase or CONTRACT_GATES[evidence_phase][0]
     gate = gate or CONTRACT_GATES[evidence_phase][1]
     write_globs = phase_write_globs(contract_phase, route, product_root_of(change_path))
+    from deltafuse.core.gates import closed_tasks
+
     tasks = _task_frontmatter_by_id(change_path)
+    cancelled = {tid for tid, why in closed_tasks(change_path).items() if why == "cancelled"}
     sibling_declared = [
         p
-        for meta in tasks.values()
-        if meta.get("status") != "cancelled" and isinstance(meta.get("allowed_paths"), list)
+        for tid, meta in tasks.items()
+        if tid not in cancelled and isinstance(meta.get("allowed_paths"), list)
         for p in meta["allowed_paths"]
         if isinstance(p, str)
     ]
@@ -1537,84 +1443,6 @@ def missing_analyze_artifacts(change_path: Path | str) -> list[str]:
     return missing
 
 
-def _spec_delta_status(spec_delta_file: Path) -> str | None:
-    raw = (_frontmatter(spec_delta_file) or {}).get("status")
-    return raw if isinstance(raw, str) else None
-
-
-def _decision_errors(gate: str, change_id: str, repo_root: Path) -> list[str]:
-    """Every gate stands on answered Decisions (FL-5); the journal itself is checked with the chain.
-
-    These checks ran at `analyzed` and `specified` only, so a Decision bound to the Change that
-    appeared later - `proposed`, or written `accepted` by hand during Verify - stopped neither
-    `converged` nor `archive`.
-    """
-    errors: list[str] = []
-    unresolved = find_unresolved_decisions_for_change(change_id, repo_root)
-    if unresolved:
-        errors.append(
-            f"Gate {gate}: Change '{change_id}' is blocked-on-decision: {'; '.join(unresolved)}"
-        )
-    unrecorded = find_unrecorded_terminal_decisions_for_change(change_id, repo_root)
-    if unrecorded:
-        errors.append(f"Gate {gate}: {'; '.join(unrecorded)}")
-    return errors
-
-
-def _human_gate_errors(
-    *,
-    gate: str,
-    change_id: str,
-    change_status: str | None,
-    repo_root: Path,
-    spec_delta_file: Path,
-    require_spec_acceptance: bool = False,
-) -> list[str]:
-    errors: list[str] = []
-    if gate != "specified":
-        return errors
-    spec_status = _spec_delta_status(spec_delta_file)
-    if spec_status in TERMINAL_STATUSES:
-        rel = spec_delta_file.resolve().relative_to(repo_root.resolve()).as_posix()
-        from deltafuse.core.transitions import verdict_stands
-
-        if not verdict_stands(
-            spec_delta_file.parent,
-            rel=rel,
-            verdict="spec",
-            status=spec_status,
-            artifact_id=change_id,
-            artifact=spec_delta_file,
-        ):
-            errors.append(
-                f"Gate specified: spec-delta.md is {spec_status} without deltafuse decide"
-            )
-    # Worker-facing (A-11, B-7): these say the human decides and point to `next`; they never
-    # print the decide command, which a Worker could run itself when no password is set.
-    if change_status == "specified" and spec_status != "accepted":
-        errors.append(
-            "Gate specified: specified requires the human's accepted verdict on spec-delta.md "
-            f"(got {spec_status!r}); it waits for the human (Human Gate) - run `deltafuse next`"
-        )
-    # The proposed path to 'specified' is the Human Gate itself: leaving
-    # specification-proposed needs the human's accepted verdict. Without this a
-    # spec delta still 'proposed' passed the gate, and the Worker could run
-    # `deltafuse advance --gate specified` past the human (q0, campaign
-    # 20260921T072327Z). The terminal-status check above then proves the
-    # verdict came through decide.
-    if (
-        require_spec_acceptance
-        and change_status == "specification-proposed"
-        and spec_status != "accepted"
-    ):
-        errors.append(
-            "Gate specified: leaving specification-proposed needs the human's accepted verdict on "
-            f"spec-delta.md (got {spec_status!r}); it waits for the human (Human Gate), whose verdict "
-            "applies this gate - the Worker does not run it: run `deltafuse next`"
-        )
-    return errors
-
-
 def coverage_claim_errors(
     change_path: Path, route: str, *, document: dict[str, Any] | None = None
 ) -> list[str]:
@@ -1641,7 +1469,10 @@ def coverage_claim_errors(
     claims = document.get("claims") if isinstance(document, dict) else None
     if not isinstance(claims, dict):
         return []
+    from deltafuse.core.gates import closed_tasks
+
     tasks = _task_frontmatter_by_id(change_path)
+    closed = closed_tasks(change_path)
     errors: list[str] = []
     for cid, claim in claims.items():
         if not isinstance(claim, dict):
@@ -1649,7 +1480,7 @@ def coverage_claim_errors(
         listed = [t for t in claim.get("tasks") or [] if isinstance(t, str)]
         own = [
             t for t in listed
-            if t in tasks and tasks[t].get("status") != "cancelled" and tasks[t].get("slice") == claim.get("slice")
+            if t in tasks and closed.get(t) != "cancelled" and tasks[t].get("slice") == claim.get("slice")
         ]
         if not own:
             errors.append(
@@ -1658,7 +1489,7 @@ def coverage_claim_errors(
             )
         evidence = claim.get("evidence") if isinstance(claim.get("evidence"), dict) else {}
         required: tuple[str, ...] = ("green", "regression") if route == "code" else ("green",)
-        if own and all(tasks[t].get("status") == "superseded" for t in own):
+        if own and all(closed.get(t) == "superseded" for t in own):
             # Audit 2026-11-17 (FE-7): every task of the claim found its requirement already met
             # (an `already-green` Red) and was superseded. A superseded task has no Green - the
             # Core refuses one - so asking this claim for a green and a regression mapping left
@@ -1715,21 +1546,13 @@ def check_gate(
     assume_status: str | None = None,
     human: bool = True,
 ) -> list[str]:
-    """Gate errors for a Change, with the cause first when a file was written by hand."""
-    from deltafuse.core.transitions import GATE_TARGETS
+    """What stands between a gate and its record, from the gate table (core/gates.py, 3.4 П9).
 
-    if str(gate).lower() not in GATE_TARGETS:
-        # Codebase audit 2026-10-21: an unknown gate fell through every branch and "passed",
-        # while `advance` refuses the same name.
-        return [f"unknown gate '{gate}'; expected one of {sorted(GATE_TARGETS)}"]
-    from deltafuse.core.config import human_settings_as_committed
+    One definition: the requirements `next` reads are the gate. ``human=False`` leaves out what only
+    the human supplies; ``assume_status`` and ``registry`` are no longer read (no status is)."""
+    from deltafuse.core.gates import check_gate as table_gate
 
-    # B-6: the gate judges evidence by the human's settings as committed, not as the Worker left them.
-    with human_settings_as_committed(find_repo_root(Path(change_dir))):
-        errors = _check_gate(change_dir, gate, registry, assume_status=assume_status, human=human)
-    if not errors:
-        return errors
-    return _hand_written_causes(Path(change_dir), errors) + errors
+    return table_gate(change_dir, gate, human=human)
 
 
 def _hand_written_causes(change_path: Path, errors: list[str]) -> list[str]:
@@ -1773,244 +1596,6 @@ def _hand_written_causes(change_path: Path, errors: list[str]) -> list[str]:
     return notes
 
 
-def _check_gate(
-    change_dir: Path | str,
-    gate: str,
-    registry: SchemaRegistry | None = None,
-    *,
-    assume_status: str | None = None,
-    human: bool = True,
-) -> list[str]:
-    """Gate errors for a Change. ``assume_status`` evaluates the gate as if
-    change.yaml held that status, without writing it: the Core asks "would
-    this pass once moved?" before it moves anything. ``human=False`` leaves out
-    everything only the human can supply - the verdict a Human Gate waits for and
-    a capability catalog still in ``draft`` - and is only for checking whether a
-    spec delta is ready to be put in front of the human at all."""
-    change_path = Path(change_dir).resolve()
-    errors, loaded_route = _validate_package(change_path, registry)
-
-    repo_root = find_repo_root(change_path)
-    errors.extend(product_pin_errors(repo_root))
-
-    # V3-FIX-009: a gate may only be evaluated on top of an intact Core
-    # receipt chain; hand-edited statuses halt before gate logic.
-    from deltafuse.core.transitions import receipt_chain_errors
-
-    errors.extend(receipt_chain_errors(repo_root, change_path))
-    req_file = change_path / "request.md"
-    spec_delta_file = change_path / "spec-delta.md"
-    tasks_dir = change_path / "tasks"
-
-    change_id: str = change_path.name
-    change_status: str | None = None
-    intent: str | None = None
-    change_file = change_path / "change.yaml"
-    if change_file.is_file():
-        try:
-            cdata = yaml.safe_load(change_file.read_text(encoding="utf-8"))
-            if isinstance(cdata, dict):
-                if "id" in cdata:
-                    change_id = cdata["id"]
-                change_status = cdata.get("status")
-                intent = cdata.get("intent") if isinstance(cdata.get("intent"), str) else None
-        except Exception:
-            pass
-    if assume_status is not None:
-        change_status = assume_status
-
-    gate_lower = gate.lower()
-    # Intent as Intake left it, from the Core's receipt (FL-1); change.yaml only when no
-    # transition recorded it.
-    from deltafuse.core.transitions import intake_facts
-
-    facts = intake_facts(change_path)
-    errors.extend(_intake_intent_errors(gate_lower, intent, facts))
-    if isinstance(facts.get("intent"), str):
-        intent = facts["intent"]
-    if loaded_route is None:
-        # The package was refused before its route was read; the gates that use it read it.
-        loaded_route = load_change_route(change_path)
-        if gate_lower in {"declaring", "implemented", "converged"}:
-            errors.extend(loaded_route[1])
-    route = loaded_route[0]
-
-    errors.extend(_decision_errors(gate_lower, change_id, repo_root))
-    if gate_lower in {"decomposed", "declaring", "implemented", "converged"}:
-        errors.extend(f"Gate {gate_lower}: {e}" for e in closed_task_errors(change_path, repo_root, change_id))
-
-    if gate_lower == "intake":
-        if not req_file.is_file():
-            errors.append("Gate intake: request.md is missing")
-        elif not extract_claims_from_request(req_file.read_text(encoding="utf-8", errors="replace")):
-            # The scaffold `deltafuse new` writes has no claims: Intake closes on the normalized request,
-            # not on the stub (a Worker that advanced while its write failed stamped the stub).
-            errors.append("Gate intake: request.md has no claims (CR-001, ...); write the normalized request first")
-        if intent == "bugfix" and not facts:
-            errors.extend(_bugfix_intake_spec_errors(repo_root))
-
-    elif gate_lower == "analyzed":
-        if not req_file.is_file():
-            errors.append("Gate analyzed: request.md is missing")
-        for artifact in missing_analyze_artifacts(change_path):
-            if artifact == "routing.yaml":
-                errors.append("Gate analyzed: routing.yaml is missing")
-            elif artifact == "slices/":
-                errors.append("Gate analyzed: at least one slice file in slices/ is required")
-            elif artifact == "coverage.yaml" and _derived_coverage(change_path) is None:
-                # The Core derives coverage and `advance` writes it; the gate
-                # asks only whether it can be derived (roadmap item 4, box A).
-                errors.append("Gate analyzed: coverage.yaml is missing")
-        for cap in uncovered_primary_capabilities(change_path):
-            errors.append(
-                f"Gate analyzed: routing capability '{cap}' has no slice"
-            )
-        errors.extend(unrouted_name_family_errors(change_path, repo_root))
-        errors.extend(_uncharacterized_draft_errors(change_path, repo_root))
-
-    elif gate_lower == "specified":
-        if not spec_delta_file.is_file():
-            errors.append("Gate specified: spec-delta.md is missing")
-        if human:
-            # A capability still in `draft` is the human's to accept, and they
-            # accept it together with the specification - so it cannot be a
-            # precondition of handing that specification to them. Demanding it
-            # here deadlocked specify: `specification-proposed` refused until the
-            # catalog was active, and `decide --spec` refused until the Change was
-            # proposed. Checked again at `converged`, which no proposal skips.
-            errors.extend(_draft_capability_errors("specified", change_path, repo_root))
-        errors.extend(
-            _human_gate_errors(
-                gate="specified",
-                change_id=change_id,
-                change_status=change_status,
-                repo_root=repo_root,
-                spec_delta_file=spec_delta_file,
-                require_spec_acceptance=human,
-            )
-        )
-        errors.extend(
-            _validate_specified_live_spec(
-                change_path,
-                repo_root,
-                change_status,
-                spec_delta_file,
-                registry or SchemaRegistry(),
-            )
-        )
-
-    elif gate_lower == "decomposed":
-        if not tasks_dir.is_dir() or not list(tasks_dir.glob("*.md")):
-            errors.append("Gate decomposed: at least one task file in tasks/ is required")
-        errors.extend(_specification_errors("decomposed", intent, change_id, repo_root, change_path, spec_delta_file))
-
-        # DF3-006 / SEC-04: a task cannot widen its write envelope by
-        # editing YAML; allowed_paths must stay inside slice target_paths.
-        from deltafuse.core.leash import task_envelope_errors, unreachable_green_errors
-
-        errors.extend(task_envelope_errors(change_path))
-        errors.extend(f"Gate decomposed: {e}" for e in unreachable_green_errors(change_path))
-
-    elif gate_lower == "declaring":
-        red_dir = change_path / "evidence" / "red"
-        if not red_dir.is_dir() or not list(red_dir.glob("*.yaml")):
-            errors.append("Gate declaring: Red evidence in evidence/red/ is required")
-        errors.extend(_tasks_behind_gate(change_path, "declaring", RED_TAKEN_STATUSES, ("red",)))
-        errors.extend(_specification_errors("declaring", intent, change_id, repo_root, change_path, spec_delta_file))
-        errors.extend(_validate_evidence_changed_paths_contract(change_path, "red", route=route))
-
-    elif gate_lower == "implemented":
-        green_dir = change_path / "evidence" / "green"
-        reg_dir = change_path / "evidence" / "regression"
-        if not green_dir.is_dir() or not list(green_dir.glob("*.yaml")):
-            errors.append("Gate implemented: Green evidence in evidence/green/ is required")
-        if route == "code":
-            if not reg_dir.is_dir() or not list(reg_dir.glob("*.yaml")):
-                errors.append("Gate implemented: Regression evidence in evidence/regression/ is required")
-        behind = _tasks_behind_gate(
-            change_path,
-            "implemented",
-            _TASKS_IMPLEMENTED,
-            ("green", "regression") if route == "code" else ("green",),
-        )
-        if any("every task must be implemented first" in e for e in behind):
-            # Tasks still to implement come first, and an earlier task's stale
-            # evidence is left out: the next task moves src again, and the queue
-            # routes the re-run once every task is implemented. In q0 run
-            # 20260921T181306Z the Worker re-ran TASK-001's evidence on the
-            # first error instead of implementing TASK-002.
-            errors[:] = behind + [e for e in errors if ": stale evidence:" not in e]
-        else:
-            errors.extend(behind)
-        errors.extend(_specification_errors("implemented", intent, change_id, repo_root, change_path, spec_delta_file))
-        errors.extend(_validate_evidence_changed_paths_contract(change_path, "green", route=route))
-        errors.extend(_validate_evidence_changed_paths_contract(change_path, "regression", route=route))
-
-        # DF3-006: Red and Green are bound to one test oracle — a Green stamp
-        # without the task's own Red evidence does not close the gate.
-        # A superseded or cancelled task is not implemented, so a Green recorded for it
-        # proves nothing the gate needs. ref-m03-346 (2026-10-07): the reference recorded a
-        # Green for a task superseded on an already-green Red, and this gate refused it as
-        # "answers an already-green Red" with every task done - no step could clear it.
-        closed = {
-            tid for tid, meta in _task_frontmatter_by_id(change_path).items()
-            if meta.get("status") in _TASKS_CLOSED
-        }
-        for green_file in sorted(green_dir.glob("*.yaml")):
-            if green_file.stem in closed:
-                continue
-            red_file = change_path / "evidence" / "red" / green_file.name
-            errors.extend(
-                f"Gate implemented: {e}"
-                for e in green_record_errors(
-                    red_file, green_file, repo_root, route=route, label=f"green evidence '{green_file.name}'"
-                )
-            )
-
-    elif gate_lower == "converged":
-        ver_file = change_path / "verification.md"
-        ver_run = change_path / "evidence" / "verification" / "run.yaml"
-        if not ver_file.is_file():
-            errors.append("Gate converged: verification.md is missing")
-        else:
-            errors.extend(_verification_outcome_errors(ver_file))
-        if not ver_run.is_file():
-            errors.append("Gate converged: evidence/verification/run.yaml is missing")
-        elif route == "code":
-            errors.extend(verification_coverage_errors(change_path))
-        errors.extend(_draft_capability_errors("converged", change_path, repo_root))
-
-        # Check all tasks frontmatter status (P1 / T3 / RM-005)
-        if tasks_dir.is_dir():
-            terminal = _TASKS_IMPLEMENTED | _TASKS_CLOSED
-            for task_file in tasks_dir.glob("*.md"):
-                try:
-                    meta, _ = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-                    task_status = meta.get("status")
-                    if task_status not in terminal:
-                        errors.append(
-                            f"Gate converged: task '{task_file.name}' has non-terminal status '{task_status}' "
-                            "(must be 'implemented', 'verified', 'cancelled', or 'superseded')"
-                        )
-                except Exception as ex:
-                    errors.append(f"Gate converged: failed to parse task '{task_file.name}': {ex}")
-
-        # Coverage evidence mapping check (P4). DF3-002 / F-02: route-aware —
-        # docs/ops routes keep their own green oracle and are not required to
-        # carry product-source regression evidence.
-        errors.extend(coverage_claim_errors(change_path, route))
-
-        if spec_delta_file.is_file():
-            ops, parse_errs = _spec_delta_ops(spec_delta_file)
-            errors.extend(f"Gate converged: {e}" for e in parse_errs)
-            errors.extend(
-                _validate_spec_delta_matches_disk(repo_root, ops, gate="converged")
-            )
-        errors.extend(_specification_errors("converged", intent, change_id, repo_root, change_path, spec_delta_file))
-
-    return errors
-
-
 def _spec_delta_changes_spec(spec_delta_file: Path) -> bool:
     """True when spec-delta.md is on disk and adds, modifies or removes anything (or is unreadable)."""
     if not spec_delta_file.is_file():
@@ -2023,17 +1608,6 @@ _PROPOSE = (
     "propose spec-delta.md with `deltafuse state <change-dir> --change --status "
     "specification-proposed` and wait for the human's `deltafuse decide <change-dir> --spec`"
 )
-
-
-def _intake_intent_errors(gate: str, intent: str | None, facts: dict[str, Any]) -> list[str]:
-    """change.yaml `intent` against the one the intake receipt recorded (FL-1)."""
-    recorded = facts.get("intent")
-    if not facts or recorded == intent:
-        return []
-    return [
-        f"Gate {gate}: change.yaml intent is '{intent}', but Intake closed with '{recorded}'; intent "
-        "is fixed at Intake and was edited since - restore it. The gates go by the recorded one"
-    ]
 
 
 def _bugfix_intake_spec_errors(repo_root: Path) -> list[str]:
@@ -2141,54 +1715,3 @@ def _accepted_text_errors(gate: str, repo_root: Path, delta_rel: str, change_pat
     ]
 
 
-def _specification_errors(
-    gate: str,
-    intent: str | None,
-    change_id: str,
-    repo_root: Path,
-    change_path: Path,
-    spec_delta_file: Path,
-) -> list[str]:
-    """Every gate from `decomposed` on needs the specification the human accepted, or - for a
-    bugfix alone - a specification nobody touched (df-gates #1, FL-1).
-
-    The human's verdict is spec-delta.md `accepted` with a `decide --spec` receipt that is the
-    latest verdict on that file and still matches its bytes. Without it only a bugfix whose
-    spec-delta.md changes nothing goes on, and only while the Core's own diff of `docs/spec/**`
-    since Intake is empty.
-    """
-    from deltafuse.core.transitions import intake_facts, verdict_stands
-
-    status = _spec_delta_status(spec_delta_file)
-    if spec_delta_file.is_file() and status == "accepted":
-        rel = spec_delta_file.resolve().relative_to(repo_root.resolve()).as_posix()
-        if verdict_stands(
-            change_path, rel=rel, verdict="spec", status="accepted", artifact_id=change_id, artifact=spec_delta_file
-        ):
-            return _accepted_text_errors(gate, repo_root, rel, change_path)
-    skipping = gate == "decomposed"
-    if intent == "bugfix" and not _spec_delta_changes_spec(spec_delta_file):
-        return _unaccepted_spec_tree_errors(
-            gate, intake_facts(change_path), repo_root, change_path, has_delta=spec_delta_file.is_file()
-        )
-    if skipping and intent != "bugfix":
-        return [
-            f"Gate decomposed: a Change with intent '{intent or 'unknown'}' reaches Decompose only "
-            f"through the specification Human Gate: {_PROPOSE}; only a bugfix with the spec "
-            "unchanged goes from analyzed to decomposed"
-        ]
-    if skipping:
-        return [
-            "Gate decomposed: spec-delta.md changes the specification, so this bugfix goes through "
-            f"the specification Human Gate: {_PROPOSE}; a bugfix skips Specify only with the spec unchanged"
-        ]
-    if not spec_delta_file.is_file():
-        return [
-            f"Gate {gate}: spec-delta.md is missing; a Change with intent '{intent or 'unknown'}' "
-            "goes on only through the specification Human Gate"
-        ]
-    return [
-        f"Gate {gate}: spec-delta.md is not accepted by the human (status {status!r}, or edited "
-        "since `deltafuse decide <change-dir> --spec --status accepted`, or a later verdict "
-        "replaced that one); a Change goes on only with the specification the human accepted"
-    ]

@@ -58,9 +58,9 @@ def test_advance_before_the_verdict_names_no_decide_command(tmp_path: Path, repo
     builder = _spec_proposed(tmp_path, repo_root, "CHG-302", "proposed")
     assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
     _, err = capsys.readouterr()
-    assert "Human Gate" in err
+    # 3.4 П9: the table's `specified.verdict` names the human's verdict and no command to run.
+    assert "waits for the human's verdict" in err
     assert "deltafuse decide" not in err
-    assert "deltafuse next" in err
     assert _change_status(builder) == "specification-proposed"
 
 

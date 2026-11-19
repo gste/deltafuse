@@ -41,27 +41,22 @@ class InstallationError(Exception):
 
 
 def _active_change_ids(target_root: Path) -> list[str]:
-    """Change ids whose status is not terminal (fail-closed upgrade, C-02).
+    """Change ids under docs/changes/ that are still open (fail-closed upgrade, C-02).
 
-    A terminal status counts only as the human recorded it (`decide --close`): one written by
-    hand lifted this guard (df-gates #6). `archived` is not a status a package under
-    docs/changes/ holds - archive moves it out.
+    3.4 П9: a Change is active by its records, not a stored status - closed only when its journal
+    holds the human's `decide --close` or the Core's `archive` record (closing moves it to the
+    archive). A status written by hand lifts nothing (df-gates #6).
     """
-    from deltafuse.core.transitions import CLOSE_STATUSES, terminal_status_errors
+    from deltafuse.core.gates import fold
 
     out: list[str] = []
     root = target_root / "docs" / "changes"
     if not root.is_dir():
         return out
     for path in sorted(root.glob("*/change.yaml")):
-        try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except Exception:
-            data = {}
-        if not isinstance(data, dict):
-            continue
-        if data.get("status") not in CLOSE_STATUSES or terminal_status_errors(target_root, path.parent):
-            out.append(str(data.get("id") or path.parent.name))
+        state = fold(path.parent)
+        if state.chain_errors or (state.closed is None and state.archived is None):
+            out.append(state.change_id)
     return out
 
 

@@ -21,9 +21,6 @@ from deltafuse.core.config import load_evidence_timeout
 from deltafuse.core.context import load_change_route, posix_relpath
 from deltafuse.core.fsm import (
     CONTRACT_GATES,
-    RED_TAKEN_STATUSES,
-    _TASKS_CLOSED,
-    _frontmatters,
     _load_record,
     _validate_evidence_changed_paths_contract,
     find_repo_root,
@@ -516,21 +513,16 @@ def _core_computed_changed_paths(repo_root: Path, change_path: Path | None = Non
         out.append(raw)
     return out
 
-DECLARE_CHANGE_STATUSES = frozenset({"decomposed", "declaring"})
-
-
-def _task_status(change_path: Path, task: str) -> tuple[str, Any] | None:
-    """(task id, status) of *task*; None when the task is unknown or unreadable, which is
-    refused where it always was."""
-    from deltafuse.core.frontmatter import parse_frontmatter
+def _task_status(change_path: Path, task: str) -> tuple[str, None] | None:
+    """(the task's canonical id, None); None when the task is unknown or unreadable, which is
+    refused where it always was. A task holds no status (3.4 П9): its state is computed."""
     from deltafuse.core.transitions import _artifact_file
 
     try:
-        task_file, task_id = _artifact_file(change_path / "tasks", task, "task")
-        meta, _ = parse_frontmatter(task_file.read_text(encoding="utf-8"))
+        _, task_id = _artifact_file(change_path / "tasks", task, "task")
     except Exception:  # noqa: BLE001
         return None
-    return task_id, (meta.get("status") if isinstance(meta, dict) else None)
+    return task_id, None
 
 
 def _task_allowed_paths(change_path: Path, task: str) -> list[str]:
@@ -547,34 +539,44 @@ def _task_allowed_paths(change_path: Path, task: str) -> list[str]:
     return [str(p) for p in allowed or [] if isinstance(p, str)]
 
 
-def _refuse_red_after_declare(change_path: Path, task: str) -> None:
-    """Red belongs to Declare; past it, retaking Red would re-freeze the oracle.
+def red_taken_errors(change_path: Path, task: str) -> str | None:
+    """Why Red may not be taken again for this task, or None (3.4 П9: from the records, not a status).
 
-    Gemma 31B shakedown cls-g31s5-m02 (2026-10-05): during Implement, with its Green refused
-    ("Green did not turn the Red tests green"), the Worker recorded Red for TASK-001 again,
-    three times, each accepted as authentic. A Red retaken there freezes whatever the tests
-    are at that moment, so the frozen-oracle check no longer guards the declared one.
+    Red belongs to Declare. Once the `declared` gate is recorded the oracle is frozen and consumed;
+    while it is not (Declare is open, or a reopen voided it) a task retakes Red - except a task whose
+    Red stood through a reopen of another task: its oracle is that task's sibling's, not this step's.
+
+    Gemma 31B shakedown cls-g31s5-m02 (2026-10-05): during Implement, with its Green refused, the
+    Worker recorded Red for TASK-001 again, three times, each accepted as authentic. A Red retaken
+    there freezes whatever the tests are at that moment.
     """
+    from deltafuse.core import gates
+
+    state = gates.fold(change_path)
+    if state.chain_errors:
+        return None  # the gate names the journal
+    reopened = {
+        str((row.get("act") or {}).get("id")) for row in state.voids
+        if (row.get("act") or {}).get("verdict") == "task" and (row.get("act") or {}).get("status") == "reopened"
+    }
+    has_red = (Path(change_path) / "evidence" / "red" / f"{task}.yaml").is_file()
+    if state.held.get("declared") is None and not (reopened and has_red and task not in reopened):
+        return None
+    return (
+        f"{task}'s Red was recorded in Declare and froze the declared oracle, so Red is not taken "
+        "again - that would freeze the tests as they are now. In Implement record green and regression; "
+        "if the declared oracle itself is wrong, record Green against it as declared, then say "
+        f"`deltafuse done <change-dir> --blocked \"<why>\"` and stop. Nothing was run or recorded"
+    )
+
+
+def _refuse_red_after_declare(change_path: Path, task: str) -> None:
     found = _task_status(change_path, task)
     if found is None:
         return
-    task_id, status = found
-    if status == "declared":
-        try:
-            change = yaml.safe_load((change_path / "change.yaml").read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 - a broken change.yaml is reported elsewhere
-            change = None
-        if isinstance(change, dict) and change.get("status") in DECLARE_CHANGE_STATUSES:
-            return
-    if status in RED_TAKEN_STATUSES:
-        raise EvidenceRunError(
-            f"{task_id} is '{status}': its Red was recorded in Declare and froze the declared "
-            "oracle, so Red is not taken again - that would freeze the tests as they are now. "
-            "In Implement record green and regression; if the declared oracle itself is wrong, "
-            "record Green against it as declared, then mark the task blocked (`deltafuse state "
-            f"<change-dir> --task {task_id} --status blocked`), say why, and stop. Nothing was run "
-            "or recorded"
-        )
+    why = red_taken_errors(change_path, found[0])
+    if why is not None:
+        raise EvidenceRunError(why)
 
 
 def _refuse_red_over_a_siblings_oracle(change_path: Path, task: str, repo_root: Path) -> None:
@@ -587,11 +589,9 @@ def _refuse_red_over_a_siblings_oracle(change_path: Path, task: str, repo_root: 
     """
     from deltafuse.core.oracle import red_oracle_changes
 
-    closed = {
-        str(meta.get("id") or tf.stem)
-        for tf, meta in _frontmatters(change_path / "tasks")
-        if meta.get("status") == "cancelled"
-    }
+    from deltafuse.core.gates import closed_tasks
+
+    closed = {tid for tid, why in closed_tasks(change_path).items() if why == "cancelled"}
     for record in sorted((change_path / "evidence" / "red").glob("*.yaml")):
         sibling = record.stem
         if sibling == task or sibling in closed:
@@ -617,11 +617,9 @@ def sibling_red_tests(change_path: Path, task: str) -> dict[str, str]:
     uncommitted, when the next task takes its Red; read as the next task's own, it made that
     Red authentic while the task's own test already passed. A cancelled task holds no test.
     """
-    cancelled = {
-        str(meta.get("id") or tf.stem)
-        for tf, meta in _frontmatters(change_path / "tasks")
-        if meta.get("status") == "cancelled"
-    }
+    from deltafuse.core.gates import closed_tasks
+
+    cancelled = {tid for tid, why in closed_tasks(change_path).items() if why == "cancelled"}
     taken: dict[str, str] = {}
     for record in sorted((change_path / "evidence" / "red").glob("*.yaml")):
         sibling = record.stem
@@ -639,11 +637,14 @@ def _refuse_green_for_a_closed_task(change_path: Path, task: str) -> None:
     ref-m03-346 (2026-10-07): a Green recorded for a task superseded on an already-green Red
     was accepted here and then refused by the implemented gate, with no step left to clear it.
     """
+    from deltafuse.core.gates import closed_tasks
+
     found = _task_status(change_path, task)
     if found is None:
         return
-    task_id, status = found
-    if status in _TASKS_CLOSED:
+    task_id = found[0]
+    status = closed_tasks(change_path).get(task_id)
+    if status is not None:
         raise EvidenceRunError(
             f"{task_id} is '{status}': it is not implemented, so it has no Green - "
             + ("its Red already passed and its test stays as regression. " if status == "superseded" else "")

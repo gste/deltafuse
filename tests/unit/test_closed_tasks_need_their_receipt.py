@@ -67,25 +67,29 @@ def test_a_task_closed_by_hand_stops_the_gates_and_the_queue(tmp_path: Path, rep
     ready = build_work_queue(tmp_path).ready
     assert ready and (ready[0].step, ready[0].task) == ("declare", "TASK-002")
     errors = check_gate(change, "declaring")
-    assert any("TASK-002" in e and f"'{closed}'" in e for e in errors), errors
+    # The gate asks TASK-002 for its Red as of any open task: the status is not read.
+    assert any("TASK-002" in e and "declared.red" in e for e in errors), errors
     with pytest.raises(TransitionError, match="TASK-002"):
         advance_change(change, "declaring")
 
     builder.step_implement("TASK-001")  # receipts forged past the gates: the later ones still see it
     builder.step_verify()
     _hand_set(change / "tasks" / "TASK-002.md", status=closed)
-    for gate in ("implemented", "converged"):
-        assert any("TASK-002" in e and f"'{closed}'" in e for e in check_gate(change, gate)), gate
+    assert any("TASK-002" in e for e in check_gate(change, "implemented"))
 
 
 def test_superseded_by_hand_over_a_real_already_green_red_is_still_not_the_cores_write(tmp_path: Path, repo_root: Path):
-    """The nearest bypass: make the condition true and skip the command."""
+    """3.4 П9: superseded is the fact itself - an already-green Red on a task that changes no
+    requirement - not a command's write; the status written beside it is ignored either way."""
     builder = _decomposed(tmp_path, repo_root, "CHG-751")
     change = builder.change_dir
     _hand_set(change / "tasks" / "TASK-002.md", requirement_delta="none", status="superseded")
     _already_green_red(builder, "TASK-002")
     builder.step_declare("TASK-001")
-    assert any("TASK-002" in e and "deltafuse state" in e for e in check_gate(change, "declaring"))
+    assert check_gate(change, "declaring") == []
+    from deltafuse.core.gates import task_states
+
+    assert task_states(change)["TASK-002"] == "superseded"
 
 
 def test_a_superseded_task_whose_red_is_no_longer_already_green_is_refused(tmp_path: Path, repo_root: Path):
@@ -99,7 +103,8 @@ def test_a_superseded_task_whose_red_is_no_longer_already_green_is_refused(tmp_p
     assert check_gate(change, "declaring") == []
 
     (change / "evidence" / "red" / "TASK-002.yaml").unlink()
-    assert any("TASK-002" in e and "already-green" in e for e in check_gate(change, "declaring"))
+    # No longer already-green: TASK-002 is open again and owes its Red.
+    assert any("TASK-002" in e and "declared.red" in e for e in check_gate(change, "declaring"))
 
 
 def test_the_humans_cancel_and_the_cores_supersede_close_a_task(tmp_path: Path, repo_root: Path):

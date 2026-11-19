@@ -97,12 +97,15 @@ def _steps(root, base="HEAD") -> list[str]:
     return [env["step"] for env in collect_chain_envelopes(root, base=base, dirty=[TASK_FILE])]
 
 
-@pytest.mark.parametrize("entry,gate", [(TASK_REOPEN, "declaring"), (SPEC_REJECTED, "analyzed"), (GAP, "intake")])
+# 3.4 П9: a rewind voids the gates from its own on (void_from); the last gate left standing is
+# the one before it - a reopened task is declared again, so `decomposed` stands.
+@pytest.mark.parametrize("entry,gate", [(TASK_REOPEN, "decomposed"), (SPEC_REJECTED, "analyzed"), (GAP, "intake")])
 def test_a_rewind_receipt_sets_the_last_gate(entry, gate):
     from deltafuse.core.leash import last_gate
 
-    rows = [{"kind": "transition", "change": CHANGE, "act": {"gate": "implemented"}},
-            {"kind": "decide", "change": CHANGE, "act": entry}]
+    passed = ("intake", "analyzed", "specified", "decomposed", "declaring", "implemented")
+    rows = [{"kind": "transition", "change": CHANGE, "act": {"gate": g}} for g in passed]
+    rows.append({"kind": "decide", "change": CHANGE, "act": entry})
     assert last_gate(rows) == gate
     # an ordinary status record of the Change is not a rewind
     rows.append({"kind": "state", "change": CHANGE, "act": {"artifact": "change", "from": "analyzed",
@@ -112,12 +115,13 @@ def test_a_rewind_receipt_sets_the_last_gate(entry, gate):
 
 def test_after_a_task_reopen_rewind_the_step_is_implement_again(product_at):
     """Committed at the rewind, the Change read as still past `implemented`: the task's product
-    file, written again in Implement, was judged against the Verify envelope."""
+    file, written again, was judged against the Verify envelope. 3.4 П9: the reopen voids
+    `declared`, so the task's step is Declare again (its envelope holds the task's own paths)."""
     root, _ = product_at("implemented")
     assert _steps(root) == ["verify"]
     _rewind(root, **TASK_REOPEN)
     commit(root, "the human reopens a task")
-    assert _steps(root) == ["implement"]
+    assert _steps(root) == ["declare"]
 
 
 def test_after_a_rejected_specification_the_step_is_specify_again(product_at):
@@ -134,7 +138,7 @@ def test_a_rewind_inside_the_diff_opens_the_steps_from_there_on(product_at):
     assert _steps(root) == ["specify"]
     root, _ = product_at("implemented", "q")
     _rewind(root, **TASK_REOPEN)
-    assert _steps(root) == ["implement"]
+    assert _steps(root) == ["declare"]
 
 
 @pytest.mark.parametrize("entry", [TASK_REOPEN, SPEC_REJECTED])

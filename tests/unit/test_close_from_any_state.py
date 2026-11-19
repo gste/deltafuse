@@ -18,7 +18,7 @@ from deltafuse.core.archiver import archive_change
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import _active_change_ids, install
 from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import advance_change, receipt_chain_errors, set_artifact_status
+from deltafuse.core.transitions import TransitionError, advance_change, receipt_chain_errors, set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
@@ -95,8 +95,11 @@ def test_the_no_op_path_halts_with_a_command_that_closes_it(tmp_path: Path, repo
     builder.close_task("TASK-001", "superseded")  # the Core's supersede over an already-green Red
 
     if close_gate_first:
-        # What the audit did next: the declaring gate closes, and the Change sat in `declared`.
-        assert advance_change(change, "declaring")["to"] == "declared"
+        # What the audit did next: the declaring gate closed, and the Change sat in `declared` (E6).
+        # 3.4 П9: `declared.live` refuses that gate now, so the record is the fixture's own.
+        with pytest.raises(TransitionError, match="every task is closed"):
+            advance_change(change, "declaring")
+        builder._core_advance("declaring")
     queue = build_work_queue(tmp_path)
     assert not queue.ready, [item.reason for item in queue.ready]
     assert "every task is closed" in queue.blocked[0].reason

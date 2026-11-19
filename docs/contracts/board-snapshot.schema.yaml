@@ -1,7 +1,7 @@
-# Canonical board snapshot schema_version 1 (producer).
+# Canonical board snapshot schema_version 2 (producer; 3.4 П9: columns are gates, no status).
 # Consumer pin: sibling ../fuse-map/docs/contracts/board-snapshot.schema.yaml
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: https://deltafuse.dev/contracts/board-snapshot/v1
+$id: https://deltafuse.dev/contracts/board-snapshot/v2
 title: DeltaFuse board snapshot (fuse-map read contract)
 description: >
   Read-only projection for an external board: layout (columns + steps)
@@ -13,8 +13,10 @@ additionalProperties: true
 required: [schema_version, product, layout, changes]
 properties:
   schema_version:
-    const: 1
-    description: Board snapshot contract version. Breaking changes bump this integer.
+    const: 2
+    description: >
+      Board snapshot contract version. Breaking changes bump this integer. 2 (3.4): a card's
+      column is the last gate its Change's records hold; the card has no status.
   generated_at:
     type: string
     description: UTC timestamp (RFC 3339) when the snapshot was built. Optional.
@@ -73,7 +75,7 @@ $defs:
   column:
     type: object
     additionalProperties: true
-    required: [id, statuses]
+    required: [id, gate]
     properties:
       id:
         type: string
@@ -82,15 +84,10 @@ $defs:
       label:
         type: string
         description: Optional human title. Consumer MUST use this when present.
-      statuses:
-        type: array
-        minItems: 1
-        items:
-          type: string
-          minLength: 1
+      gate:
+        type: [string, "null"]
         description: >
-          change.yaml.status values that render in this column.
-          Each status MUST appear in at most one column in the snapshot.
+          The gate whose record places a card here; null for `opened` (no gate recorded yet).
   step:
     type: object
     additionalProperties: true
@@ -116,17 +113,23 @@ $defs:
   card:
     type: object
     additionalProperties: true
-    required: [id, title, status, route, path]
+    required: [id, title, column, route, path]
     properties:
       id:
         type: string
         pattern: '^CHG-[0-9]{3,}(-[a-z0-9-]+)?$'
       title:
         type: string
-      status:
+      column:
         type: string
         minLength: 1
-        description: Opaque FSM status. Consumer maps it through layout.columns[].statuses only.
+        description: layout.columns[].id the card renders in.
+      gate:
+        type: [string, "null"]
+        description: The last gate the Change's records hold (null before Intake closes).
+      closed:
+        type: string
+        description: Archive cards only - why the Change left (converged, or the human's close status).
       route:
         enum: [code, docs, ops]
         description: Missing change.yaml route MUST be emitted as code.

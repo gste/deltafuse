@@ -96,8 +96,9 @@ def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_r
     ready = build_work_queue(tmp_path).ready
     # The reopen voided `declared` (3.4 П9): with the Red back, that gate holds and is recorded again.
     assert ready and ready[0].step == "declare" and "holds" in ready[0].reason
-    with pytest.raises(EvidenceRunError, match="Red is not taken again"):
-        _red(tmp_path, builder, FIXED_ORACLE)
+    # Until that gate is recorded again Declare is open for the reopened task: its Red may be taken
+    # again (3.4 П9 - red_taken_errors reads the records); once `declared` stands it may not.
+    assert _red(tmp_path, builder, FIXED_ORACLE).payload["result"] == "expected-failure"
     # The archive sits outside evidence/: no gate reads it as a live record.
     from deltafuse.core.fsm import check_gate
 

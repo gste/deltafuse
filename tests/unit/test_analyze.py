@@ -6,7 +6,6 @@ from deltafuse.cli import main
 from deltafuse.core.analyze import (
     CoverageError,
     catalog_spec_refs,
-    next_analyze_pass,
     uncovered_primary_capabilities,
     write_coverage,
 )
@@ -55,15 +54,22 @@ def _slice(
     )
 
 
+def _analyze_answer(change_dir: Path):
+    """The first unmet requirement of the `analyzed` gate (3.4 П9: the Analyze passes are the table's)."""
+    from deltafuse.core.gates import Ctx, first_unmet
+
+    return first_unmet(Ctx(change_dir), "analyzed")
+
+
 def test_next_analyze_pass_is_routing_after_intake(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-050", title="Routing first").step_intake()
-    cursor = next_analyze_pass(builder.change_dir, tmp_path)
-    assert cursor is not None
-    assert cursor.pass_name == "routing"
-    assert cursor.capability is None
-    assert "docs/spec/_capabilities.yaml" in cursor.allowed_read
-    assert "docs/spec/**" not in cursor.allowed_read
+    answer = _analyze_answer(builder.change_dir)
+    assert answer is not None
+    assert answer.id == "analyzed.routing"
+    assert answer.outcome.unit is None
+    assert "docs/spec/_capabilities.yaml" in answer.outcome.read
+    assert "docs/spec/**" not in answer.outcome.read
 
 
 def test_next_analyze_pass_one_slice_per_capability(tmp_path: Path, repo_root: Path):
@@ -76,20 +82,20 @@ def test_next_analyze_pass_one_slice_per_capability(tmp_path: Path, repo_root: P
         builder.change_id,
         {"CR-001": "billing.invoices", "CR-002": "system.core"},
     )
-    cursor = next_analyze_pass(builder.change_dir, tmp_path)
-    assert cursor is not None
-    assert cursor.pass_name == "slice"
-    assert cursor.capability == "billing.invoices"
-    assert cursor.slice_id == "SLICE-01"
-    assert cursor.spec_refs == []
+    answer = _analyze_answer(builder.change_dir)
+    assert answer is not None
+    assert answer.id == "analyzed.slices"
+    assert answer.outcome.unit == "billing.invoices"
+    assert "slices/SLICE-01.md" in answer.outcome.instruction
+    assert "docs/spec/core.md" not in answer.outcome.read
 
     _slice(builder.change_dir, builder.change_id, "SLICE-01", "billing.invoices", ["CR-001"])
-    cursor = next_analyze_pass(builder.change_dir, tmp_path)
-    assert cursor is not None
-    assert cursor.pass_name == "slice"
-    assert cursor.capability == "system.core"
-    assert cursor.slice_id == "SLICE-02"
-    assert cursor.spec_refs == ["docs/spec/core.md"]
+    answer = _analyze_answer(builder.change_dir)
+    assert answer is not None
+    assert answer.id == "analyzed.slices"
+    assert answer.outcome.unit == "system.core"
+    assert "slices/SLICE-02.md" in answer.outcome.instruction
+    assert "docs/spec/core.md" in answer.outcome.read
 
 
 def test_catalog_spec_refs_from_system_core(tmp_path: Path, repo_root: Path):

@@ -47,10 +47,12 @@ def test_hand_set_terminal_rejected_does_not_archive(tmp_path: Path, repo_root: 
     """df-gates #6: a terminal status written by hand is not evidence. Before, this test
     expected a hand-set `rejected` to archive (DF3-002); the human's recorded verdict
     (`decide --close`) is what an explicit non-converged outcome is now."""
-    builder = _full_change(tmp_path, repo_root, "CHG-940", "code")
+    install(target_dir=tmp_path, framework_root=repo_root)
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-940", title="Hand").step_intake().step_analyze()
     builder._update_change_yaml({"status": "rejected"})
 
-    with pytest.raises(Exception, match="hand-set terminal status"):
+    # 3.4 П9: the status is not read; neither `converged` nor the human's close is recorded.
+    with pytest.raises(Exception, match="converged` gate is not recorded"):
         archive_change(builder.change_dir, repo_root=tmp_path)
     assert builder.change_dir.is_dir()
 
@@ -81,5 +83,5 @@ def test_force_cannot_skip_converged_gate_on_hand_set_converged(
     )
     builder._update_change_yaml({"status": "converged"})
 
-    with pytest.raises(Exception, match="gate errors|transition chain invalid"):
+    with pytest.raises(Exception, match="converged` gate is not recorded"):
         archive_change(builder.change_dir, repo_root=tmp_path, force=True)

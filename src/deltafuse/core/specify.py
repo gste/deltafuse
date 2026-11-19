@@ -1,14 +1,13 @@
-"""Specify pass cursor: Core names one slice (or the specified close)."""
+"""Specify: the specification files a slice may write."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
-from deltafuse.core.analyze import PassCursor, catalog_spec_refs, load_slice_records
+from deltafuse.core.analyze import catalog_spec_refs, load_slice_records
 from deltafuse.core.frontmatter import parse_frontmatter
 
-SPECIFIED_SLICE_STATUSES = {"specified", "decomposed", "verified"}
 _CATALOG_FILE = "docs/spec/_capabilities.yaml"
 
 _SLICE_READ = [
@@ -93,41 +92,3 @@ def spec_delta_outside_slice_files(
     return errors
 
 
-def unspecified_slices(change_path: Path | str) -> list[Any]:
-    pending = [
-        row
-        for row in load_slice_records(change_path)
-        if row.status not in SPECIFIED_SLICE_STATUSES
-    ]
-    pending.sort(key=lambda row: row.slice_id)
-    return pending
-
-
-def next_specify_pass(
-    change_path: Path | str,
-    product_root: Path | str,
-) -> PassCursor | None:
-    """Next Specify write for an analyzed Change."""
-    pending = unspecified_slices(change_path)
-    if pending:
-        record = pending[0]
-        spec_refs = slice_spec_refs(record, product_root)
-        spec_files = _unique_files(spec_refs)
-        return PassCursor(
-            pass_name="slice",
-            reason=f"Specify slices/{record.slice_id}.md ({record.primary_capability})",
-            slice_id=record.slice_id,
-            capability=record.primary_capability,
-            spec_refs=spec_refs,
-            allowed_read=[*_SLICE_READ, *spec_files],
-            allowed_write=[*_SLICE_WRITE, *spec_files],
-        )
-    return PassCursor(
-        pass_name="close",
-        reason=(
-            "All slices specified; propose the specification with `deltafuse state <change-dir> --change "
-            "--status specification-proposed`, then run `deltafuse next`: the human decides it"
-        ),
-        allowed_read=list(_CLOSE_READ),
-        allowed_write=list(_CLOSE_WRITE),
-    )

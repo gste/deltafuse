@@ -12,12 +12,11 @@ from jsonschema.validators import validator_for
 from deltafuse.cli import main
 from deltafuse.core.board import (
     BOARD_LAYOUT,
-    BOARD_TERMINAL_STATUSES,
     BoardError,
     build_board_snapshot,
     validate_board_layout,
 )
-from deltafuse.core.fsm import VALID_CHANGE_STATUSES
+from deltafuse.core.gates import GATES
 from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
 
@@ -47,21 +46,18 @@ def _tree_sig(root: Path) -> list[tuple[str, int, int]]:
 
 
 def test_board_layout_covers_happy_path_once():
+    """3.4 П9 (schema 2): a column per gate of the table, in order, after `opened`."""
     assert validate_board_layout() == []
-    seen: set[str] = set()
-    for column in BOARD_LAYOUT["columns"]:
-        for status in column["statuses"]:
-            assert status not in seen
-            seen.add(status)
-            assert status not in BOARD_TERMINAL_STATUSES
-    assert seen == VALID_CHANGE_STATUSES - BOARD_TERMINAL_STATUSES
+    assert [c["id"] for c in BOARD_LAYOUT["columns"]] == ["opened", *GATES]
+    assert [c["gate"] for c in BOARD_LAYOUT["columns"]] == [None, *GATES]
+    assert validate_board_layout({"columns": [{"id": g} for g in reversed(GATES)]})
 
 
 def test_board_empty_product_still_has_layout(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     snapshot = build_board_snapshot(tmp_path)
     _assert_valid_snapshot(snapshot, repo_root)
-    assert snapshot["schema_version"] == 1
+    assert snapshot["schema_version"] == 2
     assert snapshot["changes"] == []
     assert "archive" not in snapshot
     assert snapshot["layout"]["columns"]
@@ -101,7 +97,8 @@ def test_board_two_changes_and_no_side_effects(tmp_path: Path, repo_root: Path):
     _assert_valid_snapshot(snapshot, repo_root)
     assert [card["id"] for card in snapshot["changes"]] == ["CHG-030", "CHG-031"]
     by_id = {card["id"]: card for card in snapshot["changes"]}
-    assert by_id["CHG-030"]["status"] == "normalized"
+    assert "status" not in by_id["CHG-030"]
+    assert (by_id["CHG-030"]["column"], by_id["CHG-030"]["gate"]) == ("opened", None)
     assert by_id["CHG-030"]["title"] == "Earlier"
     assert by_id["CHG-030"]["route"] == "code"
     assert by_id["CHG-030"]["path"] == first.change_dir.relative_to(tmp_path).as_posix()
@@ -109,18 +106,13 @@ def test_board_two_changes_and_no_side_effects(tmp_path: Path, repo_root: Path):
     assert by_id["CHG-030"]["has_red"] is True
     assert by_id["CHG-030"]["has_green"] is False
     assert by_id["CHG-030"]["slice_count"] == 0
-    assert by_id["CHG-031"]["status"] == "analyzing"
+    assert (by_id["CHG-031"]["column"], by_id["CHG-031"]["gate"]) == ("intake", "intake")
     assert by_id["CHG-031"]["slice_count"] == 1
     assert "request.md" not in json.dumps(snapshot)
     assert "CR-001" not in json.dumps(snapshot)
-    # placement: unique column per status
-    index = {
-        status: column["id"]
-        for column in snapshot["layout"]["columns"]
-        for status in column["statuses"]
-    }
-    assert index[by_id["CHG-030"]["status"]] == "normalized"
-    assert index[by_id["CHG-031"]["status"]] == "analyzed"
+    # placement: every card's column is one of the layout's
+    columns = {column["id"] for column in snapshot["layout"]["columns"]}
+    assert {card["column"] for card in snapshot["changes"]} <= columns
 
 
 def test_board_archive_flag_only(tmp_path: Path, repo_root: Path):
@@ -143,7 +135,7 @@ def test_board_archive_flag_only(tmp_path: Path, repo_root: Path):
     with_archive = build_board_snapshot(tmp_path, include_archive=True)
     _assert_valid_snapshot(with_archive, repo_root)
     assert [card["id"] for card in with_archive["archive"]] == ["CHG-041"]
-    assert with_archive["archive"][0]["status"] == "archived"
+    assert with_archive["archive"][0]["column"] == "opened"  # no record of its gates here
     assert with_archive["archive"][0]["path"].endswith("CHG-041")
 
 
@@ -213,7 +205,7 @@ def test_board_schema_rejects_missing_layout(repo_root: Path):
     schema = _board_schema(repo_root)
     validator = validator_for(schema)(schema)
     body = {
-        "schema_version": 1,
+        "schema_version": 2,
         "product": {"baseline": "draft", "changes_path": "docs/changes"},
         "changes": [],
     }

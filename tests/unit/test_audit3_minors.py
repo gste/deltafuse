@@ -111,6 +111,11 @@ def test_a_root_file_a_task_declares_is_not_unowned(tmp_path: Path):
     (tasks / "TASK-002.md").write_text(
         "---\nid: TASK-002\nstatus: cancelled\nallowed_paths: [README.md]\n---\n", encoding="utf-8"
     )
+    # 3.4 П9: cancelled is the human's verdict in the Change's journal; the status above is not read.
+    from tests.fixtures.change_builder import record as journal
+
+    journal(root / CHANGE, Path(CHANGE).name, "decide",
+            {"verdict": "task", "status": "cancelled", "id": "TASK-002"}, by="human")
     _touch(root, "pom.xml")
     _touch(root, "README.md")
     record = under_routing(root, root / CHANGE)

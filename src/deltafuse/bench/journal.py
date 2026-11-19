@@ -22,7 +22,8 @@ GATE_STAGE = {
     "analyzed": "analyze",
     "specified": "specify",
     "decomposed": "decompose",
-    "declaring": "declare",
+    "declared": "declare",
+    "declaring": "declare",  # journals written before 3.4
     "implemented": "implement",
     "converged": "verify",
 }
@@ -78,11 +79,17 @@ def _change_fields(start: Path) -> dict[str, str]:
         return {}
     row: dict[str, str] = {}
     cid = data.get("id")
-    status = data.get("status")
     if isinstance(cid, str) and cid:
         row["change"] = cid
-    if isinstance(status, str) and status:
-        row["status"] = status
+    # 3.4 П9: where the Change stands is its last recorded gate, folded from its records.
+    try:
+        from deltafuse.core.gates import fold
+
+        last = fold(path.parent).last_gate
+    except Exception:  # noqa: BLE001 - the journal is best effort
+        last = None
+    if last:
+        row["last_gate"] = last
     return row
 
 

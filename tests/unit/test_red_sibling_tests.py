@@ -108,8 +108,10 @@ def test_a_cancelled_siblings_red_holds_no_test(tmp_path: Path, repo_root: Path)
     builder = _two_tasks(tmp_path, repo_root)
     write(tmp_path / "tests/test_cooldown.py", HEAD + COOLDOWN)
     assert _red(builder, "TASK-001", "tests/test_cooldown.py").authentic
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: pending", "status: cancelled"), encoding="utf-8")
+    # 3.4 П9: cancelled is the human's verdict in the Change's journal, not a status.
+    from deltafuse.core.decide import apply_decision
+
+    apply_decision(builder.change_dir, status="cancelled", task="TASK-001")
     assert _red(builder, "TASK-002", "tests/test_cooldown.py").authentic
 
 

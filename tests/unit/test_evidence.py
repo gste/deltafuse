@@ -138,7 +138,10 @@ def test_run_evidence_already_green(tmp_path: Path, repo_root: Path):
     assert outcome.payload["result"] == "already-green"
     assert outcome.payload["exit_code"] == 0
     _declare(builder)
-    assert check_gate(builder.change_dir, "declaring") == []
+    # 3.4 П9: the Red is authentic; a task that promises a delta over an already-green Red is the
+    # human's contradiction to settle (`declared.contradiction`), nothing else stands.
+    errors = check_gate(builder.change_dir, "declaring")
+    assert len(errors) == 1 and "declared.contradiction (TASK-001)" in errors[0], errors
 
 
 def test_run_evidence_green_records_base_revision(tmp_path: Path, repo_root: Path):

@@ -94,7 +94,8 @@ def test_hand_written_spec_accepted_does_not_close_specified(tmp_path: Path, rep
     from deltafuse.core.fsm import check_gate
 
     errs = check_gate(builder.change_dir, "specified")
-    assert any("without deltafuse decide" in e for e in errs)
+    # 3.4 П9: the field is not the verdict - the gate waits for the human's `decide` record.
+    assert any("specified.verdict" in e and "waits for the human's verdict" in e for e in errs), errs
     builder._update_change_yaml({"status": "specification-proposed"})
     spec_delta_proposed = spec_delta.replace("status: accepted", "status: proposed")
     (builder.change_dir / "spec-delta.md").write_text(spec_delta_proposed, encoding="utf-8")
@@ -145,7 +146,7 @@ def test_advance_from_proposed_still_needs_the_spec_receipt(tmp_path: Path, repo
     builder = _spec_proposed(tmp_path, repo_root, "CHG-077", "accepted")
     assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
     _, err = capsys.readouterr()
-    assert "without deltafuse decide" in err
+    assert "waits for the human's verdict" in err  # 3.4 П9: the hand-set field is no verdict
     assert _change_status(builder) == "specification-proposed"
 
 
@@ -186,15 +187,20 @@ def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path
 
 
 def test_proposing_a_self_accepted_spec_delta_is_refused(tmp_path: Path, repo_root: Path, capsys):
-    """A spec delta the Worker marked accepted itself fails the same check."""
+    """A spec delta the Worker marked accepted itself. 3.4 П9: the field is not read - the proposal
+    is the machine checks only, and the gate still waits for the human's own verdict."""
+    from deltafuse.core.fsm import check_gate
+
     builder = _analyzed_with_delta(
         tmp_path, repo_root, "CHG-080",
         "---\nchange: CHG-080\nstatus: accepted\nslices: [SLICE-01]\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
     )
-    assert _propose(builder) == 1
-    _, err = capsys.readouterr()
-    assert "without deltafuse decide" in err
+    _propose(builder)
+    capsys.readouterr()
+    errs = check_gate(builder.change_dir, "specified")
+    assert any("specified.verdict" in e for e in errs), errs
+    assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
 
 
 def test_decide_spec_checks_before_it_records_an_acceptance(
@@ -255,7 +261,7 @@ def test_worker_cannot_advance_a_proposed_spec_past_the_human(tmp_path: Path, re
     builder = _spec_proposed(tmp_path, repo_root, "CHG-082", "proposed")
     assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
     _, err = capsys.readouterr()
-    assert "Human Gate" in err
+    assert "waits for the human's verdict" in err
     assert _change_status(builder) == "specification-proposed"
 
     # The human's click is what moves it.

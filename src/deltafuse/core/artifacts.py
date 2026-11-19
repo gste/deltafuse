@@ -633,13 +633,14 @@ class ArtifactService:
         existing_body = parse_res.raw_body
 
         closed_gate = None
-        if kind == "task" and existing_meta.get("status") in (None, "pending"):
-            # FW-3: a task still pending in a Change whose Decompose is closed (a second task
-            # waiting its turn) is just as fixed - its paths were what the decomposed gate checked.
+        if kind == "task":
+            # FW-3, df-leash #9: once the records say Decompose is closed, every task's paths are
+            # the ones the decomposed gate checked - a task still waiting its turn as much as one
+            # already declared (3.4 П9: read from the records, not a status).
             from deltafuse.core.leash import decompose_closed
 
             closed_gate = decompose_closed(self.product_root, str(existing_meta.get("change") or ""))
-        if kind == "task" and (existing_meta.get("status") not in (None, "pending") or closed_gate):
+        if kind == "task" and closed_gate:
             # Audit 2026-11-16 (df-leash #9): a task's paths bound its own write envelope; once it
             # is past Decompose (declaring and on) the Worker widened them through the Writer.
             pointers = [item.get("path") for item in (patch.get("set") or []) if isinstance(item, dict)]
@@ -647,8 +648,7 @@ class ArtifactService:
             for field in FROZEN_TASK_FIELDS:
                 if any(isinstance(p, str) and (p == f"/{field}" or p.startswith(f"/{field}/")) for p in pointers):
                     raise ArtifactServiceError(
-                        f"{existing_meta.get('id', 'the task')} is '{existing_meta.get('status')}'"
-                        + (f" and its Change is past Decompose (last gate '{closed_gate}')" if closed_gate else "")
+                        f"{existing_meta.get('id', 'the task')}'s Change is past Decompose (last gate '{closed_gate}')"
                         + f": its {field} were fixed when Decompose closed and bound its write envelope. If they "
                         "are wrong, stop and return the task upstream; the human reopens it",
                         code="policy_denied",

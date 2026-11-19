@@ -1,10 +1,10 @@
-"""Analyze pass cursor: Core names one write (routing | one slice | coverage)."""
+"""Analyze: routing, slices and the coverage the Core derives from them."""
 
 from __future__ import annotations
 
 import ast
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,21 +19,6 @@ from deltafuse.core.integrity import (
     lookup_capability,
     path_is_inside_repo,
 )
-
-_COVERAGE_STATUSES = {
-    "pending",
-    "analyzing",
-    "analyzed",
-    "specified",
-    "decomposed",
-    "declaring",
-    "declared",
-    "implementing",
-    "implemented",
-    "verified",
-    "rejected",
-    "not-reproduced",
-}
 
 
 class CoverageError(Exception):
@@ -71,26 +56,12 @@ _COVERAGE_WRITE = [
 ]
 
 
-@dataclass
-class PassCursor:
-    """The one write the Core names for an Analyze or Specify pass."""
-
-    pass_name: str
-    reason: str
-    capability: str | None = None
-    slice_id: str | None = None
-    spec_refs: list[str] = field(default_factory=list)
-    allowed_read: list[str] = field(default_factory=list)
-    allowed_write: list[str] = field(default_factory=list)
-
-
 @dataclass(frozen=True)
 class SliceRecord:
     slice_id: str
     primary_capability: str
     claims: tuple[str, ...]
     spec_refs: tuple[str, ...]
-    status: str | None = None
 
 
 def _load_yaml_mapping(path: Path) -> dict[str, Any] | None:
@@ -190,107 +161,6 @@ def analyze_allowed_read(pass_name: str, spec_refs: list[str] | None = None) -> 
     return []
 
 
-def _change_status(change_path: Path) -> str | None:
-    data = _load_yaml_mapping(change_path / "change.yaml")
-    if not data:
-        return None
-    status = data.get("status")
-    return status if isinstance(status, str) else None
-
-
-def next_analyze_pass(
-    change_path: Path | str,
-    product_root: Path | str,
-) -> PassCursor | None:
-    """Next Analyze write for this Change, or None when Analyze is complete on disk."""
-    path = Path(change_path)
-    if not (path / "routing.yaml").is_file():
-        return PassCursor(
-            pass_name="routing",
-            reason="Write routing.yaml from request.md and the capability catalog",
-            allowed_read=analyze_allowed_read("routing"),
-            allowed_write=analyze_allowed_write("routing"),
-        )
-    gap = _gap_pass(path, product_root)
-    if gap is not None:
-        return gap
-    uncovered = uncovered_primary_capabilities(path)
-    if uncovered:
-        cap = uncovered[0]
-        spec_refs = catalog_spec_refs(product_root, cap)
-        slice_id = next_slice_id(path)
-        return PassCursor(
-            pass_name="slice",
-            reason=f"Write slices/{slice_id}.md for {cap}",
-            capability=cap,
-            slice_id=slice_id,
-            spec_refs=spec_refs,
-            allowed_read=analyze_allowed_read("slice", spec_refs),
-            allowed_write=analyze_allowed_write("slice"),
-        )
-    if not (path / "coverage.yaml").is_file():
-        return PassCursor(
-            pass_name="coverage",
-            reason="Run deltafuse coverage, then advance --gate analyzed",
-            allowed_read=analyze_allowed_read("coverage"),
-            allowed_write=analyze_allowed_write("coverage"),
-        )
-    status = _change_status(path)
-    if status in {"normalized", "analyzing"}:
-        return PassCursor(
-            pass_name="coverage",
-            reason="Run deltafuse coverage if needed, then advance --gate analyzed",
-            allowed_read=analyze_allowed_read("coverage"),
-            allowed_write=analyze_allowed_write("coverage"),
-        )
-    return None
-
-
-def _gap_pass(change_path: Path, product_root: Path | str) -> PassCursor | None:
-    """Analyze for a Change the human reopened from a Verify gap (decide --gap).
-
-    ref-m04-365-2 (2026-10-11): the catalogue row Verify found missing sat in a spec file no
-    slice named, so Specify could not write it; the slice bounds are Analyze's.
-    """
-    if _change_status(change_path) != "analyzing":
-        return None
-    from deltafuse.core.decide import latest_gap_reopen
-    from deltafuse.core.transitions import open_gap_reopen
-
-    try:
-        change = yaml.safe_load((change_path / "change.yaml").read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return None
-    change_id = change.get("id") if isinstance(change, dict) else None
-    if not change_id or open_gap_reopen(change_path, until_gate="analyzed") is None:
-        return None
-    info = latest_gap_reopen(change_path) or {}
-    note = str(info.get("note") or "").strip()
-    where = f"docs/changes/{change_path.name}/{info['path']}/" if info.get("path") else "reopened/"
-    if info.get("gap") == "tasks-missing":
-        fix = (
-            "Route each claim the gap names so a task carries its evidence: to the slice whose task "
-            "implements and tests it (the claim in routing.yaml, the slices' claims), or keep it in "
-            "its slice and Decompose gives that slice a task"
-        )
-    else:
-        fix = (
-            "Bound the slices so Specify can write what the gap names: add the specification file "
-            "to a slice's spec_refs, or route the capability that owns it and write its slice"
-        )
-    return PassCursor(
-        pass_name="gap",
-        reason=(
-            f"Verify recorded '{info.get('gap') or 'a gap'}' and the human reopened the Change for "
-            f"Analyze; the verification is archived in {where}. {fix}. Then advance --gate analyzed; "
-            "every slice is back to draft, and Specify follows"
-            + (f". The human's note: {note}" if note else "")
-        ),
-        allowed_read=[*_ROUTING_READ, *_SLICE_READ, "docs/spec/**", f"docs/changes/*/{info.get('path', 'reopened')}/**"],
-        allowed_write=list(dict.fromkeys([*_ROUTING_WRITE, *_SLICE_WRITE])),
-    )
-
-
 def routing_claim_capabilities(change_path: Path | str) -> dict[str, str]:
     """Claim id -> primary_capability from routing.yaml, for string claim ids."""
     return {cid: cap for cid, cap in _routing_claims(change_path) if isinstance(cid, str)}
@@ -307,14 +177,12 @@ def load_slice_records(change_path: Path | str) -> list[SliceRecord]:
         claims = tuple(c for c in raw_claims if isinstance(c, str)) if isinstance(raw_claims, list) else ()
         raw_refs = meta.get("spec_refs") or []
         refs = tuple(r for r in raw_refs if isinstance(r, str)) if isinstance(raw_refs, list) else ()
-        status = meta.get("status")
         records.append(
             SliceRecord(
                 slice_id=slice_id,
                 primary_capability=cap,
                 claims=claims,
                 spec_refs=refs,
-                status=status if isinstance(status, str) else None,
             )
         )
     records.sort(key=lambda row: row.slice_id)
@@ -350,9 +218,12 @@ def _change_id(change_path: Path) -> str:
 
 def _slice_tasks(change_path: Path) -> dict[str, list[str]]:
     """Live (not cancelled) task ids per slice, from task frontmatter, in id order."""
+    from deltafuse.core.gates import closed_tasks
+
+    cancelled = {tid for tid, why in closed_tasks(change_path).items() if why == "cancelled"}
     out: dict[str, list[str]] = {}
     for _, meta in iter_frontmatter(change_path / "tasks"):
-        if meta.get("status") == "cancelled":
+        if meta.get("id") in cancelled:
             continue
         if isinstance(meta.get("id"), str) and isinstance(meta.get("slice"), str):
             out.setdefault(meta["slice"], []).append(meta["id"])
@@ -361,29 +232,19 @@ def _slice_tasks(change_path: Path) -> dict[str, list[str]]:
     return out
 
 
-# A task's status as the lifecycle step its claim has reached. A superseded task's behaviour is
-# already there (its Red passed on unchanged code); a blocked one is still being implemented.
+# A task's computed state (core/gates.py) as the lifecycle step its claim has reached. A
+# superseded task's behaviour is already there (its Red passed on unchanged code); a blocked one is
+# still being implemented.
 _CLAIM_STEP_OF_TASK = {
     "pending": "decomposed",
-    "declaring": "declaring",
     "declared": "declared",
-    "implementing": "implementing",
     "blocked": "implementing",
     "implemented": "implemented",
     "superseded": "implemented",
-    "verified": "verified",
 }
 _CLAIM_STEPS = ("decomposed", "declaring", "declared", "implementing", "implemented", "verified")
 # Outcomes the Core records for a claim that tasks do not express.
 _CLAIM_TERMINAL = frozenset({"rejected", "not-reproduced"})
-
-
-def _task_statuses(change_path: Path) -> dict[str, str]:
-    return {
-        meta["id"]: str(meta.get("status") or "")
-        for _, meta in iter_frontmatter(change_path / "tasks")
-        if isinstance(meta.get("id"), str)
-    }
 
 
 def _claim_status(task_ids: list[str], statuses: dict[str, str]) -> str:
@@ -501,7 +362,9 @@ def build_coverage_document(change_path: Path | str) -> dict[str, Any]:
     existing_claims = existing.get("claims") if isinstance(existing.get("claims"), dict) else {}
     slice_ids = {row.slice_id for row in slices}
     slice_tasks = _slice_tasks(path)
-    task_statuses = _task_statuses(path)
+    from deltafuse.core.gates import task_states
+
+    task_statuses = task_states(path)
 
     # P12 (workflow.trace_claims: warn, default off): costs one config read and, only when
     # asked for, a scan of each claim's own test files. `off` changes nothing below.
@@ -696,7 +559,6 @@ def write_coverage(change_path: Path | str) -> Path:
             atomic_create(dest, content_bytes)
 
     return dest
-
 
 
 # --- A new name in a family another capability specifies (q4: under-routing at Analyze) ---------

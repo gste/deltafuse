@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 import yaml
 from deltafuse.core import receipts
-from deltafuse.core.fsm import check_gate
 
 
 class ArchivalError(Exception):
@@ -146,51 +145,26 @@ def archive_change(
         raise ArchivalError(f"Failed to read change.yaml: {ex}")
 
     cid = change_data.get("id", cpath.name)
-    current_status = change_data.get("status")
 
-    # DF3-002 / F-01: a hand-set terminal status is not evidence. `converged`
-    # is always re-verified against the gate; only explicit non-converged
-    # terminal outcomes archive without gate replay.
-    # V3-FIX-009: archive is a Core action; it refuses a Change whose status
-    # is not backed by the full receipt chain - for a non-converged terminal
-    # status, by the human's `decide --close` receipt (df-gates #6).
-    from deltafuse.core.transitions import ARCHIVE_GATE, ARCHIVED_STATUS
+    # 3.4 П9: where the Change stands is folded from its records (core/gates.py), not read from a
+    # status. It archives once its `converged` gate is recorded, or once the human closed it
+    # (`decide --close`); a recorded `archive` is an archive interrupted after its record (FL-12,
+    # FL-15) - only the move is left. A recorded gate is not checked again.
+    from deltafuse.core.gates import fold
     from deltafuse.core.transitions import find_repo_root as _find_repo_root
-    from deltafuse.core.transitions import receipt_chain_errors as _chain_errors
 
     product_root = _find_repo_root(cpath)
-    chain_errs = _chain_errors(product_root, cpath)
-    if chain_errs:
+    state = fold(cpath)
+    if state.chain_errors:
         raise ArchivalError(
-            f"Cannot archive Change '{cid}': transition chain invalid: {'; '.join(chain_errs)}"
+            f"Cannot archive Change '{cid}': its journal is damaged: {'; '.join(state.chain_errors)}"
         )
-
-    bypass_gate = {"rejected", "duplicate", "not-reproduced", "superseded"}
-    # `archived` with its receipt (the chain check above) is an archive that was interrupted
-    # after its status write: only the move is left (FL-12).
-    interrupted = current_status == ARCHIVED_STATUS
-    if current_status not in bypass_gate and not interrupted:
-        # `check_gate` proves a gate's content, not its turn: a Change whose
-        # journal stops at `declaring` can still hold every artifact the
-        # converged gate reads, and `archived` sits outside VALID_CHAIN_STATUSES,
-        # so once the package moved nothing could ever detect the skip.
-        from deltafuse.core.transitions import gate_order_errors as _order_errors
-
-        if current_status != "converged":
-            order_errs = _order_errors(cpath, "converged") or [
-                f"Gate converged: not this Change's turn - status is '{current_status}', "
-                "and archive applies only from 'converged' (run deltafuse advance "
-                f"<change-dir> --gate converged) or an explicit terminal status "
-                f"{sorted(bypass_gate)}"
-            ]
-            raise ArchivalError(
-                f"Cannot archive Change '{cid}': {'; '.join(order_errs)}"
-            )
-        gate_errs = check_gate(cpath, "converged")
-        if gate_errs:
-            raise ArchivalError(
-                f"Cannot archive Change '{cid}' with status '{current_status}': gate errors: {'; '.join(gate_errs)}"
-            )
+    interrupted = state.archived is not None
+    if not interrupted and state.closed is None and state.current is not None:
+        raise ArchivalError(
+            f"Cannot archive Change '{cid}': its `converged` gate is not recorded (the last gate it holds is "
+            f"{state.last_gate!r}) and the human did not close it (`deltafuse decide <change-dir> --close`)"
+        )
 
     # Determine repo_root
     if repo_root is None:
@@ -234,6 +208,8 @@ def archive_change(
         # The record goes into the journal the package took with it, then the status (FL-12):
         # `archived` is then the Core's write, the record its proof.
         from deltafuse.core.transitions import record_status_move
+
+        from deltafuse.core.transitions import ARCHIVED_STATUS
 
         record_status_move(
             dest_dir,

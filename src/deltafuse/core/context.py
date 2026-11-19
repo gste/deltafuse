@@ -37,9 +37,21 @@ class TokenizerUnavailableError(ContextLinterError):
     pass
 
 
+# What a Worker reads of the Changes: their artifacts and evidence, never the Core's own records
+# (`receipts.jsonl`, `manifests/`, `snapshots/` - small-llm-contract.md: receipts never enter the
+# Worker's context; 3.4 П1 put them in the Change directory).
+CHANGE_READ = (
+    "docs/changes/*/*.md",
+    "docs/changes/*/*.yaml",
+    "docs/changes/*/slices/**",
+    "docs/changes/*/tasks/**",
+    "docs/changes/*/evidence/**",
+    "docs/changes/*/reopened/**",
+)
+
 PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
     "intake": {
-        "allowed_read": ["docs/intake/**", "docs/changes/**"],
+        "allowed_read": ["docs/intake/**", *CHANGE_READ],
         "allowed_write": ["docs/changes/*/request.md", "docs/changes/*/change.yaml"],
     },
     "analyze": {
@@ -114,7 +126,7 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
     },
     "verify": {
         "allowed_read": [
-            "docs/changes/**",
+            *CHANGE_READ,
             "docs/spec/**",
             "tests/**",
         ],

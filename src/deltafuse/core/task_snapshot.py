@@ -29,7 +29,6 @@ from deltafuse.core import manifest, receipts
 from deltafuse.core.context import matches_contract_globs, phase_write_globs, posix_relpath
 
 ABSENT = "absent"
-_CLOSED = frozenset({"cancelled", "superseded"})
 
 
 def snapshot_copy(change_path: Path, digest: str) -> Path:
@@ -52,14 +51,16 @@ def task_product_paths(meta: dict[str, Any]) -> list[str]:
 
 def _tasks(change_path: Path) -> list[dict[str, Any]]:
     from deltafuse.core.frontmatter import parse_frontmatter
+    from deltafuse.core.gates import closed_tasks
 
+    closed = closed_tasks(change_path)
     out: list[dict[str, Any]] = []
     for tf in sorted((change_path / "tasks").glob("*.md")):
         try:
             meta, _ = parse_frontmatter(tf.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 - an unreadable task is reported by the gate itself
             continue
-        if isinstance(meta, dict) and meta.get("status") not in _CLOSED:
+        if isinstance(meta, dict) and meta.get("id") not in closed:
             out.append(meta)
     return out
 
@@ -94,7 +95,7 @@ def record_declaring_snapshot(product_root: Path, change_path: Path) -> dict[str
 def _declaring_records(change_path: Path) -> list[dict[str, Any]]:
     return [
         row for row in receipts.records(change_path)
-        if row.get("kind") == "transition" and (row.get("act") or {}).get("gate") == "declaring"
+        if row.get("kind") in ("gate", "transition") and (row.get("act") or {}).get("gate") in ("declaring", "declared")
         and isinstance(row.get("tree"), dict)
     ]
 

@@ -176,26 +176,14 @@ def intake_sources_pending(product_root: Path) -> bool:
 
 
 def _load_tasks(change_path: Path) -> list[tuple[str, str, Path, dict[str, Any]]]:
-    """(id, status, file, frontmatter) of each readable task, in task-number order."""
+    """(id, "", file, frontmatter) of each readable task, in task-number order (no status is read)."""
     found = [
-        (meta["id"], meta["status"], task_file, meta)
+        (meta["id"], "", task_file, meta)
         for task_file, meta in iter_frontmatter(change_path / "tasks")
-        if isinstance(meta.get("id"), str) and isinstance(meta.get("status"), str)
+        if isinstance(meta.get("id"), str)
     ]
     found.sort(key=lambda row: _task_sort_key(row[0]))
     return found
-
-
-def slices_without_tasks(change_path: Path) -> list[str]:
-    """Slice ids no task (other than a cancelled one) belongs to - what a `tasks-missing` gap
-    pass leaves for Decompose (df-gates #5)."""
-    slice_ids = [
-        meta["id"] for _, meta in iter_frontmatter(Path(change_path) / "slices") if isinstance(meta.get("id"), str)
-    ]
-    covered = {
-        meta.get("slice") for _, _, _, meta in _load_tasks(Path(change_path)) if meta.get("status") != "cancelled"
-    }
-    return [sid for sid in slice_ids if sid not in covered]
 
 
 DEFAULT_ADAPTER_ROOTS = (".agents/skills", ".cursor/skills", ".gemini/skills")

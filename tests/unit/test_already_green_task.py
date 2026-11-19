@@ -124,8 +124,8 @@ def test_red_is_not_taken_again_after_declare(tmp_path: Path, repo_root: Path):
     red = builder.change_dir / "evidence" / "red" / "TASK-001.yaml"
     red.parent.mkdir(parents=True, exist_ok=True)
     red.write_text("frozen: true\n", encoding="utf-8")
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: pending", "status: implemented"), encoding="utf-8")
+    # 3.4 П9: past Declare is the `declared` gate in the Change's records, not a task status.
+    builder._core_advance("declaring")
 
     with pytest.raises(EvidenceRunError, match="Red is not taken again"):
         run_evidence(
@@ -141,16 +141,10 @@ def test_red_may_be_retaken_while_the_change_is_in_declare(tmp_path: Path, repo_
     from deltafuse.core.evidence import _refuse_red_after_declare
 
     builder = _decomposed(tmp_path, repo_root, delta="added")
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: pending", "status: declared"), encoding="utf-8")
-    change = builder.change_dir / "change.yaml"
-    text = change.read_text(encoding="utf-8")
-    import re as _re
-
-    change.write_text(_re.sub(r"(?m)^status: .*$", "status: declaring", text), encoding="utf-8")
+    # 3.4 П9: Declare is open while its gate is not recorded - the records say so, not a status.
     _refuse_red_after_declare(builder.change_dir, "TASK-001")  # allowed: no raise
 
-    change.write_text(_re.sub(r"(?m)^status: .*$", "status: implementing", text), encoding="utf-8")
+    builder._core_advance("declaring")
     from deltafuse.core.evidence import EvidenceRunError
 
     with pytest.raises(EvidenceRunError, match="Red is not taken again"):

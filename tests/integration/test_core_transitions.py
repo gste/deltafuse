@@ -167,7 +167,8 @@ def test_hand_set_advanced_status_is_rejected_in_every_state(
         assert queue.ready and queue.ready[0].gate == "intake", status
         with pytest.raises(TransitionError, match="chain invalid"):
             advance_change(builder.change_dir, "intake")
-        assert check_gate(builder.change_dir, "intake"), status
+        # 3.4 П9: the gate table reads no status - only Intake's own requirement (its `done`) is open.
+        assert check_gate(builder.change_dir, "intake") == [], status
 
 
 def test_partial_receipt_chain_does_not_satisfy_advanced_status(
@@ -183,7 +184,8 @@ def test_partial_receipt_chain_does_not_satisfy_advanced_status(
         advance_change(builder.change_dir, "converged")
     from deltafuse.core.archiver import ArchivalError, archive_change
 
-    with pytest.raises(ArchivalError, match="transition chain invalid"):
+    # 3.4 П9: the archive reads the records: `converged` is not among them.
+    with pytest.raises(ArchivalError, match="converged` gate is not recorded"):
         archive_change(builder.change_dir, repo_root=tmp_path)
 
 def test_state_command_writes_core_owned_task_status(

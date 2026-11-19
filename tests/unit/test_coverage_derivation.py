@@ -72,11 +72,13 @@ def test_tasks_and_evidence_follow_the_tasks_now(tmp_path: Path, repo_root: Path
     builder = _two_slices(tmp_path, repo_root, "CHG-261")
     _evidence(builder, "TASK-001")
     write_coverage(builder.change_dir)
-    _set_status(builder, "TASK-001", "cancelled")
+    # 3.4 П9: cancelled is the human's verdict in the Change's journal, not a status.
+    from tests.fixtures.change_builder import record
+
+    record(builder.change_dir, builder.change_id, "decide",
+           {"verdict": "task", "status": "cancelled", "id": "TASK-001"}, by="human")
     t1 = (builder.change_dir / "tasks" / "TASK-001.md").read_text(encoding="utf-8")
-    (builder.change_dir / "tasks" / "TASK-002.md").write_text(
-        t1.replace("TASK-001", "TASK-002").replace("status: cancelled", "status: pending"), encoding="utf-8"
-    )
+    (builder.change_dir / "tasks" / "TASK-002.md").write_text(t1.replace("TASK-001", "TASK-002"), encoding="utf-8")
     claim = build_coverage_document(builder.change_dir)["claims"]["CR-001"]
     assert claim["tasks"] == ["TASK-002"]
     assert "green" not in claim["evidence"]
@@ -87,5 +89,6 @@ def test_a_claims_status_is_derived_from_its_tasks(tmp_path: Path, repo_root: Pa
     doc = build_coverage_document(builder.change_dir)
     assert doc["claims"]["CR-001"]["status"] == "decomposed"
     assert doc["claims"]["CR-002"]["status"] == "pending"
-    _set_status(builder, "TASK-001", "implemented")
+    # 3.4 П9: implemented is computed from the task's Green and regression on the current tree.
+    builder.step_declare("TASK-001").step_implement("TASK-001")
     assert build_coverage_document(builder.change_dir)["claims"]["CR-001"]["status"] == "implemented"

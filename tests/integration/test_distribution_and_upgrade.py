@@ -31,7 +31,8 @@ def test_scaffold_creates_minimal_package_without_closing_intake(
     for sub in ("slices", "tasks", "evidence"):
         assert (change_dir / sub).is_dir()
     errors = check_gate(change_dir, "intake")
-    assert any("request.md has no claims" in e for e in errors), "Intake closes on claims, not the scaffold"
+    # 3.4 П9: `intake.request` - the normalized request with its claims comes first.
+    assert any("intake.request" in e and "claim" in e for e in errors), errors
 
 
 def test_scaffold_is_deterministic_and_refuses_collisions(

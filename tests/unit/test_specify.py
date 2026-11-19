@@ -6,7 +6,6 @@ from deltafuse.cli import main
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import exit_code, next_payload
-from deltafuse.core.specify import next_specify_pass
 from tests.fixtures.change_builder import MockChangeBuilder, record
 
 
@@ -20,6 +19,18 @@ def _set_slice_status(change_dir: Path, slice_id: str, status: str) -> None:
     )
 
 
+def _specify_answer(change_dir: Path):
+    """The first unmet requirement of the `specified` gate (3.4 П9: a slice's pass is its bit)."""
+    from deltafuse.core.gates import Ctx, first_unmet
+
+    return first_unmet(Ctx(change_dir), "specified")
+
+
+def _specified(builder: MockChangeBuilder, slice_id: str) -> None:
+    """The slice's `done` as the П1 journal holds it (the fold reads it as the Specify bit)."""
+    record(builder.change_dir, builder.change_id, "state", {"artifact": "slice", "id": slice_id, "to": "specified"})
+
+
 def test_next_specify_pass_names_first_slice(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
@@ -28,17 +39,16 @@ def test_next_specify_pass_names_first_slice(tmp_path: Path, repo_root: Path):
         .step_analyze()
     )
     builder._core_advance("analyzed")
-    cursor = next_specify_pass(builder.change_dir, tmp_path)
-    assert cursor is not None
-    assert cursor.pass_name == "slice"
-    assert cursor.slice_id == "SLICE-01"
-    assert cursor.capability == "system.core"
-    assert cursor.spec_refs == ["docs/spec/core.md#REQ-01"]
-    assert "docs/spec/core.md" in cursor.allowed_read
-    assert "docs/spec/core.md" in cursor.allowed_write
-    assert "docs/spec/**" not in cursor.allowed_read
-    assert "docs/spec/**" not in cursor.allowed_write
-    assert "docs/spec/_capabilities.yaml" in cursor.allowed_write
+    answer = _specify_answer(builder.change_dir)
+    assert answer is not None
+    assert answer.id == "specified.slice"
+    assert answer.outcome.unit == "SLICE-01"
+    assert "system.core" in answer.outcome.instruction
+    assert "docs/spec/core.md" in answer.outcome.read
+    assert "docs/spec/core.md" in answer.outcome.write
+    assert "docs/spec/**" not in answer.outcome.read
+    assert "docs/spec/**" not in answer.outcome.write
+    assert "docs/spec/_capabilities.yaml" in answer.outcome.write
 
 
 def test_next_specify_pass_second_slice_then_close(tmp_path: Path, repo_root: Path):
@@ -49,21 +59,19 @@ def test_next_specify_pass_second_slice_then_close(tmp_path: Path, repo_root: Pa
         .step_analyze(slices=["SLICE-01", "SLICE-02"])
     )
     builder._core_advance("analyzed")
-    cursor = next_specify_pass(builder.change_dir, tmp_path)
-    assert cursor.pass_name == "slice"
-    assert cursor.slice_id == "SLICE-01"
+    answer = _specify_answer(builder.change_dir)
+    assert (answer.id, answer.outcome.unit) == ("specified.slice", "SLICE-01")
 
-    _set_slice_status(builder.change_dir, "SLICE-01", "specified")
-    cursor = next_specify_pass(builder.change_dir, tmp_path)
-    assert cursor.pass_name == "slice"
-    assert cursor.slice_id == "SLICE-02"
+    _specified(builder, "SLICE-01")
+    answer = _specify_answer(builder.change_dir)
+    assert (answer.id, answer.outcome.unit) == ("specified.slice", "SLICE-02")
 
-    _set_slice_status(builder.change_dir, "SLICE-02", "specified")
-    cursor = next_specify_pass(builder.change_dir, tmp_path)
-    assert cursor.pass_name == "close"
-    assert cursor.slice_id is None
-    assert "docs/spec/**" not in cursor.allowed_read
-    assert "docs/spec/**" not in cursor.allowed_write
+    _specified(builder, "SLICE-02")
+    answer = _specify_answer(builder.change_dir)
+    # Every slice specified: what is left is the delta's own checks (no spec-delta.md yet here).
+    assert answer.id == "specified.delta" and answer.outcome.unit is None
+    assert "docs/spec/**" not in (answer.outcome.read or [])
+    assert "docs/spec/**" not in (answer.outcome.write or [])
 
 
 def _analyzed(tmp_path: Path, repo_root: Path, change_id: str, title: str) -> MockChangeBuilder:

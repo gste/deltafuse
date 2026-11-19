@@ -1,4 +1,8 @@
-"""Read-only board snapshot for fuse-map (FM-001). No product writes, no check-gate."""
+"""Read-only board snapshot for fuse-map (FM-001). No product writes.
+
+Schema 2 (3.4 П9): a card's column is the last gate its Change's records hold, folded
+(core/gates.py) - no status is stored to read. `opened` holds a Change no gate is recorded for.
+"""
 
 from __future__ import annotations
 
@@ -10,43 +14,22 @@ from typing import Any
 import yaml
 
 from deltafuse.core.frontmatter import parse_frontmatter
-from deltafuse.core.fsm import VALID_CHANGE_STATUSES, find_repo_root
+from deltafuse.core.fsm import find_repo_root
+from deltafuse.core.gates import GATE_STEP, GATES
 
-BOARD_SCHEMA_VERSION = 1
+BOARD_SCHEMA_VERSION = 2
+OPENED = "opened"
 
-# Happy-path geometry for the pinned lifecycle. Independent of which Changes exist.
-# Terminals (archived, rejected, duplicate, superseded, not-reproduced) are omitted.
+# The pinned lifecycle's geometry: a column per gate, and the step that records it.
 BOARD_LAYOUT: dict[str, Any] = {
-    "columns": [
-        {"id": "normalized", "statuses": ["normalized"]},
-        {"id": "analyzed", "statuses": ["analyzing", "blocked-on-decision", "analyzed"]},
-        {"id": "specified", "statuses": ["specification-proposed", "specified"]},
-        {"id": "decomposed", "statuses": ["decomposed"]},
-        {"id": "declared", "statuses": ["declaring", "declared"]},
-        {"id": "implemented", "statuses": ["implementing", "implemented"]},
-        {"id": "converged", "statuses": ["verifying", "converged"]},
-    ],
+    "columns": [{"id": OPENED, "gate": None}] + [{"id": gate, "gate": gate} for gate in GATES],
     "steps": [
-        {"id": "intake", "to": "normalized"},
-        {"id": "analyze", "from": "normalized", "to": "analyzed"},
-        {"id": "specify", "from": "analyzed", "to": "specified"},
-        {"id": "decompose", "from": "specified", "to": "decomposed"},
-        {"id": "declare", "from": "decomposed", "to": "declared"},
-        {"id": "implement", "from": "declared", "to": "implemented"},
-        {"id": "verify", "from": "implemented", "to": "converged"},
-        {"id": "archive", "from": "converged"},
-    ],
+        {"id": GATE_STEP[gate], **({"from": prev} if prev else {}), "to": gate}
+        for prev, gate in zip([None, *GATES[:-1]], GATES)
+    ] + [{"id": "archive", "from": GATES[-1]}],
 }
-
-BOARD_TERMINAL_STATUSES = frozenset(
-    {
-        "archived",
-        "rejected",
-        "duplicate",
-        "superseded",
-        "not-reproduced",
-    }
-)
+# The intake step starts from `opened`.
+BOARD_LAYOUT["steps"][0]["from"] = OPENED
 
 _CARD_ID_PREFIX = "CHG-"
 
@@ -59,43 +42,14 @@ def board_layout() -> dict[str, Any]:
     return copy.deepcopy(BOARD_LAYOUT)
 
 
-def layout_status_index(layout: dict[str, Any] | None = None) -> dict[str, str]:
-    """Map change.yaml status -> column id. Raises BoardError on duplicates."""
-    columns = (layout or BOARD_LAYOUT).get("columns") or []
-    index: dict[str, str] = {}
-    for column in columns:
-        if not isinstance(column, dict):
-            continue
-        col_id = column.get("id")
-        statuses = column.get("statuses") or []
-        if not isinstance(col_id, str) or not isinstance(statuses, list):
-            continue
-        for status in statuses:
-            if not isinstance(status, str):
-                continue
-            if status in index:
-                raise BoardError(
-                    f"Layout lists status {status!r} in both {index[status]!r} and {col_id!r}"
-                )
-            index[status] = col_id
-    return index
-
-
 def validate_board_layout(layout: dict[str, Any] | None = None) -> list[str]:
-    """Return layout errors. Empty list means the snapshot geometry is emit-safe."""
-    errors: list[str] = []
-    try:
-        index = layout_status_index(layout)
-    except BoardError as ex:
-        return [str(ex)]
-    happy = VALID_CHANGE_STATUSES - BOARD_TERMINAL_STATUSES
-    missing = sorted(happy - set(index))
-    if missing:
-        errors.append(f"Layout is missing happy-path statuses: {missing}")
-    leaked = sorted(set(index) & BOARD_TERMINAL_STATUSES)
-    if leaked:
-        errors.append(f"Layout must not list terminal statuses: {leaked}")
-    return errors
+    """Return layout errors. Empty list means the snapshot geometry is emit-safe: one column per
+    gate of the table, in its order, after `opened`."""
+    columns = [c.get("id") for c in (layout or BOARD_LAYOUT).get("columns") or [] if isinstance(c, dict)]
+    want = [OPENED, *GATES]
+    if columns != want:
+        return [f"Layout columns are {columns}, not the gates in order {want}"]
+    return []
 
 
 def _rel(root: Path, path: Path) -> str:
@@ -185,6 +139,8 @@ def _card_from_package(
     *,
     decisions_dir: Path,
 ) -> tuple[dict[str, Any] | None, str | None]:
+    from deltafuse.core.gates import fold
+
     change_file = change_path / "change.yaml"
     try:
         data = yaml.safe_load(change_file.read_text(encoding="utf-8"))
@@ -194,20 +150,22 @@ def _card_from_package(
         return None, f"Skipped unreadable package {change_path.name}: change.yaml is not a mapping"
     change_id = data.get("id")
     if not isinstance(change_id, str) or not change_id.startswith(_CARD_ID_PREFIX):
-        return None, f"Skipped package {change_path.name}: missing CHG-* id"
+        return None, f"Skipped package {change_id or change_path.name}: missing CHG-* id"
     title = data.get("title")
     if not isinstance(title, str):
         title = change_id
-    status = data.get("status")
-    if not isinstance(status, str) or not status:
-        return None, f"Skipped package {change_id}: missing status"
     route = data.get("route")
     if route not in {"code", "docs", "ops"}:
         route = "code"
-    return {
+    state = fold(change_path)
+    if state.chain_errors:
+        return None, f"Skipped package {change_id}: its journal is damaged"
+    gate = state.last_gate
+    card: dict[str, Any] = {
         "id": change_id,
         "title": title,
-        "status": status,
+        "column": gate or OPENED,
+        "gate": gate,
         "route": route,
         "path": _rel(product_root, change_path),
         "blocked_decisions": _proposed_decision_ids(change_id, decisions_dir),
@@ -215,7 +173,11 @@ def _card_from_package(
         "task_count": _count_files(change_path / "tasks", "*.md"),
         "has_red": _has_yaml(change_path / "evidence" / "red"),
         "has_green": _has_yaml(change_path / "evidence" / "green"),
-    }, None
+    }
+    if state.closed is not None or state.archived is not None:
+        act = (state.archived or state.closed or {}).get("act") or {}
+        card["closed"] = str(act.get("reason") or act.get("status") or ("converged" if gate == GATES[-1] else "closed"))
+    return card, None
 
 
 def _product_block(
@@ -248,7 +210,7 @@ def build_board_snapshot(
     *,
     include_archive: bool = False,
 ) -> dict[str, Any]:
-    """Read-only projection. Does not write product files or run check-gate."""
+    """Read-only projection. Does not write product files."""
     layout_errors = validate_board_layout()
     if layout_errors:
         raise BoardError("; ".join(layout_errors))

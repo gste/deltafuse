@@ -616,14 +616,14 @@ def _walk_gates_after_gap(change_dir: Path) -> list[str]:
     walking `decomposed` and `declaring` on the old tasks closed Decompose before it could give
     that slice its task, which then could never be declared (df-gates #5).
     """
-    from deltafuse.core.queue import slices_without_tasks
+    from deltafuse.core.gates import Ctx, _decomposed_tasks
 
     product_root = find_repo_root(change_dir)
     change_id = _change_id_from_dir(change_dir) or change_dir.name
     reopen = open_gap_reopen(change_dir, until_gate="converged")
     if reopen is None:
         return []
-    if reopen.get("gap") == "tasks-missing" and slices_without_tasks(change_dir):
+    if reopen.get("gap") == "tasks-missing" and _decomposed_tasks(Ctx(change_dir)) is not None:
         return []
     walked: list[str] = []
     for gate in ("decomposed", "declaring", "implemented"):

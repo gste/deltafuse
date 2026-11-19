@@ -136,7 +136,7 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
     )
 
     errs = check_gate(change_dir, "analyzed")
-    assert any("blocked-on-decision" in e and "DEC-0001" in e for e in errs)
+    assert any("'proposed' status" in e and "DEC-0001" in e for e in errs)
 
     dec_file.write_text(
         "---\n"
@@ -366,8 +366,8 @@ def test_specified_rejects_normalized_status(tmp_path: Path, repo_root: Path):
     cdata = yaml.safe_load(cfile.read_text(encoding="utf-8"))
     cdata["status"] = "normalized"
     cfile.write_text(yaml.safe_dump(cdata, sort_keys=False), encoding="utf-8")
-    errs = check_gate(builder.change_dir, "specified")
-    assert any("status must be 'specified' or 'specification-proposed'" in e for e in errs)
+    # 3.4 П9: the gate reads the records, not change.yaml's status: the hand-set one changes nothing.
+    assert check_gate(builder.change_dir, "specified") == []
 
 
 def test_specified_rejects_missing_usage_stats_file(tmp_path: Path, repo_root: Path):
@@ -454,7 +454,9 @@ def test_targeting_accepts_already_green(tmp_path: Path, repo_root: Path):
         red,
         tmp_path,
     )
-    assert check_gate(builder.change_dir, "declaring") == []
+    # 3.4 П9: the Red stands; the task still promises a delta, which the human settles.
+    errors = check_gate(builder.change_dir, "declaring")
+    assert len(errors) == 1 and "declared.contradiction (TASK-001)" in errors[0], errors
 
 
 def test_already_green_red_cannot_carry_the_implemented_gate(
@@ -494,9 +496,10 @@ def test_already_green_red_cannot_carry_the_implemented_gate(
     assert red.payload["result"] == "already-green"
     set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
     builder._core_advance("declaring")
-    # Declare's own gate still accepts the observation - it is a legal Declare
-    # outcome (docs/workflow.md), just a stopping one.
-    assert check_gate(builder.change_dir, "declaring") == []
+    # Declare's own gate accepts the observation - a legal Declare outcome (docs/workflow.md), just
+    # a stopping one: 3.4 П9 names the stop, the human's contradiction to settle.
+    errors = check_gate(builder.change_dir, "declaring")
+    assert len(errors) == 1 and "declared.contradiction (TASK-001)" in errors[0], errors
 
     run_evidence(
         builder.change_dir,
@@ -612,7 +615,7 @@ def test_implemented_rejects_stale_green_after_spec_change(tmp_path: Path, repo_
     spec = tmp_path / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-STALE\n", encoding="utf-8")
     errs = check_gate(builder.change_dir, "implemented")
-    assert any("stale evidence" in e for e in errs)
+    assert any("implemented.current (TASK-001)" in e and "record it again on the current tree" in e for e in errs), errs
 
     from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
     fresh = compute_product_baseline_revision(tmp_path)
@@ -868,8 +871,8 @@ def test_analyze_gate_waits_for_the_full_set(tmp_path: Path, repo_root: Path):
     assert "routing.yaml" not in missing_analyze_artifacts(builder.change_dir)
     assert missing_analyze_artifacts(builder.change_dir) == ["slices/", "coverage.yaml"]
     errs = check_gate(builder.change_dir, "analyzed")
-    assert any("slice file" in e for e in errs)
-    assert any("coverage.yaml is missing" in e for e in errs)
+    assert any("analyzed.slices (system.core)" in e for e in errs), errs
+    assert any("coverage cannot be derived" in e for e in errs), errs
 
     builder.step_analyze()
     assert check_gate(builder.change_dir, "analyzed") == []
@@ -925,7 +928,7 @@ def test_auto_accept_decisions_does_not_bypass_human_gate(tmp_path: Path, repo_r
         encoding="utf-8",
     )
     errs = check_gate(builder.change_dir, "analyzed")
-    assert any("blocked-on-decision" in e and "DEC-0002" in e for e in errs)
+    assert any("'proposed' status" in e and "DEC-0002" in e for e in errs)
 
 
 def test_analyzed_accepts_o1_e1_claims(tmp_path: Path, repo_root: Path):
@@ -1023,7 +1026,7 @@ def test_code_route_still_requires_regression(tmp_path: Path, repo_root: Path):
     )
     shutil.rmtree(builder.change_dir / "evidence" / "regression")
     errs = check_gate(builder.change_dir, "implemented")
-    assert any("Regression evidence" in e for e in errs)
+    assert any("implemented.regression (TASK-001)" in e for e in errs), errs
 
 
 def test_ops_route_writes_ops_files_not_src(tmp_path: Path, repo_root: Path):
@@ -1267,8 +1270,7 @@ def test_declaring_gate_needs_every_task_declared(tmp_path: Path, repo_root: Pat
     declared."""
     builder = _two_tasks(tmp_path, repo_root, "CHG-703").step_declare("TASK-001")
     errors = check_gate(builder.change_dir, "declaring")
-    assert any("task TASK-002 is 'pending'" in e for e in errors), errors
-    assert any("task TASK-002 has no red evidence" in e for e in errors), errors
+    assert any("declared.red (TASK-002)" in e for e in errors), errors
     assert not any("TASK-001" in e for e in errors), errors
 
     builder.step_declare("TASK-002")
@@ -1288,9 +1290,8 @@ def test_implemented_gate_needs_every_task_implemented(tmp_path: Path, repo_root
     builder = _two_tasks(tmp_path, repo_root, "CHG-705").step_declare("TASK-001").step_declare("TASK-002")
     builder.step_implement("TASK-001")
     errors = check_gate(builder.change_dir, "implemented")
-    assert any("task TASK-002 is 'declared'" in e for e in errors), errors
-    assert any("task TASK-002 has no green evidence" in e for e in errors), errors
-    assert any("task TASK-002 has no regression evidence" in e for e in errors), errors
+    assert any("implemented.green (TASK-002)" in e for e in errors), errors
+    assert any("implemented.regression (TASK-002)" in e for e in errors), errors
 
 
 def test_implemented_gate_names_unfinished_tasks_before_stale_evidence(tmp_path: Path, repo_root: Path):
@@ -1304,8 +1305,10 @@ def test_implemented_gate_names_unfinished_tasks_before_stale_evidence(tmp_path:
     core.write_text((core.read_text(encoding="utf-8") if core.is_file() else "") + "# TASK-002 work\n", encoding="utf-8")
 
     errors = check_gate(builder.change_dir, "implemented")
-    assert "task TASK-002 is 'declared'" in errors[0], errors
-    assert not any("stale evidence" in e for e in errors), errors
+    # 3.4 П9: the hiding of stale evidence is the order of the table - every task's Green first.
+    assert "implemented.green (TASK-002)" in errors[0], errors
+    stale = [i for i, e in enumerate(errors) if "implemented.current (TASK-001)" in e]
+    assert stale and stale[0] > 0, errors
 
 
 def test_check_gate_refuses_an_unknown_gate_as_advance_does(tmp_path: Path, repo_root: Path):

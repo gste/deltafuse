@@ -272,7 +272,11 @@ def _task_path_lists(product_root: Path, item: WorkItem) -> tuple[list[str], lis
             base_meta, _ = parse_frontmatter(declared)
         except Exception:
             base_meta = {}
-        if isinstance(base_meta, dict) and base_meta.get("status") not in (None, "pending"):
+        # Declared at the base: its Red record was there (3.4 П9 - a task holds no status).
+        red_at_base = bool(item.path and item.task) and _git_bytes(
+            product_root, ENVELOPE_BASE.get(), f"{posix_relpath(item.path)}/evidence/red/{item.task}.yaml"
+        ) is not None
+        if isinstance(base_meta, dict) and red_at_base:
             fixed.append(declared)
     # FW-3: and the paths Decompose left it with, whatever its status - a task still pending in a
     # Change past Decompose took new paths from its working file.
@@ -642,51 +646,41 @@ def hand_written_errors(
     ]
 
 
-_GATE_STEP = {spec["gate"]: step for step, spec in STEP_CONTRACTS.items()}
 _DECOMPOSE = STEP_ORDER.index("decompose")
 _TASK_STEPS = frozenset({"declare", "implement"})
 
 
 def last_gate(rows: list[dict[str, Any]]) -> str | None:
-    """The last gate a Change's records closed (`intake` after a `decide --gap`)."""
-    out: str | None = None
-    for row in rows:
-        gate = (row.get("act") or {}).get("gate")
-        if row.get("kind") == "transition" and gate in _GATE_STEP:
-            out = gate
-        else:
-            out = rewind_gate(row) or out
-    return out
+    """The last gate a Change's records hold now, folded (core/gates.py): a later verdict's
+    `void_from` drops the gates from it on (`intake` after a reopened gap)."""
+    from deltafuse.core.gates import fold_rows
+
+    return fold_rows(rows, "").last_gate
 
 
 def rewind_gate(entry: dict[str, Any]) -> str | None:
-    """The gate a rewind record takes its Change back to, or None for any other record.
+    """The last gate a voiding verdict leaves standing, or None for any other record.
 
-    - a reopened gap (`decide --gap`): back to Analyze - the chain goes on from the step after
-      intake (2026-10-27: committed at the reopen, the gap pass's routing read as outside the
-      Specify envelope, the chain since base having gone backwards).
-    - a rejected accepted specification (R8): back to `analyzed` - Specify proposes again.
-    - a task reopened after the `implemented` gate: back to `declared`, the state the
-      `declaring` gate leaves.
-
-    What marks them is defined once, in core/transitions.py, where the chain replays them.
+    - a reopened gap: back to Analyze - `intake` stands (2026-10-27: committed at the reopen, the
+      gap pass's routing read as outside the Specify envelope, the chain since base having gone
+      backwards).
+    - a rejected specification (R8, decision 4): `analyzed` stands - Specify runs again.
+    - a reopened task: `decomposed` stands - the task is declared again.
     """
-    from deltafuse.core.transitions import REWIND_SPEC_REJECTED, REWIND_TASK_REOPEN, rewind_of
+    from deltafuse.core.gates import GATES, void_from_of
 
-    rewind = rewind_of(entry)
-    if rewind is None:
+    gate = void_from_of(entry)
+    if gate is None:
         return None
-    if rewind == REWIND_SPEC_REJECTED:
-        return "analyzed"
-    if rewind == REWIND_TASK_REOPEN:
-        return "declaring"
-    return "intake"
+    return GATES[GATES.index(gate) - 1]
 
 
 def _step_after(gate: str | None) -> int:
+    from deltafuse.core.gates import GATE_STEP
+
     if gate is None:
         return 0
-    return min(STEP_ORDER.index(_GATE_STEP[gate]) + 1, len(STEP_ORDER) - 1)
+    return min(STEP_ORDER.index(GATE_STEP[gate]) + 1, len(STEP_ORDER) - 1)
 
 
 def decompose_closed(product_root: Path, change_id: str) -> str | None:
@@ -764,7 +758,7 @@ def task_at_decompose(
         return False, None  # Decompose is open: tasks are being written now
     digest = None
     for row in rows:
-        if row.get("kind") == "transition" and (row.get("act") or {}).get("gate") == "decomposed":
+        if row.get("kind") in ("gate", "transition") and (row.get("act") or {}).get("gate") == "decomposed":
             digest = row.get("digest") if isinstance(row.get("digest"), str) else digest
     if digest is None:
         return False, None  # no decomposed record to date it by: receipt_chain_errors' business
@@ -905,6 +899,9 @@ def unreachable_green_errors(change_path: Path) -> list[str]:
             if g not in declare and not g.replace("\\", "/").startswith("docs/")
         ]
     tasks = {str(meta.get("id") or tf.stem): meta for tf, meta in iter_frontmatter(tasks_dir)}
+    from deltafuse.core.gates import closed_tasks
+
+    closed = closed_tasks(change_path)
 
     def owns_product(tid: str) -> bool:
         paths = [str(p) for p in tasks.get(tid, {}).get("allowed_paths") or []]
@@ -926,7 +923,7 @@ def unreachable_green_errors(change_path: Path) -> list[str]:
     errors: list[str] = []
     for tid, meta in tasks.items():
         delta = str(meta.get("requirement_delta") or "").strip().lower()
-        if delta in {"", "none"} or meta.get("status") in {"cancelled", "superseded"}:
+        if delta in {"", "none"} or tid in closed:
             continue
         if owns_product(tid) or depends_on_product(tid):
             continue
@@ -980,7 +977,8 @@ def archive_move_judge(product_root: Path, *, base: str | None, head: str | None
     """Whether a missing file of a Change was moved by `deltafuse archive`, not deleted.
 
     True for `docs/changes/<dir>/<file>` absent from the judged tree when the Change that held it
-    at the base is archived there (same id, status `archived`) and the archive holds `<file>`."""
+    at the base is archived there (same id, its journal holds the `archive` record) and the archive
+    holds `<file>`."""
     root = Path(product_root)
     archives: dict[str, str] | None = None
 
@@ -1005,8 +1003,13 @@ def archive_move_judge(product_root: Path, *, base: str | None, head: str | None
                     data = yaml.safe_load((_bytes_at(root, name, head=head) or b"").decode("utf-8"))
                 except (UnicodeDecodeError, yaml.YAMLError):
                     continue
-                if isinstance(data, dict) and data.get("status") == "archived" and isinstance(data.get("id"), str):
-                    archives.setdefault(data["id"], "/".join(parts[:4]))
+                home = "/".join(parts[:4])
+                journal = receipts.parse_journal(
+                    (_bytes_at(root, f"{home}/{receipts.JOURNAL}", head=head) or b"").decode("utf-8", errors="replace")
+                )[0]
+                archived = any(row.get("kind") == "archive" for row in journal)
+                if isinstance(data, dict) and archived and isinstance(data.get("id"), str):
+                    archives.setdefault(data["id"], home)
         return archives
 
     def judge(raw: str) -> bool:
@@ -1462,7 +1465,7 @@ def git_dirty_paths(
 def step_base(product_root: Path, change_dir: Path) -> str | None:
     """The commit a Change's current step started from (df-leash #2), or None for HEAD.
 
-    The step started when its last step receipt (a `transition` or a `gap-reopen`) was written;
+    The step started when its last step record (a `gate`, or a verdict that voids gates) was written;
     the commit before the one that recorded that receipt is where the step's own commits begin.
     A Change with no such receipt started with the commit that added it. None when that commit
     is not made yet: the uncommitted diff is the whole step.
@@ -1476,7 +1479,7 @@ def step_base(product_root: Path, change_dir: Path) -> str | None:
         return None
     digest = None
     for row in receipts.records(change_dir):
-        if row.get("kind") == "transition" or rewind_gate(row):
+        if row.get("kind") in ("gate", "transition") or rewind_gate(row):
             digest = row.get("digest") if isinstance(row.get("digest"), str) else digest
     if digest:
         journal = (Path(change_dir).resolve() / receipts.JOURNAL).relative_to(root.resolve()).as_posix()

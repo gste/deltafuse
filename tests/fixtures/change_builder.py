@@ -386,9 +386,12 @@ class MockChangeBuilder:
                 "phase": "red",
                 "timestamp": "2026-09-05T12:00:00Z",
                 "command": "python -c \"from pathlib import Path; raise SystemExit(0 if Path('docs/spec/core.md').is_file() else 1)\"",
-                "exit_code": 0,
-                "result": "already-green",
-                "summary": "Spec file oracle already on disk",
+                # 3.4 П9: a task that promises a delta over an already-green Red is the human's
+                # contradiction (declared.contradiction); the docs task's Red fails until it is written.
+                "exit_code": 1,
+                "result": "expected-failure",
+                "failure_category": "missing-artifact",
+                "summary": "Spec section not written yet",
                 "changed_paths": ["docs/spec/core.md"],
                 "spec_status": "unchanged",
             }

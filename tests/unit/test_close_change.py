@@ -45,7 +45,8 @@ def test_a_hand_set_terminal_status_neither_archives_nor_lifts_the_upgrade_guard
     _set_status(change, "not-reproduced")
 
     assert any("hand-set terminal status" in e for e in receipt_chain_errors(tmp_path, change))
-    with pytest.raises(ArchivalError, match="not-reproduced"):
+    # 3.4 П9: the archive reads the records, not the status - no `converged` gate, no close verdict.
+    with pytest.raises(ArchivalError, match="converged` gate is not recorded"):
         archive_change(change, repo_root=tmp_path)
     assert change.is_dir()
     assert _active_change_ids(tmp_path) == ["CHG-401"]

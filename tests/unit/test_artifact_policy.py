@@ -121,10 +121,13 @@ def test_aw37_mismatched_change_id_rejected(tmp_path: Path):
 
 
 def test_aw37_invalid_or_invented_stage_rejected(tmp_path: Path):
-    """AW37-R2: Reject unknown or invalid lifecycle states such as invented-stage."""
+    """AW37-R2: Reject a Change whose stage cannot be read. 3.4 П9: the stage is folded from the
+    Change's journal, so a status (even an invented one) is ignored and a damaged journal is the
+    stage that cannot be read."""
     chg_dir = tmp_path / "docs" / "changes" / "CHG-905"
     chg_dir.mkdir(parents=True, exist_ok=True)
     (chg_dir / "change.yaml").write_text("id: CHG-905\nstatus: invented-stage\n", encoding="utf-8")
+    (chg_dir / "receipts.jsonl").write_text('{"v": 1, "seq": 7, "kind": "gate"}\n', encoding="utf-8")
 
     ctx = create_authorization_context(
         actor="worker",

@@ -156,10 +156,12 @@ def change_code_paths(product_root: Path, change_path: Path) -> list[str] | None
 def _declared_paths(change_path: Path) -> list[str]:
     """The allowed_paths of the Change's tasks that are not cancelled."""
     from deltafuse.core.frontmatter import iter_frontmatter
+    from deltafuse.core.gates import closed_tasks
 
+    cancelled = {tid for tid, why in closed_tasks(change_path).items() if why == "cancelled"}
     out: list[str] = []
     for _, meta in iter_frontmatter(change_path / "tasks"):
-        if meta.get("status") == "cancelled" or not isinstance(meta.get("allowed_paths"), list):
+        if meta.get("id") in cancelled or not isinstance(meta.get("allowed_paths"), list):
             continue
         out.extend(p for p in meta["allowed_paths"] if isinstance(p, str))
     return out

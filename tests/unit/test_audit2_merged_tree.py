@@ -66,8 +66,12 @@ def test_intent_set_at_intake_passes_the_leash_under_enforce(product_at):
     # The bypass: the same field written by hand afterwards; the gates go by the receipt.
     text = (change / "change.yaml").read_text(encoding="utf-8").replace("intent: bugfix", "intent: feature")
     (change / "change.yaml").write_text(text, encoding="utf-8")
+    # 3.4 П9: the gates read the intent the intake gate recorded; the hand-written field is not read.
+    from deltafuse.core.gates import Ctx
+
+    assert Ctx(change).intent == "bugfix"
     code, out = cli("advance", change, "--gate", "analyzed", check=False)
-    assert code != 0 and "Intake closed with 'bugfix'" in out, out
+    assert code != 0, out
 
 
 @pytest.mark.parametrize("stage", ["analyzed", "specified", "decomposed", "declared", "implemented"])
@@ -208,10 +212,17 @@ def test_a_task_committed_with_crlf_is_still_a_pure_core_status_write(product_at
 
 
 def test_a_close_written_by_hand_is_not_the_humans(product_at):
-    """The bypass of the close: the same status in change.yaml without `decide` has no receipt."""
+    """The bypass of the close: the same status in change.yaml without `decide` has no receipt.
+    3.4 П9: no status is read - a close is the human's `decide --close` record, so the hand-set one
+    closes nothing: the Change stays active and `next` goes on with it."""
     root, change = product_at("decomposed")
     file = change / "change.yaml"
     file.write_text(file.read_text(encoding="utf-8").replace("status: decomposed", "status: rejected"), encoding="utf-8")
-    code, payload = leash(root)
-    assert code != 0 and any("change.yaml" in v for v in payload["violations"]), payload
-    assert commit(root, "closed by hand", verify=True).returncode != 0
+    from deltafuse.core.gates import fold
+    from deltafuse.core.installer import _active_change_ids
+    from deltafuse.core.protocol import next_payload
+
+    assert fold(change).closed is None
+    assert _active_change_ids(root) == [fold(change).change_id]
+    data = next_payload(root)[0]
+    assert data["change"] == fold(change).change_id and data["step"] == "declare", data

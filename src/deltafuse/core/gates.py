@@ -420,13 +420,10 @@ def _stable_topological(graph: dict[str, list[str]], order: list[str]) -> list[s
 
 def _task_state(ctx: Ctx, task: str) -> str:
     """A task's state, computed (3.4 П9): no status is stored."""
-    verdict = ctx.state.task_verdict(task)
-    if verdict is not None and (verdict.get("act") or {}).get("status") == "cancelled":
-        return "cancelled"
-    meta = ctx.tasks.get(task, (None, {}))[1]
+    closed = ctx.cached("closed", lambda: closed_tasks(ctx.path))
+    if task in closed:
+        return closed[task]
     red = ctx.record("red", task)
-    if red is not None and red.get("result") == "already-green" and str(meta.get("requirement_delta") or "").strip().lower() == "none":
-        return "superseded"
     if task in ctx.state.blocked:
         return "blocked"
     if _implemented(ctx, task):
@@ -451,6 +448,36 @@ def _red_errors(ctx: Ctx, task: str) -> list[str]:
     from deltafuse.core.fsm import declared_red_errors
 
     return ctx.cached(f"red:{task}", lambda: declared_red_errors(ctx.path, task, ctx.root))
+
+
+def closed_tasks(change_dir: Path | str) -> dict[str, str]:
+    """Task id -> `cancelled` (the human's standing verdict) or `superseded` (an already-green Red on
+    a task that changes no requirement): the tasks no gate asks anything of. Cheap - no Red is judged."""
+    from deltafuse.core.frontmatter import iter_frontmatter
+
+    change_dir = Path(change_dir)
+    state = fold(change_dir)
+    out: dict[str, str] = {}
+    for _, meta in iter_frontmatter(change_dir / "tasks"):
+        tid = meta.get("id")
+        if not isinstance(tid, str):
+            continue
+        verdict = state.task_verdict(tid)
+        if verdict is not None and (verdict.get("act") or {}).get("status") == "cancelled":
+            out[tid] = "cancelled"
+            continue
+        red = _load_mapping(change_dir / "evidence" / "red" / f"{tid}.yaml")
+        if red is not None and red.get("result") == "already-green" and str(
+            meta.get("requirement_delta") or ""
+        ).strip().lower() == "none":
+            out[tid] = "superseded"
+    return out
+
+
+def task_states(change_dir: Path | str) -> dict[str, str]:
+    """Every task's computed state (section 3.3), in the order a Worker takes them."""
+    ctx = Ctx(change_dir)
+    return {tid: ctx.task_state(tid) for tid in ctx.tasks}
 
 
 def _specify_skipped(ctx: Ctx) -> bool:
@@ -779,7 +806,7 @@ def _specified_delta(ctx: Ctx) -> Outcome | None:
     found: list[str] = []
     if not ctx.delta.is_file():
         found.append("Gate specified: spec-delta.md is missing")
-    found += _validate_specified_live_spec(ctx.path, ctx.root, None, ctx.delta, SchemaRegistry())
+    found += _validate_specified_live_spec(ctx.path, ctx.root, ctx.delta, SchemaRegistry())
     return errors_of(found, "fix the specification delta", do=[_write(ctx, "spec-delta"), _done(ctx)],
                      read=list(_CLOSE_READ), write=list(_CLOSE_WRITE))
 
@@ -961,10 +988,10 @@ def _declared_paths(ctx: Ctx) -> Outcome | None:
 
 
 def _run_errors(ctx: Ctx, record: dict[str, Any], phase: str, label: str) -> list[str]:
-    from deltafuse.core.fsm import _ran_no_test
+    from deltafuse.core.fsm import _ran_no_test, _runner_errors
     from deltafuse.core.test_reports import suite_errors
 
-    found: list[str] = []
+    found: list[str] = [f"{label}: {e}" for e in _runner_errors(record, ctx.route, ctx.root)]
     if record.get("result") != "passed":
         found.append(f"{label}: {phase} evidence must have result 'passed' (got '{record.get('result')}')")
     if record.get("exit_code") != 0:
@@ -1069,9 +1096,10 @@ def _converged_run(ctx: Ctx) -> Outcome | None:
     if record.get("exit_code") != 0:
         found.append(f"verification evidence must have exit_code 0 (got {record.get('exit_code')})")
     if ctx.route == "code":
-        from deltafuse.core.fsm import _ran_no_test
+        from deltafuse.core.fsm import _ran_no_test, _runner_errors
         from deltafuse.core.test_reports import suite_errors
 
+        found += [f"evidence/verification/run.yaml: {e}" for e in _runner_errors(record, ctx.route, ctx.root)]
         found += _ran_no_test(record, "evidence/verification/run.yaml: verification")
         found += [f"evidence/verification/run.yaml: {e}"
                   for e in suite_errors("verification", record.get("command"), record.get("tests"), ctx.root)]
@@ -1312,4 +1340,33 @@ def gate_errors(change_dir: Path | str, gate: str) -> list[str]:
             out.extend(outcome.errors)
         else:
             out.append(f"{answer.id}: {outcome.instruction}")
+    return out
+
+
+def check_gate(change_dir: Path | str, gate: str, *, human: bool = True) -> list[str]:
+    """What stands between a gate and its record (the old `check-gate`'s question), from the table:
+    every unmet requirement but the step's own bit; ``human=False`` leaves out what only the human
+    supplies (the spec delta is checked before it is put in front of the human)."""
+    gate = _P1_GATE_NAMES.get(str(gate).lower(), str(gate).lower())
+    if gate not in GATES:
+        return [f"unknown gate '{gate}'; expected one of {list(GATES)}"]
+    ctx = Ctx(change_dir)
+    out: list[str] = []
+    for answer in gate_answers(ctx, gate):
+        if answer.ok or answer.requirement.bit:
+            continue
+        if not human and answer.owner == "human":
+            continue
+        outcome = answer.outcome
+        assert outcome is not None
+        unit = f" ({outcome.unit})" if outcome.unit else ""
+        if outcome.state == "human" and not outcome.errors:
+            # Worker-facing (A-11, B-7): the human decides; the Worker is pointed to `next`, never to
+            # the `decide` command it could run itself when no password is set.
+            out.append(f"Gate {gate}: {answer.id}{unit}: {outcome.instruction}; it waits for the human "
+                       "(Human Gate) - run `deltafuse next`")
+        elif outcome.errors:
+            out.extend(outcome.errors)
+        else:
+            out.append(f"Gate {gate}: {answer.id}{unit}: {outcome.instruction}")
     return out

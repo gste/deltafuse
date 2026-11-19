@@ -15,26 +15,34 @@ import yaml
 from deltafuse.core.fsm import change_test_ids, verification_coverage_errors
 
 
-def _task(change: Path, tid: str, status: str) -> None:
+def _task(change: Path, tid: str, delta: str = "added") -> None:
     (change / "tasks").mkdir(parents=True, exist_ok=True)
-    (change / "tasks" / f"{tid}.md").write_text(f"---\nid: {tid}\nstatus: {status}\n---\n", encoding="utf-8")
+    (change / "tasks" / f"{tid}.md").write_text(f"---\nid: {tid}\nrequirement_delta: {delta}\n---\n", encoding="utf-8")
 
 
-def _record(change: Path, phase: str, name: str, **tests: list[str]) -> None:
+def _record(change: Path, phase: str, name: str, result: str | None = None, **tests: list[str]) -> None:
     path = change / "evidence" / phase / f"{name}.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump({"tests": {"source": "junitxml", **tests}}), encoding="utf-8")
+    data: dict = {"tests": {"source": "junitxml", **tests}}
+    if result:
+        data["result"] = result
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
 
 
 def _change(tmp_path: Path) -> Path:
+    """3.4 П9: a task's state is computed - superseded by its already-green Red on no requirement
+    delta, cancelled by the human's `decide --task` verdict in the Change's journal."""
+    from tests.fixtures.change_builder import record
+
     change = tmp_path / "CHG-001"
-    _task(change, "TASK-001", "implemented")
-    _record(change, "red", "TASK-001", failed=["tests.test_stats::test_counts"], passed=[])
+    _task(change, "TASK-001")
+    _record(change, "red", "TASK-001", "expected-failure", failed=["tests.test_stats::test_counts"], passed=[])
     _record(change, "regression", "TASK-001", passed=["tests.test_limiter::test_old"])
-    _task(change, "TASK-002", "superseded")
-    _record(change, "red", "TASK-002", failed=[], passed=["tests.test_net::test_in_process"])
-    _task(change, "TASK-003", "cancelled")
-    _record(change, "red", "TASK-003", failed=["tests.test_dropped::test_x"], passed=[])
+    _task(change, "TASK-002", "none")
+    _record(change, "red", "TASK-002", "already-green", failed=[], passed=["tests.test_net::test_in_process"])
+    _task(change, "TASK-003")
+    _record(change, "red", "TASK-003", "expected-failure", failed=["tests.test_dropped::test_x"], passed=[])
+    record(change, "CHG-001", "decide", {"verdict": "task", "status": "cancelled", "id": "TASK-003"}, by="human")
     return change
 
 

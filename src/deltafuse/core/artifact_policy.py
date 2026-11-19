@@ -63,27 +63,6 @@ def _get_lock_hash(product_root: Path) -> str:
     return "sha256:" + hashlib.sha256(lock.read_bytes()).hexdigest()
 
 
-_VALID_CHANGE_STATUSES = {
-    "normalized",
-    "analyzing",
-    "blocked-on-decision",
-    "analyzed",
-    "specification-proposed",
-    "specified",
-    "decomposed",
-    "declaring",
-    "declared",
-    "implementing",
-    "implemented",
-    "verifying",
-    "converged",
-    "archived",
-    "rejected",
-    "duplicate",
-    "superseded",
-    "not-reproduced",
-}
-
 _INACTIVE_STAGES = {
     "archived",
     "halted",
@@ -136,15 +115,20 @@ def resolve_change_stage(product_root: Path | str, change_id: str | None) -> str
                 if not isinstance(file_cid, str) or not re.match(r"^CHG-[0-9]{3,}(-[a-z0-9-]+)?$", file_cid) or file_cid != change_id:
                     # Missing, null, empty, wrong type, or mismatched Change ID (no alternate-field fallback)
                     return "missing_change_authority"
-                status = data.get("status")
-                if not isinstance(status, str):
+                # 3.4 П9: the stage is folded from the Change's records, never read from a status.
+                from deltafuse.core.gates import fold
+
+                state = fold(cdir)
+                if state.chain_errors:
                     return "invalid_change_stage"
-                norm_status = status.strip().lower()
-                if norm_status in _INACTIVE_STAGES:
-                    return norm_status
-                if norm_status in _VALID_ACTIVE_STAGES:
-                    return norm_status
-                return "invalid_change_stage"
+                if state.archived is not None:
+                    return "archived"
+                if state.closed is not None:
+                    closed = str((state.closed.get("act") or {}).get("status") or "rejected")
+                    return closed if closed in _INACTIVE_STAGES else "rejected"
+                if not state.chain_errors and state.current is None:
+                    return "converged"
+                return "active"
             except Exception:
                 return "missing_change_authority"
         if "archive" in cdir.parts and cdir.is_dir():
