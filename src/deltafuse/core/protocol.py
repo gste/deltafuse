@@ -450,8 +450,214 @@ def ready_items(product_root: Path, only: Path | None = None) -> tuple[list[Any]
     return items, halted
 
 
+# --- done ----------------------------------------------------------------------------------------
+
+# What a Worker may answer with `done --blocked`: the oracle of a task it cannot make pass.
+BLOCKABLE = frozenset({"implemented.green", "implemented.regression", "implemented.current"})
+
+
+class Refused(Exception):
+    """`done` wrote nothing more and says why (exit 1)."""
+
+    def __init__(self, message: str, errors: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.errors = list(errors) if errors else [message]
+
+
+def _gate_act(ctx: gates.Ctx, gate: str) -> dict[str, Any]:
+    act: dict[str, Any] = {"gate": _JOURNAL_GATE.get(gate, gate), "held": [r.id for r in gates.TABLE[gate]]}
+    if gate == "intake":
+        # Intake's own facts, read by every later gate instead of change.yaml (FL-1); the
+        # specification as Intake left it is the record's `tree.spec`.
+        intent = (ctx.change_data or {}).get("intent")
+        act["intent"] = intent if isinstance(intent, str) else None
+    if gate == "specified" and ctx.specify_skipped:
+        act["skipped"] = True
+    return act
+
+
+# The name a gate is recorded under, while the journal is П1's (until step 6).
+_JOURNAL_GATE = {"declared": "declaring"}
+
+
+def _core_requirements(ctx: gates.Ctx, gate: str) -> None:
+    """What the Core owns in a gate, done before the gate is recorded (`*.coverage`, `.trace`)."""
+    from deltafuse.core.analyze import CoverageError, write_coverage
+
+    if gate in ("analyzed", "implemented", "converged") and (ctx.path / "routing.yaml").is_file():
+        try:
+            write_coverage(ctx.path, lock=False)
+        except CoverageError:
+            pass  # analyzed.coverage named it
+    if gate == "converged":
+        from deltafuse.core.transitions import _record_trace_warnings
+
+        _record_trace_warnings(ctx.path)
+
+
+def _record_gate(ctx: gates.Ctx, gate: str, *, by: str) -> dict[str, Any]:
+    from deltafuse.core.leash_run import leash_at_advance
+    from deltafuse.core.transitions import GATE_TARGETS, record_status_move
+
+    _core_requirements(ctx, gate)
+    # The write envelope is checked here, not left to a command the Worker may never run (audit
+    # F7): advisory reports, enforce refuses before any record.
+    leash = leash_at_advance(ctx.path, ctx.root)
+    if leash is not None and leash["mode"] == "enforce" and leash["violations"]:
+        raise Refused(
+            f"gate '{gate}' refused by the write leash (workflow.leash: enforce): " + "; ".join(leash["violations"]),
+            list(leash["violations"]),
+        )
+    act = _gate_act(ctx, gate)
+    copies: dict[str, str] = {}
+    if gate == "declared":
+        # The tasks' product files before Implement, copied into the Change: a reopened task is
+        # declared again against them (core/task_snapshot.py, ref-m04-363-2).
+        from deltafuse.core.task_snapshot import declaring_paths, record_declaring_snapshot
+
+        copies = record_declaring_snapshot(ctx.root, ctx.path)
+        act["copied"] = declaring_paths(ctx.path)
+    journal_gate = act["gate"]
+    return record_status_move(ctx.path, kind="transition", status=GATE_TARGETS[journal_gate], act=act,
+                              paths=copies, by=by)
+
+
+def record_gates(change_dir: Path, *, by: str = "worker") -> list[str]:
+    """While every requirement of the current gate holds: do its Core requirements, judge the write
+    leash, record the gate, go on - the one loop `done` and the human's acceptance share. The caller
+    holds the product mutation lock. Raises Refused when the leash (enforce) refuses a gate."""
+    recorded: list[str] = []
+    while True:
+        ctx = gates.Ctx(change_dir)
+        gate = ctx.state.current
+        if gate is None or ctx.state.chain_errors or ctx.state.closed is not None:
+            return recorded
+        if gates.first_unmet(ctx) is not None:
+            return recorded
+        _record_gate(ctx, gate, by=by)
+        recorded.append(gate)
+
+
+def _record_bit(ctx: gates.Ctx, answer: gates.Answer) -> str:
+    """The step's `done` (П1's storage: a `state` record the fold reads as the bit)."""
+    step = answer.requirement.step
+    unit = answer.outcome.unit if answer.outcome is not None else None
+    if step == "specify" and unit:
+        act: dict[str, Any] = {"artifact": "slice", "id": unit, "to": "specified"}
+    else:
+        act = {"artifact": "step", "step": step}
+    receipts.append(ctx.path, change=ctx.change_id, kind="state", act=act)
+    return f"done {step}" + (f" {unit}" if unit else "")
+
+
+def _record_blocked(ctx: gates.Ctx, answer: gates.Answer | None, why: str) -> str:
+    from deltafuse.core.fsm import frozen_oracle_errors
+    from deltafuse.core.transitions import green_attempt_error
+
+    if answer is None or answer.id not in BLOCKABLE or answer.outcome is None or not answer.outcome.unit:
+        named = answer.id if answer is not None else "none"
+        raise Refused(
+            f"`done --blocked` answers a task the Worker cannot implement against its declared oracle; the "
+            f"requirement now is {named}, not a task's Green: do what `deltafuse next` names"
+        )
+    task = answer.outcome.unit
+    red = ctx.path / "evidence" / "red" / f"{task}.yaml"
+    if red.is_file():
+        # Gemma 31B shakedown cls-g31-m03 (2026-10-06): the Worker rewrote a frozen test, Green was
+        # refused for it, and the task was then blocked as an "oracle mismatch". Blocked is judged
+        # on the oracle as declared.
+        changed = frozen_oracle_errors(red, ctx.root, f"Red of {task}")
+        if changed:
+            raise Refused(
+                f"task {task} cannot be blocked while its declared oracle is changed ({'; '.join(changed)}): "
+                "restore the tests as Red froze them, then block only if that declared oracle itself is wrong"
+            )
+    no_attempt = green_attempt_error(ctx.path, ctx.root, task)
+    if no_attempt:
+        raise Refused(no_attempt)
+    receipts.append(ctx.path, change=ctx.change_id, kind="state",
+                    act={"artifact": "task", "id": task, "to": "blocked", "why": why.strip()})
+    return f"blocked {task}"
+
+
+def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, Any], int]:
+    """`deltafuse done <change>`: record what now holds; answer as `next` does for the Change.
+
+    Exit 0: something was recorded, or the next requirement is the Worker's work still ahead;
+    1: nothing was recorded and the first requirement has errors, or is the human's; 2 (raised as
+    ProtocolError): the product or the Change cannot be moved."""
+    from deltafuse.core.artifact_lock import ProductMutationLock
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.lock import product_pin_errors
+
+    change_dir = Path(start).resolve()
+    if not (change_dir / "change.yaml").is_file():
+        raise ProtocolError(f"not a Change directory (no change.yaml): {change_dir}")
+    root = find_repo_root(change_dir)
+    pin = product_pin_errors(root)
+    if pin:
+        raise ProtocolError("the product's lock does not match: " + "; ".join(pin))
+    recorded: list[str] = []
+    refused: list[str] = []
+    with ProductMutationLock(root):
+        state = gates.fold(change_dir)
+        if state.chain_errors:
+            raise ProtocolError(f"the journal of {state.change_id} is damaged: " + "; ".join(state.chain_errors[:3]))
+        if state.archived is not None or state.closed is not None or state.current is None:
+            recorded += _finish_close(change_dir, state)
+            if not recorded:
+                raise ProtocolError(f"{state.change_id} is closed")
+        else:
+            ctx = gates.Ctx(change_dir, state=state)
+            answer = gates.first_unmet(ctx)
+            try:
+                if blocked is not None:
+                    if not blocked.strip():
+                        raise Refused("`done --blocked` needs the reason: --blocked \"<why>\"")
+                    recorded.append(_record_blocked(ctx, answer, blocked))
+                else:
+                    if answer is not None and answer.requirement.bit and answer.outcome is not None \
+                            and answer.outcome.state == "missing":
+                        recorded.append(_record_bit(ctx, answer))
+                    recorded += [f"gate {g}" for g in record_gates(change_dir)]
+                    if gates.fold(change_dir).current is None:
+                        recorded += _finish_close(change_dir, gates.fold(change_dir))
+            except Refused as ex:
+                refused = ex.errors
+    if (change_dir / "change.yaml").is_file():
+        data, _ = next_payload(change_dir)
+    else:
+        data = {"schema_version": SCHEMA_VERSION, "change": state.change_id, "path": None, "gate": None,
+                "step": None, "skill": None, "skill_path": None, "requirement": None,
+                "instruction": f"{state.change_id} converged and is archived", "errors": [], "read": [],
+                "write": [], "do": [], "halt": None, "waiting": [], "warnings": []}
+    data["recorded"] = recorded
+    if refused:
+        data["errors"] = refused + list(data.get("errors") or [])
+    if recorded and not refused:
+        return data, EXIT_WORK
+    req = data.get("requirement") or {}
+    if refused or data.get("errors") or req.get("owner") == "human" or (data.get("halt") or {}).get("kind") not in (None, "done"):
+        return data, EXIT_HALT
+    return data, EXIT_WORK
+
+
+def _finish_close(change_dir: Path, state: gates.Fold) -> list[str]:
+    """Move a converged or closed Change to the archive (the П1 archiver until the switch)."""
+    from deltafuse.core.archiver import ArchivalError, archive_change
+
+    if Path(change_dir).parent.name != "changes" or "archive" in Path(change_dir).parts[-4:-1]:
+        return []
+    try:
+        dest = archive_change(change_dir)
+    except ArchivalError as ex:
+        raise Refused(str(ex)) from ex
+    return [f"archive {receipts.rel_to(gates.Ctx(dest).root, dest)}"]
+
+
 __all__ = [
     "EXIT_HALT", "EXIT_UNREADABLE", "EXIT_WORK", "ProtocolError", "SCHEMA_VERSION", "Selection", "explain",
     "next_payload", "payload", "ready_items", "render_explain", "render_text", "select_change", "selections",
+    "done", "record_gates", "Refused",
 ]
 

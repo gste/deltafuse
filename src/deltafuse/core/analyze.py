@@ -530,7 +530,7 @@ def claim_trace_warnings(change_path: Path | str) -> list[str]:
     return warnings
 
 
-def write_coverage(change_path: Path | str) -> Path:
+def write_coverage(change_path: Path | str, *, lock: bool = True) -> Path:
     """Write coverage.yaml via validated internal serialization and ProductMutationLock. Does not set Change status or touch spec/code."""
     from deltafuse.core.artifact_codec import strict_encode_yaml
     from deltafuse.core.artifact_lock import ProductMutationLock
@@ -552,7 +552,10 @@ def write_coverage(change_path: Path | str) -> Path:
     content_bytes = content_str.encode("utf-8")
 
     from deltafuse.core.artifact_storage import atomic_create, atomic_replace
-    with ProductMutationLock(product_root):
+    import contextlib
+
+    # `lock=False`: the caller holds the product mutation lock already (`done` recording a gate).
+    with ProductMutationLock(product_root) if lock else contextlib.nullcontext():
         if dest.is_file():
             atomic_replace(dest, content_bytes)
         else:

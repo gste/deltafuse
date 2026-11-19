@@ -471,6 +471,16 @@ def _main(argv: list[str] | None = None) -> int:
         help="With a Change directory: every gate and each requirement's answer (read only)",
     )
 
+    done_parser = subparsers.add_parser(
+        "done", help="Record what now holds for the Change: the step's done, then each gate whose requirements hold"
+    )
+    done_parser.add_argument("change_path", help="Path to the Change directory")
+    done_parser.add_argument(
+        "--blocked", default=None, metavar="WHY",
+        help="The task the Worker is on cannot be made to pass its declared oracle: say why; the human answers",
+    )
+    done_parser.add_argument("--json", action="store_true", help="Write the answer as JSON (next's schema 2 + recorded)")
+
     decide_parser = subparsers.add_parser(
         "decide", help="Apply a Human Gate choice after the human answers (no LLM, no auto-accept)"
     )
@@ -822,6 +832,29 @@ def _main(argv: list[str] | None = None) -> int:
             print(json.dumps(data, ensure_ascii=False, indent=2))
         else:
             # FW-13: every text mode says what the --json answer carries in `warnings`, on stderr.
+            for warning in data.get("warnings") or []:
+                print(f"deltafuse: warning: {warning}", file=sys.stderr)
+            print(render_text(data))
+        return code
+
+    elif args.command == "done":
+        from deltafuse.core.protocol import ProtocolError, done, render_text
+
+        target = Path(args.change_path)
+        try:
+            data, code = done(target, blocked=args.blocked)
+        except ProtocolError as ex:
+            return _fail(target, "done refused", ex, 2, cmd="done")
+        requirement = data.get("requirement") or {}
+        _journal(
+            target, cmd="done", ok=code == 0, recorded=list(data.get("recorded") or []),
+            gate=data.get("gate"), requirement=requirement.get("id"), owner=requirement.get("owner"),
+            halt=(data.get("halt") or {}).get("kind"), errors=list(data.get("errors") or []),
+            n_errors=len(data.get("errors") or []), **({"blocked": True} if args.blocked is not None else {}),
+        )
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
             for warning in data.get("warnings") or []:
                 print(f"deltafuse: warning: {warning}", file=sys.stderr)
             print(render_text(data))

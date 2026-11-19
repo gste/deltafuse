@@ -31,10 +31,11 @@ GATE_STAGE = {
 # The commands that close or preview a gate. Workers close gates with `advance` (one call,
 # check and stamp); until 3.3.9 only `check-gate` was read here, so gate retries (bench T3)
 # read 0 for every Worker that followed the skills.
-GATE_CMDS = frozenset({"check-gate", "advance"})
+GATE_CMDS = frozenset({"check-gate", "advance", "done"})
 
 WORKER_CMDS = (
     "next",
+    "done",
     "advance",
     "check-gate",
     "evidence",
@@ -206,7 +207,10 @@ HUMAN_WAIT_MARKERS = (
 
 
 def waits_for_human(event: dict[str, Any]) -> bool:
-    """True when every error of a refused gate is the human's verdict."""
+    """True when a refused gate only waits for the human: `done` says so by the owner of the
+    requirement it stopped at (3.4 П9); `advance`/`check-gate` journals by their error texts."""
+    if str(event.get("cmd") or "") == "done":
+        return not event.get("ok") and event.get("owner") == "human"
     if str(event.get("cmd") or "") not in GATE_CMDS or event.get("ok"):
         return False
     errors = [str(e) for e in (event.get("errors") or [])]
