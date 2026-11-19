@@ -84,13 +84,9 @@ SPEC_WRITE_GLOBS = ("docs/spec/**",)
 # R5) are the product's layout: core/product_layout.py, one definition for the leash, the Red
 # freeze, stale evidence and the context budget (audit 2026-11-17, S2).
 CHANGE_ARTIFACT_GLOB = "docs/changes/**"
-# DF3-007: Core journals change only through the deltafuse CLI. The journals a
-# lifecycle step legitimately appends to are verified; the trust roots never
-# belong in a Worker diff.
-CORE_JOURNALS = frozenset({"transitions.jsonl"})
-# 3.3's gate journal and its head: nothing writes them since the human's verdicts are records of
-# their Change (3.4 П1); `init --force` moves them to docs/archive/legacy-3.3/.
-LEGACY_CORE_FILES = frozenset({"gate-journal.jsonl", "journal-head"})
+# DF3-007: the Core's records change only through the deltafuse CLI: a Change's journal, its
+# manifests and declaring copies, and the product-level records in .deltafuse/receipts/ are judged
+# by core_record_errors (3.4 П1); the shared 3.3 journals are gone (`init --force` moves them).
 # gate-password.yaml: a Worker that replaced the hash with its own password, or
 # deleted it, could answer the Human Gate itself.
 # bench.yaml: the bench's seed-integrity trust root - score.py reads
@@ -98,22 +94,12 @@ LEGACY_CORE_FILES = frozenset({"gate-journal.jsonl", "journal-head"})
 # erases the Worker's own premature src/ edits (bench mutant M08) and every check
 # downstream still reads green. Written by the bench harness that initializes the
 # product (deltafuse-bench's init_product), never by the Worker.
-CORE_OWNED = CORE_JOURNALS | LEGACY_CORE_FILES | {"gate-password.yaml", "bench.yaml"}
+# The shared 3.3 journals: nothing reads or writes them; their names stay the Core's, and only
+# `init --force` removes them (moved to docs/archive/legacy-3.3/, its record vouches for the removal).
+LEGACY_CORE_FILES = frozenset({"transitions.jsonl", "gate-journal.jsonl", "journal-head"})
+CORE_OWNED = LEGACY_CORE_FILES | {"gate-password.yaml", "bench.yaml"}
 # Who legitimately writes a Core-owned file that is not a journal.
 CORE_OWNED_WRITER = {"bench.yaml": "the bench harness that initialized this product"}
-# Receipt kinds the Core appends to transitions.jsonl: `advance` (transition),
-# `decide` unblocking a Change (unblock), `deltafuse state` (artifact-status).
-# `capability-draft`: `deltafuse capability propose` adding a draft to the
-# catalog in Analyze (q8 decision). `gap-reopen`: `decide --gap` sending a Change
-# back to Analyze (transitions.GAP_REOPEN_KIND; 3.3.8 wrote it and left it out here).
-# `capability-active`: `decide --spec --status accepted` making the drafts the accepted
-# specification routes into active (audit 3, A-4).
-CORE_RECEIPT_KINDS = frozenset(
-    {"transition", "unblock", "artifact-status", "capability-draft", "capability-active", "gap-reopen"}
-)
-
-
-
 OUTSIDE_CODE_ROOTS = (
     " (it lies outside the product's code roots: a Change writes it only when the human names it in "
     "`workflow.code_roots`; build output and caches belong in .gitignore)"
@@ -451,19 +437,6 @@ def path_in_envelope(rel_path: str, write_globs: list[str]) -> bool:
 def is_exempt_path(rel_path: str) -> bool:
     """A path the leash does not judge (R5): the layout's exempt list, nothing else."""
     return product_layout_module.is_exempt_path(rel_path)
-
-
-def _json_rows(lines: list[str]) -> list[dict[str, Any]]:
-    """The JSON objects among journal lines; any other line is skipped."""
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(entry, dict):
-            rows.append(entry)
-    return rows
 
 
 _RED_RECORD = re.compile(r"^docs/changes/[^/]+/evidence/red/(?P<task>[^/]+)\.yaml$")
@@ -967,17 +940,6 @@ def unreachable_green_errors(change_path: Path) -> list[str]:
     return errors
 
 
-def _nonempty_lines(text: str | None) -> list[str]:
-    return [line.strip() for line in (text or "").splitlines() if line.strip()]
-
-
-def _journal_lines(
-    product_root: Path, rel_path: str, *, base: str | None, head: str | None
-) -> tuple[list[str], list[str]]:
-    old = _nonempty_lines(_git_show(product_root, base or "HEAD", rel_path))
-    return old, _nonempty_lines(_content_at(product_root, rel_path, head=head))
-
-
 def _change_dirs(product_root: Path) -> dict[str, Path]:
     """Change id -> directory for every live Change package."""
     out: dict[str, Path] = {}
@@ -1153,55 +1115,6 @@ def core_record_errors(
     return []
 
 
-def core_journal_errors(
-    product_root: Path,
-    name: str,
-    *,
-    base: str | None = None,
-    head: str | None = None,
-) -> list[str]:
-    """DF3-007: why a Core journal diff is not a Core-shaped append (empty = valid).
-
-    The Worker runs `deltafuse advance` and the human runs `deltafuse decide`
-    inside the same working tree, so the journals legitimately change between
-    commits. A diff is accepted only when it appends entries the Core would have
-    written: existing lines untouched, every transition receipt digest intact
-    and the chain replayable, the gate journal chain and head verified.
-    """
-    from deltafuse.core.transitions import _receipt
-
-    root = Path(product_root)
-    rel = f".deltafuse/{name}"
-    old, new = _journal_lines(root, rel, base=base, head=head)
-    if new[: len(old)] != old:
-        return ["existing entries were edited, removed or reordered; Core journals are append-only"]
-    appended = new[len(old):]
-    errors: list[str] = []
-    if name == "transitions.jsonl":
-        touched: set[str] = set()
-        for number, raw in enumerate(appended, start=len(old) + 1):
-            try:
-                entry = json.loads(raw)
-            except json.JSONDecodeError:
-                errors.append(f"line {number} is not JSON")
-                continue
-            if not isinstance(entry, dict) or entry.get("kind") not in CORE_RECEIPT_KINDS:
-                errors.append(f"line {number} is not a Core transition receipt")
-                continue
-            body = {key: value for key, value in entry.items() if key != "receipt"}
-            if entry.get("receipt") != _receipt(body):
-                errors.append(f"line {number}: receipt digest does not match the entry")
-                continue
-            if isinstance(entry.get("change"), str):
-                touched.add(entry["change"])
-        return errors
-    return [f"unknown Core journal '{name}'"]
-
-
-def _eol_text(text: str) -> str:
-    return text.replace("\r\n", "\n")
-
-
 def _core_evidence(
     product_root: Path, rel: str, *, change: str, task: str, phase: str, head: str | None
 ) -> bool:
@@ -1368,15 +1281,10 @@ def check_paths(
             )
             continue
         if top == ".deltafuse" and tail in CORE_OWNED:
-            if product_root is not None and tail in CORE_JOURNALS:
-                reasons = core_journal_errors(product_root, tail, base=base, head=head)
-                if not reasons:
-                    continue
-                errors.extend(
-                    f"leash: '{raw}' changed outside the deltafuse CLI: {reason} (DF3-007)"
-                    for reason in reasons
-                )
-                continue
+            if tail in LEGACY_CORE_FILES and product_root is not None and vouched_path(
+                product_root, raw, head=head, vouched=vouched
+            ):
+                continue  # `init --force` moved it to docs/archive/legacy-3.3/, as its record says
             errors.append(
                 f"leash: '{raw}' is Core-owned; mutate it only through "
                 f"{CORE_OWNED_WRITER.get(tail, 'the deltafuse CLI')} (DF3-007)"

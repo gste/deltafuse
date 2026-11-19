@@ -8,9 +8,6 @@ verifiable receipt. ``next`` and ``check-gate`` stay read-only.
 
 from __future__ import annotations
 
-import hashlib
-import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +55,6 @@ GATE_ALLOWED_FROM: dict[str, set[str]] = {
     "converged": {"implemented", "verifying"},
 }
 
-TRANSITION_JOURNAL = "transitions.jsonl"
 
 # The only status a Change may hold without a Core receipt: the scaffolded
 # entry state written by `deltafuse init` / scaffold_change.
@@ -144,12 +140,6 @@ def _artifact_file(folder: Path, artifact_id: str, kind: str) -> tuple[Path, str
     )
 
 
-def transitions_path(product_root: Path) -> Path:
-    """3.3's shared journal. Only `capability propose` still appends to it (until it records in
-    its Change's journal); no reader of a Change's status reads it."""
-    return product_root / ".deltafuse" / TRANSITION_JOURNAL
-
-
 def _load_change_yaml(change_path: Path) -> dict[str, Any]:
     file = change_path / "change.yaml"
     if not file.is_file():
@@ -171,25 +161,6 @@ def _status_bytes(data: dict[str, Any], status: str) -> bytes:
 def _write_change_status(change_path: Path, data: dict[str, Any], status: str) -> None:
     data["status"] = status
     atomic_write(change_path / "change.yaml", _status_bytes(data, status))
-
-
-def _receipt(entry: dict[str, Any]) -> str:
-    return hashlib.sha256(
-        json.dumps(entry, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    ).hexdigest()
-
-
-def append_receipt(product_root: Path, entry: dict[str, Any]) -> dict[str, Any]:
-    """3.3's writer of transitions.jsonl, left to `capability propose` until it records in its
-    Change's journal (3.4 П1, step 7)."""
-    entry = dict(entry)
-    entry.setdefault("recorded", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    entry["receipt"] = _receipt(entry)
-    path = transitions_path(product_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    return entry
 
 
 def change_id_of(change_path: Path | str) -> str:
