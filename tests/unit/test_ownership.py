@@ -32,6 +32,15 @@ def _product(tmp_path: Path, roots: dict[str, list[str]], routed: dict[str, list
         for prefix in prefixes:
             (tmp_path / prefix).mkdir(parents=True, exist_ok=True)
             (tmp_path / prefix / "__init__.py").write_text("", encoding="utf-8")
+    # 3.4 П2: what the Change touched is the manifests' difference since its `intake` record, among
+    # the code roots (a path outside them and outside the Change's set is the leash's to refuse).
+    (tmp_path / ".deltafuse").mkdir(exist_ok=True)
+    (tmp_path / ".deltafuse" / "config.yaml").write_text(yaml.safe_dump({"schema_version": 3, "workflow": {
+        "code_roots": ["src/**", "tests/**", "shared/**", "pkg/**", "lib/**", "pom.xml"]}}), encoding="utf-8")
+    from deltafuse.core import manifest, receipts
+
+    receipts.append(change, change="CHG-710-own", kind="gate", act={"gate": "intake"},
+                    tree=manifest.record_tree(tmp_path, change))
     git(tmp_path, "init", "-q")
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-q", "-m", "intake")
@@ -89,7 +98,7 @@ def test_unowned_code_is_recorded_not_judged(tmp_path: Path):
     assert record["unowned"] == ["shared/contracts.py"] and record["unrouted"] == {}
 
 
-def test_without_code_roots_or_git_nothing_is_measured(tmp_path: Path):
+def test_without_code_roots_or_an_intake_record_nothing_is_measured(tmp_path: Path):
     root = _product(tmp_path, {"app.limits": ["src/limits"]}, {"app.limits": []})
     assert under_routing(root, root / CHANGE)["reason"] == "no code paths touched"
     bare = tmp_path / "bare"

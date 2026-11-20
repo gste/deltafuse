@@ -4,8 +4,8 @@ q4 decision D (backlog/roadmap/q4-analyze-routing/1-DECISION.md). `routing.yaml`
 is written by the Worker and every later gate checks relative to it, so a
 domain routing never claimed was invisible. The catalog already declares who
 owns which code (`code_roots` per capability); this module reads that map and
-the Change's diff and names the capabilities the code entered without routing
-naming them. Deterministic: git and the catalog, nothing else.
+the Change's code since its `intake` record (the manifests) and names the capabilities the
+code entered without routing naming them. Deterministic: the records and the catalog, no git.
 
 A path is `covered` when one of its owners is routed (primary or related),
 `unrouted` when it has owners and none is routed - the defect - and `unowned`
@@ -16,7 +16,6 @@ than one owner (1.0 when every capability shares one root).
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -116,55 +115,20 @@ def routed_capabilities(change_path: Path | str) -> set[str]:
     return out
 
 
-def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", check=False)
-
-
 def change_code_paths(product_root: Path, change_path: Path) -> list[str] | None:
-    """Code paths the Change touched, or None without git history to tell.
+    """The product code the Change changed since its `intake` record, by the manifests (3.4 П2): the
+    `code` section of that record against the disk now, without the test side. None before Intake."""
+    from deltafuse.core import manifest
+    from deltafuse.core.gates import fold
 
-    The base is the first commit that holds the Change's `change.yaml`: code
-    changed after the Change existed is the Change's. Before that commit
-    exists, the diff since HEAD is.
-    """
-    root = Path(product_root)
-    if _git(root, "rev-parse", "--git-dir").returncode != 0:
+    record = fold(change_path).held.get("intake")
+    digest = ((record or {}).get("tree") or {}).get("code")
+    before = manifest.load(change_path, digest) if digest else None
+    if before is None:
         return None
-    rel = Path(change_path).resolve().relative_to(root.resolve()).as_posix() + "/change.yaml"
-    log = _git(root, "log", "--format=%H", "--diff-filter=A", "--", rel)
-    commits = [line for line in (log.stdout or "").splitlines() if line.strip()]
-    base = commits[-1] if commits else "HEAD"
-    diff = _git(root, "diff", "--name-only", base)
-    if diff.returncode != 0:
-        return None
-    untracked = _git(root, "ls-files", "--others", "--exclude-standard")
-    paths = set((diff.stdout or "").splitlines()) | set((untracked.stdout or "").splitlines())
-    # Not the code roots: a service repository keeps code in
-    # `document-service/...` (bench case J03), outside `src/**`.
-    # What is not product content at all - caches, build output, a stray `*.pyc` - is the layout's
-    # to say (audit 2026-11-17, S2): the leash judges those since R5, so its exemptions no longer
-    # keep them out of this record.
-    layout = product_layout(root)
-    return sorted(
-        p for p in (posix_relpath(x) for x in paths if x.strip())
-        if not layout.is_exempt(p)
-        and not layout.is_excluded(p)
-        and not p.startswith(("tests/", "docs/", "."))
-    )
-
-
-def _declared_paths(change_path: Path) -> list[str]:
-    """The allowed_paths of the Change's tasks that are not cancelled."""
-    from deltafuse.core.frontmatter import iter_frontmatter
-    from deltafuse.core.gates import closed_tasks
-
-    cancelled = {tid for tid, why in closed_tasks(change_path).items() if why == "cancelled"}
-    out: list[str] = []
-    for _, meta in iter_frontmatter(change_path / "tasks"):
-        if meta.get("id") in cancelled or not isinstance(meta.get("allowed_paths"), list):
-            continue
-        out.extend(p for p in meta["allowed_paths"] if isinstance(p, str))
-    return out
+    now = manifest.compute(product_root, change_path, ("code",))["code"]
+    layout = product_layout(product_root)
+    return sorted(p for p in manifest.diff(before, now) if not layout.is_test(p))
 
 
 def under_routing(product_root: Path | str, change_path: Path | str) -> dict[str, Any]:
@@ -176,12 +140,14 @@ def under_routing(product_root: Path | str, change_path: Path | str) -> dict[str
     if not roots or paths is None or not paths:
         record["reason"] = (
             "catalog declares no code_roots" if not roots
-            else "no git history" if paths is None
+            else "no intake record" if paths is None
             else "no code paths touched"
         )
         return record
+    from deltafuse.core.writeset import standing_of
+
     routed = routed_capabilities(change_path)
-    declared = _declared_paths(Path(change_path))
+    declared = [p for p in standing_of(change_path).get("paths") or [] if isinstance(p, str)]
     covered_owner_counts: list[int] = []
     for path in paths:
         found = owners(path, roots)

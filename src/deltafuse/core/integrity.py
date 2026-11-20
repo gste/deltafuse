@@ -347,28 +347,18 @@ def validate_catalog_capability_specs(
     return errors
 
 
-_COMMITTED_CHANGE_LINE = re.compile(r"^\+change:\s*['\"]?(CHG-[0-9A-Za-z-]+)['\"]?\s*$")
+def _writer_bindings(repo_root: Path, rel: str) -> set[str]:
+    """Every Change whose journal holds a `write` record of this decision file: the Change the Writer
+    wrote it for (df-gates #7; 3.4 П2 - the records, not `git log -p`, which saw only what was committed)."""
+    from deltafuse.core import receipts
 
-
-def _committed_change_bindings(repo_root: Path, rel: str) -> set[str]:
-    """Every Change id a committed revision of this decision file named in `change:`.
-
-    A proposed Decision blocks its Change until the human answers it; editing `change:` away
-    unblocked the gate with no answer (df-gates #7). Only what git recorded can say where the
-    Decision was bound before: a binding never committed leaves no trace here.
-    """
-    import subprocess
-
-    try:
-        proc = subprocess.run(
-            ["git", "log", "-p", "--format=", "--no-color", "--no-ext-diff", "--no-renames", "--", rel],
-            cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-        )
-    except OSError:
-        return set()
-    if proc.returncode != 0:
-        return set()
-    return {m.group(1) for line in proc.stdout.splitlines() if (m := _COMMITTED_CHANGE_LINE.match(line))}
+    out: set[str] = set()
+    for change_id, change_dir in receipts.change_dirs(repo_root).items():
+        for row in receipts.records(change_dir):
+            if row.get("kind") == "write" and rel in (row.get("paths") or {}):
+                out.add(change_id)
+                break
+    return out
 
 
 def list_proposed_decisions_for_change(change_id: str, repo_root: Path) -> list[dict[str, str]]:
@@ -384,7 +374,7 @@ def list_proposed_decisions_for_change(change_id: str, repo_root: Path) -> list[
         rel = dec_file.relative_to(repo_root).as_posix()
         row: dict[str, str] = {}
         if meta.get("change") != change_id:
-            if change_id not in _committed_change_bindings(repo_root, rel):
+            if change_id not in _writer_bindings(repo_root, rel):
                 continue
             row["detached_to"] = str(meta.get("change"))
         dec_id = meta.get("id")

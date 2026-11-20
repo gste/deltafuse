@@ -18,7 +18,7 @@ from deltafuse.cli import main
 from deltafuse.core.context import code_write_globs, phase_allowed_paths, phase_write_globs
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.leash import is_product_path
+from deltafuse.core.product_layout import product_layout
 from deltafuse.core.writeset import task_envelope_errors, unreachable_green_errors
 from tests.fixtures.change_builder import MockChangeBuilder
 
@@ -100,9 +100,9 @@ def test_a_module_file_is_a_product_file(tmp_path: Path, repo_root: Path):
     builder = _module_product(tmp_path, repo_root, ["svc/src/**"])
     _write_task(builder)
     assert unreachable_green_errors(builder.change_dir) == []
-    assert is_product_path("svc/src/main/java/A.java", product_root=tmp_path)
-    assert not is_product_path("svc/src/main/java/A.java")  # without the product: as before
-    assert is_product_path("src/x.py") and not is_product_path("src/x.py", product_root=tmp_path)
+    assert product_layout(tmp_path).is_guarded("svc/src/main/java/A.java")
+    assert not product_layout(None).is_guarded("svc/src/main/java/A.java")  # without the product: as before
+    assert product_layout(None).is_guarded("src/x.py") and not product_layout(tmp_path).is_guarded("src/x.py")
 
 
 def test_next_json_implement_envelope_names_the_module(tmp_path: Path, repo_root: Path, capsys):

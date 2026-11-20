@@ -80,18 +80,13 @@ def test_the_leash_keeps_no_lists_of_its_own(monkeypatch):
 
 
 def test_the_guarded_globs_are_the_layouts(tmp_path: Path):
-    assert leash_mod.code_and_ops_globs(None) == ("src/**", "tests/**", "deploy/**", "docs/ops/**", "ops/**")
+    assert product_layout(None).guarded_globs() == ("src/**", "tests/**", "deploy/**", "docs/ops/**", "ops/**")
     write(tmp_path / ".deltafuse/config.yaml", "workflow:\n  code_roots: ['svc/src/**', 'pom.xml']\n")
     layout = product_layout(tmp_path)
-    assert leash_mod.code_and_ops_globs(tmp_path) == layout.guarded_globs()
     assert layout.guarded_globs() == ("svc/src/**", "pom.xml", "deploy/**", "docs/ops/**", "ops/**")
     for rel, guarded in [("pom.xml", True), ("svc/src/main/App.java", True), ("ops/run.sh", True),
                          ("src/app.py", False), ("svc/pom.xml", False), ("README.md", False)]:
         assert layout.is_guarded(rel) is guarded, rel
-        assert leash_mod.is_product_path(rel, product_root=tmp_path) is guarded, rel
-    # The specification is the product's once the baseline is accepted.
-    assert not leash_mod.is_product_path("docs/spec/core.md", baseline="draft", product_root=tmp_path)
-    assert leash_mod.is_product_path("docs/spec/core.md", baseline="accepted", product_root=tmp_path)
     # A guarded path is guarded whatever the hash leaves out (FW-17).
     assert layout.is_guarded("svc/src/__pycache__/payload.py") and not layout.is_code("svc/src/__pycache__/payload.py")
 

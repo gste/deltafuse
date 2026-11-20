@@ -17,7 +17,8 @@ from deltafuse.core.adapters import (
 )
 from deltafuse.core.assets import manifest_identity_digest, resolve_assets, source_assets_root
 from deltafuse.core.hasher import compute_framework_content_hash
-from deltafuse.core.leash import load_leash_mode, repository_layout_error, sync_leash_hook
+from deltafuse.core.hook import sync_leash_hook
+from deltafuse.core.leash import load_leash_mode, repository_layout_error
 from deltafuse.core.lock import format_lock_yaml, workflow_from_mapping
 
 

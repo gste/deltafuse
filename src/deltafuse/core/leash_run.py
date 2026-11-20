@@ -30,7 +30,6 @@ from deltafuse.core.leash import (
     config_guard_errors,
     git_dirty_paths,
     has_commit,
-    hook_warning,
     judged_base,
     load_baseline,
     load_leash_mode,
@@ -38,6 +37,7 @@ from deltafuse.core.leash import (
     repository_layout_error,
     verdict_leash_mode,
 )
+from deltafuse.core.hook import hook_warning
 from deltafuse.core.queue import load_product_root
 
 

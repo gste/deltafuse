@@ -109,15 +109,21 @@ def test_a_root_file_a_task_declares_is_not_unowned(tmp_path: Path):
         "---\nid: TASK-001\nstatus: implemented\nallowed_paths: [pom.xml, src/limits/**]\n---\n", encoding="utf-8"
     )
     (tasks / "TASK-002.md").write_text(
-        "---\nid: TASK-002\nstatus: cancelled\nallowed_paths: [README.md]\n---\n", encoding="utf-8"
+        "---\nid: TASK-002\nstatus: cancelled\nallowed_paths: [lib/notes.py]\n---\n", encoding="utf-8"
     )
     # 3.4 П9: cancelled is the human's verdict in the Change's journal; the status above is not read.
+    from deltafuse.core import manifest, writeset
     from tests.fixtures.change_builder import record as journal
 
     journal(root / CHANGE, Path(CHANGE).name, "decide",
             {"verdict": "task", "status": "cancelled", "id": "TASK-002"}, by="human")
+    # 3.4 П2: what a task declares is the Change's write set, recorded when Decompose closes - the live
+    # tasks' paths, so a cancelled task's are not in it.
+    ws = writeset.compute(root / CHANGE, held={})
+    journal(root / CHANGE, Path(CHANGE).name, "gate", {"gate": "decomposed", "write_set": ws},
+            tree=manifest.record_tree(root, root / CHANGE, write_set=ws))
     _touch(root, "pom.xml")
-    _touch(root, "README.md")
+    _touch(root, "lib/notes.py")
     record = under_routing(root, root / CHANGE)
-    assert record["unowned"] == ["README.md"]  # a cancelled task declares nothing
+    assert record["unowned"] == ["lib/notes.py"]  # a cancelled task declares nothing
     assert record["declared"] == ["pom.xml"]

@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from deltafuse.core.installer import install
-from deltafuse.core.leash import sync_leash_hook
+from deltafuse.core.hook import sync_leash_hook
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
@@ -196,7 +196,7 @@ def test_the_init_scripts_write_the_installers_hook(repo_root: Path):
     """init.sh and init.ps1 write the same pre-commit hook as the Python installer."""
     import re
 
-    from deltafuse.core.leash import HOOK_SCRIPT
+    from deltafuse.core.hook import HOOK_SCRIPT
 
     sh = (repo_root / "scripts" / "init.sh").read_text(encoding="utf-8")
     block = re.search(r"HOOK_SCRIPT=\$\(cat <<'EOF'\n(.*?)\nEOF\n\)", sh, re.S)

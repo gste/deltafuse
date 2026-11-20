@@ -81,7 +81,7 @@ def kind_place_error(kind: str, rel: str) -> str | None:
 def late_task_error(product_root: Path, change_id: str) -> str | None:
     """FW-3: tasks are written in Decompose. Once the receipts say that step is closed a new task
     is not part of the plan the gate checked - and its `allowed_paths` opened a write envelope."""
-    from deltafuse.core.leash import decompose_closed
+    from deltafuse.core.writeset import decompose_closed
 
     gate = decompose_closed(product_root, change_id)
     if gate is None:
@@ -638,7 +638,7 @@ class ArtifactService:
             # FW-3, df-leash #9: once the records say Decompose is closed, every task's paths are
             # the ones the decomposed gate checked - a task still waiting its turn as much as one
             # already declared (3.4 П9: read from the records, not a status).
-            from deltafuse.core.leash import decompose_closed
+            from deltafuse.core.writeset import decompose_closed
 
             closed_gate = decompose_closed(self.product_root, str(existing_meta.get("change") or ""))
         if kind == "task" and closed_gate:
