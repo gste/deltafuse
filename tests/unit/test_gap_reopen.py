@@ -120,7 +120,7 @@ def test_the_reopened_gap_walks_back_through_analyze_and_specify(tmp_path: Path,
     assert answer["requirement"]["id"] == "analyzed.gap" and answer["do"][-1] == f"deltafuse done {answer['path']}"
     assert "check-gate" not in render_text(answer)
     skill = (repo_root / "process" / "skills" / "analyze" / "SKILL.md").read_text(encoding="utf-8")
-    assert "If `analyze_pass` is `coverage` or `gap`, close with `deltafuse advance" in skill
+    assert "- `analyzed.gap`:" in skill and "deltafuse advance" not in skill and "deltafuse done" not in skill
 
     assert done(change)[1] == 0 and fold(change).last_gate == "analyzed"  # the gap pass's done
     ready = build_work_queue(tmp_path).ready

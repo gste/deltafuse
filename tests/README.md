@@ -17,7 +17,7 @@ tests/
 │   ├── test_board.py             # Read-only fuse-map board snapshot
 │   ├── test_halt_contract.py     # Host halt contract (next --json choices)
 │   ├── test_leash.py             # Write envelope and deltafuse leash
-│   ├── test_llm_adapter.py       # Skills bind Worker (LLM); Core selects the step
+│   ├── test_llm_adapter.py       # Step skills bind the Worker to an LLM; /run holds the protocol
 │   └── test_fsm_mutations.py     # Semantic mutation tests (T1-T8)
 ├── integration/
 │   ├── test_installer.py         # Product initialization and framework upgrade

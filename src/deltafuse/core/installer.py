@@ -142,7 +142,7 @@ BRIDGE = """<!-- deltafuse:bridge -->
 ## DeltaFuse
 
 When work is explicitly run through DeltaFuse, load the installed DeltaFuse
-`run` skill and follow `deltafuse next --json`. DeltaFuse governs lifecycle
+`run` skill and follow `deltafuse next --json` and `deltafuse done`. DeltaFuse governs lifecycle
 artifacts; repository rules continue to govern code, tests, security, and style.
 <!-- /deltafuse:bridge -->
 """

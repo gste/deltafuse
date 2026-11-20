@@ -94,9 +94,9 @@ The DeltaFuse lifecycle is built upon 7 canonical skill primitives (`process/ski
 - `decompose` — decompose into atomic implementation tasks;
 - `declare` — declare what must become true (Red oracle) before Implement;
 - `implement` — implement code and record Green/Regression evidence;
-- `verify` — verify artifact convergence and archive package.
+- `verify` — verify artifact convergence (the Core archives the package).
 
-Those files bind the Worker to an LLM. They are not the Core. The Core (`next`, `evidence`, `advance`) selects the step and checks gates. Skills do not choose the next step.
+Those files bind the Worker to an LLM. They are not the Core. The Core (`next`, `done`, `evidence`) selects the step, checks its requirements and records it. Skills do not choose the next step.
 
 ### Execution Profiles
 

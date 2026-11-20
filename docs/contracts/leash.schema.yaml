@@ -4,8 +4,10 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://deltafuse.dev/contracts/leash/v1
 title: DeltaFuse next write envelope
 description: >
-  The `envelope` property of `deltafuse next --json` when a ready Worker
-  step is selected. JSON null envelope (Human Gate / empty queue / no
+  The write envelope of `deltafuse next --json` when a ready Worker step is
+  selected: since 3.4 (answer schema_version 2) the answer's own `step`,
+  `change`, `read` and `write` fields (the task is `requirement.unit`), not a
+  nested `envelope` object. An empty `write` (Human Gate / nothing left / no
   ready step) is not this schema. Unknown properties are allowed; hosts
   MUST ignore them.
 type: object

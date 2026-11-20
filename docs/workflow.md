@@ -41,11 +41,12 @@ Normalize an incoming raw request (issue, chat transcript, bug report, review no
    - Extracted atomic claims numbered `CR-001`, `CR-002`, … (three digits, not `CR-01`);
    - A Provenance section in markdown (not a `provenance:` key in `change.yaml`);
    - Non-functional requirements, constraints, and known uncertainties.
-3. Initialize `docs/changes/<change-id>/change.yaml` by copying the Change template (`status: normalized`). Required empty lists: `deltas`, `slices`, `decisions`, `tasks`. `source.request` is `request.md`. Intake file paths go in `source.intake_refs`.
+3. Initialize `docs/changes/<change-id>/change.yaml` with `deltafuse new <product-root> <change-id> --intent <intent>`. Required empty lists: `deltas`, `slices`, `decisions`, `tasks`. `source.request` is `request.md`. Intake file paths go in `source.intake_refs`.
 4. The Intake step must never guess implementation details or propose architecture.
 
 ### Gate
-- `change.yaml` passes `change.schema.yaml` with `status: normalized`.
+- `change.yaml` passes `change.schema.yaml`.
+- The Worker says Intake is done (`deltafuse done`): Intake is an open step, only the Worker knows the last claim is written.
 - `request.md` contains at least one atomic claim (`CR-001`).
 - Neither `docs/spec/**` nor product source code was read during this step.
 
@@ -64,7 +65,7 @@ Route normalized claims to capabilities from `docs/spec/_capabilities.yaml`, com
    - **Capability-Gap**: claim requires behavior not covered by any existing capability.
 3. Record mapping and confidence scores in `routing.yaml`.
 
-Routing is always the first Analyze write. `deltafuse next` selects one Analyze pass per invocation: `routing`, then one `slice` per uncovered routing primary capability, then `coverage`. Two capabilities never share one `next` item. Status stays `analyzing` until all three artifacts exist. Analyze does not skip Specify and does not auto-accept Decisions.
+Routing is always the first Analyze write. `deltafuse next` names one Analyze requirement at a time: `analyzed.routing`, then `analyzed.slices` for each uncovered routing primary capability. Two capabilities never share one requirement. The `analyzed` gate is recorded by `done` once every requirement holds. Analyze does not skip Specify and does not auto-accept Decisions.
 
 ### Pass B: Slice Analysis
 For each capability slice:
@@ -81,17 +82,17 @@ For each capability slice:
    Assign delta `kind`: `requirements | conformance | structural | operational | mixed`.
    The typed Delta is a way of reading the Change, not an artifact: no command writes it and `change.yaml` `deltas` stays empty. What carries it is `spec-delta.md` (the specification projection, accepted by the human), each task's `requirement_delta` and `allowed_paths` (tasks, tests, implementation) and the evidence records; the gates read those.
 4. Optionally record analysis narrative in `analysis.md`. The `analyzed` gate does not require it.
-5. The Core writes `coverage.yaml` (`deltafuse coverage`) from routing and slice frontmatter. Workers do not hand-write the matrix.
+5. The Core writes `coverage.yaml` from routing and slice frontmatter when it records the gate. Workers do not hand-write the matrix.
 
 ### Typed Delta Invariants
 - If `specification.operation` is `none`, the Change does not alter accepted specification; it is classified as an **Implementation Bug** or **Refactoring**. A bugfix then skips **Specify** while `docs/spec/**` is unchanged since Intake; another intent records in `spec-delta.md` that the existing specification already requires the behavior.
 - If `specification.operation` is `add`, `modify`, `remove`, or `mixed`, the Change MUST pass through the **Specify** step to update `docs/spec/**`.
 - If `catalog.operation` is `add`, `modify`, or `remove`, a catalog delta for `_capabilities.yaml` is required (Human Gate: Capability Boundary).
-- If `decisions.operation` is `propose`, new decision records are drafted in `docs/decisions/DEC-*` with `status: proposed`, and the Change transitions to `blocked-on-decision` until human approval.
+- If `decisions.operation` is `propose`, new decision records are drafted in `docs/decisions/DEC-*` with `status: proposed`, and every gate of the Change halts (`open.decisions`) until the human answers.
 
 ### Analytical Outcomes
-- **Feasible**: all claims mapped, deltas computed, ready for specification or declaring.
-- **Decision Required**: architectural or product uncertainty identified; create `docs/decisions/DEC-NNNN-*.md` in `status: proposed` and transition Change to `blocked-on-decision`.
+- **Feasible**: all claims mapped, deltas computed, ready for specification or Declare.
+- **Decision Required**: architectural or product uncertainty identified; create `docs/decisions/DEC-NNNN-*.md` in `status: proposed`; the Change halts until the human answers.
 - **Capability Gap**: new capability required; propose it with `deltafuse capability propose <domain>.<name> --summary "…" --spec docs/spec/<domain>/<name>.md --change <change-dir>`, which the Core records in `_capabilities.yaml` as `status: draft`, with a record in the Change's journal that vouches for that one catalog entry. Routing accepts a draft, and the slice may cite the spec file the draft promises in `spec_refs` even though Specify has not written it yet - both the Artifact Writer and the `analyzed` gate allow exactly that path while the capability is a draft. The human makes it `active` when accepting the specification: `deltafuse decide <change-dir> --spec --status accepted` writes `status: active` for every draft the Change routes into, in the human's record of that verdict; `specified` and `converged` refuse to close while a capability the Change routes into is still a draft.
 - **Duplicate**: Change duplicates an existing active or archived Change; stop and report: the human closes it with `deltafuse decide <change-dir> --close --status duplicate --note "<the other CHG-NNN>"`.
 - **Rejected**: Request conflicts with core architecture or is unfeasible; stop and report: the human closes it with `deltafuse decide <change-dir> --close --status rejected --note "<why>"`. A terminal status written into `change.yaml` by hand is not one (docs/state-machine.md).
@@ -104,7 +105,7 @@ Analyze -> Draft DEC-NNNN (proposed) -> Human Gate -> Decision (accepted/rejecte
 Analysis repeats iteratively until zero blocking decisions remain in `proposed`.
 
 ### Gate
-- `change.yaml` status transitioned to `analyzed` (or `blocked-on-decision`).
+- The `analyzed` gate is recorded.
 - `routing.yaml` validates against `routing.schema.yaml`.
 - A claim that adds a new name to a family another capability's specification lists - a name in backticks of exactly two parts joined by one dot, `family.member` (an event or key name), that no live spec holds yet, while that capability's spec holds others of the family - needs that capability as a primary: the gate refuses the routing unless a claim of the routing has that capability as primary, and names the claim, the name and the spec line - route the claim that adds the name there. A related capability gets no slice, so nothing it owns would change (bench case M04: the audit event catalogue). A package or property prefix (`ru.`, `com.`, `spring.`) is not a family, and a name of three or more parts (`ru.bank.Document`, `spring.datasource.url`) is not read as a member of one.
 - `coverage.yaml` validates against `coverage.schema.yaml`.
@@ -129,7 +130,7 @@ Apply analyzed specification deltas to the authoritative product specification i
 ### Rules
 1. Draft the specification diff in `docs/changes/<change-id>/spec-delta.md`.
 2. Update normative requirement files under `docs/spec/**` in imperative, unambiguous language. Use RFC 2119 `MUST` / `MUST NOT` / `SHOULD` / `MAY` (or `ДОЛЖЕН` / `НЕ ДОЛЖЕН`). Prefer EARS: WHEN [condition] THE SYSTEM SHALL [observable behavior]. EARS is style, not a new file format and not a Specify gate.
-3. Every new or modified requirement must be traceable to at least one `CR-*` claim. `deltafuse next` selects one Specify pass: one unspecified slice (`spec_refs` only), then `close`: `deltafuse state <change-dir> --change --status specification-proposed` and `deltafuse next` - the human's verdict applies the `specified` gate. Added/modified `spec-delta` paths must stay inside those slice files.
+3. Every new or modified requirement must be traceable to at least one `CR-*` claim. `deltafuse next` names one slice to specify (`spec_refs` only); `deltafuse done` records it. When every slice is specified and the delta passes the machine checks, `next` halts for the human's verdict, which records the `specified` gate. Added/modified `spec-delta` paths must stay inside those slice files.
 4. If specification delta was marked with operation `none` during analysis (Implementation Bug), record explicit proof in `spec-delta.md` that existing specification already mandates the requested behavior.
 
 ### Gate
@@ -138,7 +139,6 @@ Apply analyzed specification deltas to the authoritative product specification i
 - `docs/spec/_capabilities.yaml` validates against the capability schema and lists each slice `primary_capability` with live spec files.
 - If `added` and `modified` are empty (`requirement_delta: none`), each slice `spec_refs` cites an existing anchor. An anchor is the id a heading of the spec file starts with (`## REQ-01 Title` -> `#REQ-01`, `## US-001 ...` -> `#US-001`; any uppercase prefix), a `REQ-*` / `SC-*` / `POL-*` id anywhere in the file, or an explicit `<a id>`. A refused anchor is reported with the anchors the file has.
 - Specification changes reviewed and approved by human maintainer (Human Gate: Spec).
-- `change.yaml` status is `specified` or `specification-proposed`.
 - Product source code is not required at this gate.
 - EARS phrasing does not replace live `docs/spec/**` (F-010).
 - `added` / `modified` in `spec-delta.md` must resolve to files in slice `spec_refs` (or that capability's catalog `spec:`) or `docs/spec/_capabilities.yaml`.
@@ -162,7 +162,6 @@ id: TASK-001
 change: CHG-001-user-auth
 slice: SLICE-01
 kind: feature
-status: pending
 depends_on: []
 requirement_delta: added
 spec_refs:
@@ -207,7 +206,7 @@ Validate credentials and issue an initial access token.
 - Declared `allowed_paths` and evidence `changed_paths` stay inside `PHASE_CONTRACTS` write globs for Declare/Implement.
 - Task dependencies form an acyclic directed graph (DAG).
 - All claims in `coverage.yaml` mapped to at least one task.
-- `change.yaml` status transitioned to `decomposed`.
+- The Worker says Decompose is done (`deltafuse done`) and the `decomposed` gate is recorded; every slice has a task.
 
 ---
 
@@ -224,7 +223,7 @@ Declare what must become true for one atomic task: freeze a Red oracle that fail
 1. Implement the minimal test case in a test file the task's `allowed_paths` (or the Declare write scope) covers. On a compiled language the test cannot reference a symbol that does not exist yet, so add the throwing stub first and take Red against it; the stub must already be listed in the task's `allowed_paths` (Decompose declares it, Declare cannot). Without it there is no compilation, no test report and no Red.
 2. Execute the test target against the unmodified codebase with the kernel:
    `deltafuse evidence <change-dir> --phase red --task <task-id> --changed-path <test-rel> -- <command>`.
-   Do not hand-write `evidence/red/*.yaml`. The Core stamps the file; the gate (`advance`; `check-gate` previews it) rejects unstamped YAML.
+   Do not hand-write `evidence/red/*.yaml`. The Core stamps the file; the gate (`declared.red`) rejects unstamped YAML.
 3. Verify that the test fails exclusively due to the missing feature or bug, not due to syntax errors, import failures, or broken fixtures. Authentic Red is two exit codes: the test command fails (`exit_code: 1`) for that reason, and `deltafuse evidence` exits 0 having recorded it as `failure_category: behavioral-mismatch`. A run that could not execute at all is not Red, and `deltafuse evidence` exits non-zero for it. Neither is a test that fails on an error in its own code which no product code can change - a name it never bound, or an operator between built-in values on a line that uses nothing from the product (`set & tuple`): `deltafuse evidence` records it as `test-own-error`, names the test and line, and exits non-zero.
 4. The runner records execution proof in `evidence/red/<task-id>.yaml` conforming to `evidence.schema.yaml`:
    ```yaml
@@ -241,7 +240,7 @@ Declare what must become true for one atomic task: freeze a Red oracle that fail
    changed_paths: []
    spec_status: unchanged
    ```
-5. Transition task status to `declared`.
+5. The authentic Red declares the task; no status is set.
 6. Optional: add Hypothesis-class property tests as extra oracles. Skip if no local runner. PBT does not replace the GWT example Red test or the independent hidden suite. Do not add `.kiro` or Cucumber.
 
 ### Gate
@@ -251,7 +250,7 @@ Declare what must become true for one atomic task: freeze a Red oracle that fail
 - A test another task's Red froze is that task's oracle: `deltafuse evidence --phase red` refuses, before running anything, while any other task's frozen oracle no longer matches the tree; a task writes its own new test beside it.
 - The Core computes `changed_paths` from the git dirty set, and nothing need commit between steps: the `specified` gate records the manifest of `docs/spec/**` it accepts (the `tree.spec` of its record), and evidence leaves a specification file out while its content is still what that manifest says - Specify's output is not Red's, Green's or regression's change. A specification file changed after acceptance still counts, and `deltafuse evidence` names it at once, with the gate's own message, instead of the gate a step later.
 - `evidence/red/<task-id>.yaml` exists and validates against `evidence.schema.yaml`.
-- Task status transitioned to `declared`.
+- Every live task holds an authentic Red; `done` records the `declared` gate.
 - Hidden / independent suites are not replaced by the agent's tests.
 - Property-based tests are optional Declare extras; missing a local runner is skip, not a gate fail.
 
@@ -273,16 +272,16 @@ Author the minimal production code necessary to turn the failing test target gre
    Do not hand-write evidence YAML.
 3. Execute the capability/domain regression test suite the same way (`--phase regression`).
    A run that ran no test is not evidence. For a runner whose report the Core reads (pytest, Maven, Gradle), `deltafuse evidence` and every gate refuse a passing Green, regression or verification run with no fresh report, or with a report naming no test that passed or failed. Gradle skips a test task whose inputs did not change since the last run (`> Task :test UP-TO-DATE`) and exits 0, which is the usual case right after Green; the refusal says so - run it with `--rerun` (`gradle test --rerun`, Gradle 7.6+; `--rerun-tasks` before that). A runner the Core has no report for (`npm test`, a script) is not judged this way.
-4. Transition task status to `implemented`.
+4. The Green and regression on the current tree implement the task; no status is set.
 
 ### Gate
 - Test target passes cleanly.
 - Full regression suite passes without failures.
 - `evidence/green/<task-id>.yaml` and `evidence/regression/<task-id>.yaml` recorded and valid, each with `base_revision` matching the current content hash of `docs/spec/**` and the product's code roots (`workflow.code_roots`, else `src/**` and `tests/**`).
-- On `route: code`, the Green must answer a Red that actually failed. A Green whose matching Red is `already-green` proves no delta and does not close the gate; a task whose oracle is already met is closed instead: `superseded` when it changes no requirement (`requirement_delta: none`; the Core refuses it otherwise), or by the human when it promised one. A Change whose every requirement is already met closes on the no-op path (terminal `not-reproduced`). A declared oracle that Implement shows no code can pass (it contradicts the accepted spec or itself) is not edited and not re-declared from Implement: the Worker records Green against it as declared - the run fails, and the Core keeps the record for the human - and then marks the task `blocked` (the Core refuses `blocked` from the Worker until the task has a Green it recorded no earlier than the task's Red); the human settles it: `deltafuse decide <change-dir> --task <id> --status cancelled` drops the task, `--status reopened [--note "<why>"]` archives its evidence under `reopened/<task>.<n>/`, puts the task's product files back as the `declaring` gate found them (the gate copies them into the Change, `snapshots/<sha256>` named by content, and records the code manifest in its record), and returns it to `pending`. A reopened task, and only it, is declared again while its Change is past Declare; `deltafuse next` names the archive and the human's note.
+- On `route: code`, the Green must answer a Red that actually failed. A Green whose matching Red is `already-green` proves no delta and does not close the gate; a task whose oracle is already met is closed instead: `superseded` when it changes no requirement (`requirement_delta: none`; the Core refuses it otherwise), or by the human when it promised one. A Change whose every requirement is already met closes on the no-op path (terminal `not-reproduced`). A declared oracle that Implement shows no code can pass (it contradicts the accepted spec or itself) is not edited and not re-declared from Implement: the Worker records Green against it as declared - the run fails, and the Core keeps the record for the human - and then reports the task with `deltafuse done <change-dir> --blocked "<why>"` (the Core refuses it until the task has a Green it recorded no earlier than the task's Red); the human settles it: `deltafuse decide <change-dir> --task <id> --status cancelled` drops the task, `--status reopened [--note "<why>"]` archives its evidence under `reopened/<task>.<n>/`, puts the task's product files back as the `declared` gate found them (the gate copies them into the Change, `snapshots/<sha256>` named by content, and records the code manifest in its record), and voids its Red (`void_from: declared`), so the task is pending again. A reopened task, and only it, is declared again while its Change is past Declare; `deltafuse next` names the archive and the human's note.
 - On `route: code`, the frozen oracle must be intact: the gate recomputes `red_oracle_tests` (or, on an older record, `red_oracle`) and refuses a difference, naming the test or the file that moved, so weakening the assertion during Implement does not produce a Green; and with pytest the frozen tests must have passed on their own in the Green's isolated run (`oracle_isolation`).
 - On `route: code`, each Green must have passed the tests its Red recorded as failing (`tests.failed`): the gate reads the Green record's own runner report and refuses a Green over other tests, or one with no report, whatever its exit code.
-- Task status transitioned to `implemented`.
+- Every live task holds Green and regression on the current tree; `done` records the `implemented` gate.
 
 ---
 
@@ -297,25 +296,24 @@ The Verifier checks that:
 2. Every claim traces to an accepted requirement in `docs/spec/**` (or proven `unchanged` for bugfixes).
 3. Every claim traces to at least one completed task in `coverage.yaml`.
 4. Every task has verified `red`, `green`, and `regression` evidence artifacts. The Core checks these records at the `implemented` gate and again at `converged`, and names any record at fault; the Verifier reads the trace from `coverage.yaml` - including `task_evidence`, the Core's per-task summary of those records, refreshed at the `implemented` gate - and opens a record only when that summary or a gate error names it, so this step's context does not grow with the number of tasks.
-5. Active tasks in the Change are transitioned to `verified`. `cancelled` and `superseded` tasks remain in those terminal statuses. A claim whose tasks were all superseded converges on their Red: each such task holds an `already-green` Red (`requirement_delta: none`), the tests in it passed on the unchanged product and the verification run must pass them again, so the claim needs no Green or regression record. A superseded task without such a Red does not cover its claim, and a claim whose tasks were all cancelled still has no task.
+5. No task status is set: a task is cancelled by the human's verdict and superseded by its already-green Red. A claim whose tasks were all superseded converges on their Red: each such task holds an `already-green` Red (`requirement_delta: none`), the tests in it passed on the unchanged product and the verification run must pass them again, so the claim needs no Green or regression record. A superseded task without such a Red does not cover its claim, and a claim whose tasks were all cancelled still has no task.
 
 ### Convergence Analysis
 1. Execute full project verification suite.
 2. Record change-level verification evidence in `evidence/verification/run.yaml` (`phase: verification`, `task: null`, `base_revision` matching the current `docs/spec/**` and the product's code roots (`workflow.code_roots`, else `src/**` and `tests/**`)). The `converged` gate refuses a run that did not pass every test the Change's Red and regression records name (the Red tests of every task not cancelled, a superseded task's passing tests, each regression run's tests): a failing test is fixed, never left out of the command.
 3. Generate `docs/changes/<change-id>/verification.md` detailing:
-   - A `- Outcome:` line holding exactly one verdict - `converged`, or an exact gap (`tasks-missing`, `spec-gap`, `test-gap`, `scope-drift`, `decision-gap`, `not-reproduced`). The `converged` gate reads this line and refuses any gap verdict, so a gap stops the Change here. `deltafuse next` then halts for the human instead of selecting Verify again. For `spec-gap` and `tasks-missing` the human answers with `deltafuse decide <change-dir> --gap <gap> --status reopened [--note "<why>"]`: verification.md, the verification run and every task's Green and regression move to `reopened/verify.<n>/`, the slices return to `draft`, the tasks to `declared` and spec-delta.md to `proposed`, and the Change rewinds to `analyzing` (a `gap-reopen` receipt the chain replays). Analyze gets a `gap` pass that names the gap and may widen the slices' bounds (`spec-gap`) or route the claims no task carried to the slice whose task tests them (`tasks-missing`); Specify follows; once the human accepts the specification again the Core walks `decomposed` and `declaring` - unless a `tasks-missing` pass left a slice with no task: then the Change stays `specified` and `deltafuse next` sends Decompose to give that slice its task, which is declared before the `declaring` gate - and Implement re-records Green and regression on the code already there. Other gaps have no Core route back yet and halt.;
+   - A `- Outcome:` line holding exactly one verdict - `converged`, or an exact gap (`tasks-missing`, `spec-gap`, `test-gap`, `scope-drift`, `decision-gap`, `not-reproduced`). The `converged` gate reads this line and refuses any gap verdict, so a gap stops the Change here. `deltafuse next` then halts for the human instead of selecting Verify again. For `spec-gap` and `tasks-missing` the human answers with `deltafuse decide <change-dir> --gap <gap> --status reopened [--note "<why>"]`: verification.md, the verification run and every task's Green and regression move to `reopened/verify.<n>/`, and the verdict is recorded with `void_from: analyzed`: the records from the `analyzed` gate on - each slice's Specify, the human's acceptance, Decompose - no longer count, a task's Red still stands. Analyze gets a `gap` pass that names the gap and may widen the slices' bounds (`spec-gap`) or route the claims no task carried to the slice whose task tests them (`tasks-missing`); Specify follows; once the human accepts the specification again `done` records `decomposed` and `declared` again - unless a `tasks-missing` pass left a slice with no task: then the Change stays at the `specified` gate and `deltafuse next` sends Decompose to give that slice its task, which is declared before the `declared` gate - and Implement re-records Green and regression on the code already there. Other gaps have no Core route back yet and halt.;
    - Traceability matrix;
    - Evidence audit;
    - Delta verification;
    - Residual risks and verification sign-off.
-4. Transition `change.yaml` status to `converged`. The gate fails if `spec-delta.md` `added`/`modified` files or anchors are missing from `docs/spec/**`, or if `removed` entries are still present. Archive does not merge specification.
+4. `done` records `converged`. The gate fails if `spec-delta.md` `added`/`modified` files or anchors are missing from `docs/spec/**`, or if `removed` entries are still present. Archive does not merge specification.
 
 ### Archiving
-Close the gate with `deltafuse advance <change-dir> --gate converged` (it checks the gate and writes the status in one call), then `deltafuse archive <change-dir>`. Archive applies only from status `converged`, which `advance` writes; `check-gate` is the read-only preview of the same check and moves nothing. Archiving:
-1. Moves the complete Change directory from `docs/changes/<change-id>` to `docs/archive/changes/<date>-<change-id>` in one rename: if the directory cannot be moved (it is in use), nothing is archived.
-2. Records the `archive` record in the journal the package took with it and updates `change.yaml` status to `archived`.
-3. Moves the intake sources the Change names in `source.intake_refs` from `docs/intake/` to `docs/archive/intake/` - never over an existing entry, and not while another active Change cites the same source.
-4. Leaves the archived Change package as an immutable historical record.
+`deltafuse done <change-dir>` records `converged` and closes the Change at once (a human closes one that will not converge with `deltafuse decide <change-dir> --close`). Closing:
+1. Writes the `archive` record (destination, reason, the intake sources it moves) into the Change's journal, then moves the complete Change directory from `docs/changes/<change-id>` to `docs/archive/changes/<date>-<change-id>` in one rename: if the directory cannot be moved (it is in use), the record stands and `deltafuse done` finishes the move.
+2. Moves the intake sources the Change names in `source.intake_refs` from `docs/intake/` to `docs/archive/intake/` - never over an existing entry, and not while another active Change cites the same source.
+3. Leaves the archived Change package as an immutable historical record.
 
 ---
 
@@ -326,7 +324,7 @@ Close the gate with `deltafuse advance <change-dir> --gate converged` (it checks
 - **Workflow**:
   1. Intake normalizes report into `CHG-NNN`.
   2. Analyze verifies that existing specification already requires the expected behavior (`specification.operation: none`).
-  3. Specify is skipped: with `intent: bugfix` and `docs/spec/**` exactly as it was at Intake, `deltafuse next` goes from `analyzed` to Decompose (the Core compares the specification tree itself; a moved specification sends the Change through Specify and its Human Gate).
+  3. Specify is skipped: with `intent: bugfix` and `docs/spec/**` exactly as it was at Intake, the `specified` gate is recorded `skipped` and `deltafuse next` goes on to Decompose (the Core compares the specification tree itself; a moved specification sends the Change through Specify and its Human Gate).
   4. Decompose creates bugfix task.
   5. Declare writes the Red oracle (what must become true); records Red evidence.
   6. Implement fixes code; records Green & Regression evidence.

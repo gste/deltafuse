@@ -73,7 +73,7 @@ Never edit adapter skills (copied snapshots or the canonical files they link to)
 
 The initial capability catalog is proposed by AI and accepted by a human. After acceptance, capability changes require explicit catalog deltas.
 
-Fresh `init` sets `workflow.leash: advisory`: `deltafuse advance` runs the leash itself before it writes each receipt and reports a write outside the step's envelope (in the journal and on stderr) without refusing, so the check does not depend on the Worker running `deltafuse leash`. `off` turns it and the hook off. After `project.baseline: accepted`, set `workflow.leash: enforce` (then `advance` refuses while a path is outside the envelope) and re-run the installer (`deltafuse init --force`). That writes a local git `pre-commit` hook that runs `deltafuse leash` even if the Worker never types the command. The hook runs the interpreter that ran the installer (its absolute path is written into the hook, which is not part of the repository); `DELTAFUSE_PYTHON` overrides it, and `python` on PATH runs only when that interpreter is gone - running `init` again on another machine rewrites it. A GitHub Action template (`.github/workflows/deltafuse-leash.yml`) is copied once and is optional. per-ankh and fuse-map turn `enforce` on themselves. `advisory` still runs the hook; the commit is not blocked. `off` means no hook; invoking `deltafuse leash` still fails on violations. A config without `workflow.leash` is read as `enforce` everywhere. The product root must be the root of its git repository (or have no git): in a subdirectory of a repository `init` and `leash` refuse. Hooks are not cloned: on a fresh clone `deltafuse leash` and `validate-layout` warn that no hook runs the leash, and `deltafuse init <product-root>` installs it. `init.ps1` resolves a relative target against PowerShell's current location; pass an absolute path when in doubt.
+Fresh `init` sets `workflow.leash: advisory`: `deltafuse done` runs the leash itself before it records each gate and reports a write outside the step's envelope (in the journal and on stderr) without refusing, so the check does not depend on the Worker running `deltafuse leash`. `off` turns it and the hook off. After `project.baseline: accepted`, set `workflow.leash: enforce` (then `done` refuses to record a gate while a path is outside the envelope) and re-run the installer (`deltafuse init --force`). That writes a local git `pre-commit` hook that runs `deltafuse leash` even if the Worker never types the command. The hook runs the interpreter that ran the installer (its absolute path is written into the hook, which is not part of the repository); `DELTAFUSE_PYTHON` overrides it, and `python` on PATH runs only when that interpreter is gone - running `init` again on another machine rewrites it. A GitHub Action template (`.github/workflows/deltafuse-leash.yml`) is copied once and is optional. per-ankh and fuse-map turn `enforce` on themselves. `advisory` still runs the hook; the commit is not blocked. `off` means no hook; invoking `deltafuse leash` still fails on violations. A config without `workflow.leash` is read as `enforce` everywhere. The product root must be the root of its git repository (or have no git): in a subdirectory of a repository `init` and `leash` refuse. Hooks are not cloned: on a fresh clone `deltafuse leash` and `validate-layout` warn that no hook runs the leash, and `deltafuse init <product-root>` installs it. `init.ps1` resolves a relative target against PowerShell's current location; pass an absolute path when in doubt.
 
 ## Kernel evidence
 
@@ -83,45 +83,40 @@ The Worker writes tests and production files. The Core records proof:
 deltafuse evidence <change-dir> --phase red --task TASK-001 --changed-path tests/test_foo.py -- pytest tests/test_foo.py -q
 ```
 
-Import/syntax failures and `_`-prefixed Red tests are not authentic. The Core stamps the YAML; the `declaring` gate (`advance`, or the read-only `check-gate`) rejects a schema-valid file that was not written by `deltafuse evidence`.
+Import/syntax failures and `_`-prefixed Red tests are not authentic. The Core stamps the YAML; the `declared` gate (`declared.red`) rejects a schema-valid file that was not written by `deltafuse evidence`.
 
 ## Kernel coverage
 
-After routing and one slice per primary capability, the Core writes the claim matrix. Workers do not hand-write `coverage.yaml`:
-
-```text
-deltafuse coverage <change-dir>
-```
-
-Then `deltafuse advance <change-dir> --gate analyzed`. Re-running keeps existing `tasks` / `evidence` / `status`.
+After routing and one slice per primary capability, the Core writes the claim matrix itself when `done` records the `analyzed` gate (again at `implemented` and `converged`, with the evidence summary). Workers do not hand-write `coverage.yaml`; there is no coverage command.
 
 ## Specify one slice
 
-After Analyze, `deltafuse next --step specify` names one unspecified slice. Write only that slice's `spec_refs`. Do not load the whole `docs/spec/**` tree. When every slice is `specified`, `specify_pass` is `close`: propose the specification with `deltafuse state <change-dir> --change --status specification-proposed`, then run `deltafuse next`. Do not propose mid-set. The `specified` gate is the human's: their verdict applies it, so the Worker never runs `advance` in Specify.
+After Analyze, `deltafuse next` names one slice to specify (`specified.slice`). Write only that slice's `spec_refs`. Do not load the whole `docs/spec/**` tree. When the slice is written, `deltafuse done` records its Specify; when every slice has its record and the delta passes the machine checks, `next` halts for the human's verdict. The `specified` gate is the human's: their acceptance records it.
 
 ## Next work
 
-Do not pass a Change id unless you mean a specific package. The Core picks the first ready item:
+Do not pass a Change id unless you mean a specific package. The Core names one requirement - the first that does not hold, a Worker's before a human's - and the Worker ends its work with `done`:
 
 ```text
 deltafuse next
-deltafuse next --list
-deltafuse next --human
-deltafuse next --step declare --json
+deltafuse next --json
+deltafuse next <change-dir> --explain
+deltafuse done <change-dir>
+deltafuse done <change-dir> --blocked "<why>"
 deltafuse decide <change-dir> --decision DEC-0001 --status accepted
 deltafuse decide <change-dir> --spec --status accepted
 deltafuse decide <change-dir> --close --status rejected --note "<why>"
 ```
 
-`--human` is the same step for a human Worker: read/write globs, `evidence` where needed, then `deltafuse advance --gate <gate>`. Not a second process. `deltafuse decide` is the only writer of DEC/spec `accepted` or `rejected`; editing frontmatter does not close the Human Gate. `--spec --status accepted` requires the Change to be at `specification-proposed`: proposing is what runs the machine checks on the spec delta, so `decide` refuses an acceptance the Worker never proposed and writes nothing - it names the errors the proposal would be refused for. `--status rejected` is never blocked; a human can always say no - and on a specification already accepted it returns the Change to `analyzed`, to be proposed again or closed. Accepting covers the text of the cited requirements: if it is edited afterwards the gates refuse until it is restored or accepted again. `--close --status rejected|duplicate|superseded|not-reproduced --note "<why>"` closes a Change without converging it; it is the only writer of those statuses (docs/state-machine.md).
+`next --json` (schema 2) names the Change, gate, step, skill, `requirement` (`id`, `owner`, `unit`), `instruction`, `errors`, `read`/`write` and `do` - the commands, the last of them `deltafuse done <change-dir>`. It exits 0 for a Worker's requirement or nothing left, 1 for a halt for the human, 2 when the product cannot be read. `--human` prints the same answer as text for a human Worker; `--explain` lists every gate of a Change with the answer of each requirement, read only. `done` records the step's bit when its requirement is the first unmet one, then every gate whose requirements all hold; it answers like `next`, plus `recorded`, and exits 0 when it recorded something or the Worker's work is still ahead, 1 when it stopped at errors or at the human, 2 when it cannot move the Change. `deltafuse decide` is the only writer of the human's verdicts; editing frontmatter closes nothing. `--spec --status accepted` is taken only when the specification is the first thing left (every slice specified, the delta through the machine checks); `--status rejected` is never blocked - it voids `specified` on, so every slice is specified again. Accepting covers the text of the cited requirements: if it is edited afterwards the gates refuse until it is restored or accepted again. `--close --status rejected|duplicate|superseded|not-reproduced --note "<why>"` closes a Change without converging it and moves it to the archive (docs/state-machine.md).
 
 **Human Gate password (optional).** `deltafuse gate-password set` stores a salted PBKDF2 hash in `.deltafuse/gate-password.yaml` (Core-owned: the leash refuses it in a Worker diff). From then on `decide` asks for the password in the terminal before it writes anything, and refuses when stdin is not a terminal; there is no flag or environment variable for it. Each receipt records `human_check: password` or `none`. `next --json` says which applies: `halt.human_check` is `none` (buttons in the chat) or `password` (`halt.terminal_required`: the prompt lists the commands for the human to run in a terminal), and a `decide` refused for lack of a terminal prints the command to type. `gate-password clear` and a change need the current password; `gate-password status` shows whether it is on. The password guards the `decide` command, not the journal: against a model that forges files by hand, isolate the Worker on the host.
 
-Default LLM entry is `/run` (through-mode): `deltafuse next`, load that skill, continue in the same session. Do not wait for pasted `/analyze` … `/verify`. When `next --json` has `halt.kind` `decision` or `spec`, present `halt.choices` as host buttons from the [halt contract](./contracts/halt.md), wait, then run only `choice.command`. `inspect` (`command: null`) means stop. Single-step skills restart one step after a problem.
+Default LLM entry is `/run` (through-mode): `deltafuse next`, load that skill, do the instruction, `deltafuse done`, continue in the same session. Do not wait for pasted `/analyze` … `/verify`. When `next --json` has a `halt` of kind `decision`, `spec` or `blocked`, present `halt.choices` as host buttons from the [halt contract](./contracts/halt.md), wait, then run only `choice.command`. `inspect` (`command: null`) means stop. Single-step skills restart one step after a problem.
 
-Generated skills bind the Worker to an LLM. They write Change files, close the gate with `deltafuse advance <change-dir> --gate <gate>` (the Core checks and stamps in one call; `check-gate` is a read-only preview), then run `deltafuse next` in this same session. They do not pick the next slash command.
+Generated skills bind the Worker to an LLM for one step: they hold the step's judgement and write Change files. The protocol - `next`, the instruction, `done` - is written once, in `/run`. They do not pick the next slash command.
 
-Empty ready queue exits non-zero and prints blocked items (DEC, spec gate) plus `halt.choices`, or a `done` halt when there is no new intake.
+A halt for the human exits 1 with `halt.choices`; nothing left exits 0 with a `done` halt when there is no new intake.
 
 ## Worker bench
 
@@ -141,7 +136,7 @@ See [bench.md](./bench.md). The pack is the deltafuse-bench checkout or a case d
 
 ## Write envelope
 
-`deltafuse next --json` `envelope` is the allow-list of paths the Worker may write ([leash.md](./contracts/leash.md)). The host MUST restrict write-tools to `envelope.write`. If it cannot, `/run` still calls `deltafuse leash` before leaving the step (not a substitute for the git hook). `deltafuse leash` compares the git diff (or `--file`) to ready envelopes. Intake must not write `src/**`. The leash judges every path that is not exempt, not only `src/**` and `tests/**`: a null envelope plus any dirty product file (`pom.xml`, `README.md`, `.gitignore`, the CI workflow included) is an orphan and fails. To let a Change write a file outside the code roots, the human names it in `workflow.code_roots` (`[src/**, tests/**, pom.xml]`) and the task in `allowed_paths`. When `halt.kind` is `decision` or `spec`, `envelope` is null and product-code write tools stay off. `docs/spec/**` is an orphan only after `project.baseline: accepted`. `docs/intake/**`, `docs/archive/**`, `.deltafuse/**` and `AGENTS.md` are not orphans. `workflow.leash: advisory` reports the same violations and exits 0. `enforce` installs a git hook and (optional) CI job; `off` does not. Reading the diff needs a git repository with at least one commit: a freshly inited product with no commit gets exit 2 and a message saying to make the initial commit (`--file` skips the diff); the pre-commit hook lets that first commit through. `--file` takes a path as typed (absolute, with `..`) and refuses one outside the product. Fuse-map UI and Cursor buttons live outside `src/deltafuse/**`.
+`deltafuse next --json` `write` is the allow-list of paths the Worker may write ([leash.md](./contracts/leash.md)). The host MUST restrict write-tools to it. If it cannot, `/run` still calls `deltafuse leash` before leaving the step (not a substitute for the git hook). `deltafuse leash` compares the git diff (or `--file`) to ready envelopes. Intake must not write `src/**`. The leash judges every path that is not exempt, not only `src/**` and `tests/**`: no open step plus any dirty product file (`pom.xml`, `README.md`, `.gitignore`, the CI workflow included) is an orphan and fails. To let a Change write a file outside the code roots, the human names it in `workflow.code_roots` (`[src/**, tests/**, pom.xml]`) and the task in `allowed_paths`. When `next` halts for the human, `write` is empty and product-code write tools stay off. `docs/spec/**` is an orphan only after `project.baseline: accepted`. `docs/intake/**`, `docs/archive/**`, `.deltafuse/**` and `AGENTS.md` are not orphans. `workflow.leash: advisory` reports the same violations and exits 0. `enforce` installs a git hook and (optional) CI job; `off` does not. Reading the diff needs a git repository with at least one commit: a freshly inited product with no commit gets exit 2 and a message saying to make the initial commit (`--file` skips the diff); the pre-commit hook lets that first commit through. `--file` takes a path as typed (absolute, with `..`) and refuses one outside the product. Fuse-map UI and Cursor buttons live outside `src/deltafuse/**`.
 
 ```text
 deltafuse leash <product-root>
@@ -155,7 +150,7 @@ Core provides a schema-driven serialization and validation service for Change pa
 ### The Worker's path: `artifact write`
 
 The Worker writes structure only through the Writer; it writes prose (the body) and
-names fields, and the Core writes `id`, `change`, `status`, a task's
+names fields, and the Core writes `id`, `change`, a task's
 `context_budget`, the file and the `change.yaml` index (roadmap item 1):
 
 ```text
@@ -168,7 +163,7 @@ expected sha256 itself. `spec-delta` lists merge per slice and its prose is
 appended. A host with tool calling exposes the same input as a typed tool.
 Kinds: `task`, `slice`, `routing`, `spec-delta`, `change`, `decision` (a proposed Decision under `docs/decisions/`). The leash refuses a
 `routing.yaml`, `spec-delta.md`, slice or task file whose bytes neither the Writer
-nor the Core (`deltafuse state`, `decide`) produced.
+nor the Core (`decide`) produced.
 
 `artifact write` is the Writer's only command: the earlier `describe`, `create`, `update`,
 `validate` and `update-index` subcommands were removed in 3.3.9 - no skill used them, and
@@ -199,10 +194,10 @@ Stdout is one JSON object. No product files are written. Missing `.deltafuse/loc
 
 ## Recovery
 
-- A Change stuck mid-transition: run `deltafuse advance <change> --gate <gate>` again — the last receipt is authoritative and the pending status write is completed.
-- A status that disagrees with the last receipt halts the queue: close or migrate the Change, or hand the artifact back to Core via `advance`. Hand edits are never migrated.
+- A gate's record is the act's only write, so nothing is left half-done; an interrupted close (the record written, the rename not) is finished by `deltafuse done <change-dir>`.
+- No Change, task or slice stores a status: a `status` written by hand is a schema error, and it moves nothing. Hand edits are never migrated.
 - Artifacts from unsupported schema versions stop with a `schema_version` diagnostic and are left untouched; migrate them manually to v3.
 - Artifact versioning (V3-FIX-013): `change`, `evidence`, and the capability catalog carry an explicit `schema_version: 3`. Change-nested artifacts (`tasks/**`, `slices/**`, `decisions/**`, `spec-delta` frontmatter, `routing.yaml`, `coverage.yaml`) inherit the schema version of their parent Change artifact — they carry no version of their own and are validated fail-closed through the Change contract.
 - Verify the whole product contract any time with `deltafuse validate-config .`.
-- The Core's records of a Change live in the Change: `docs/changes/<dir>/receipts.jsonl` (every `advance`, `state`, Writer write, `decide` and `archive`, chained by `seq`/`prev`/`digest`), `manifests/` (the code, specification and Change manifests the records name) and `snapshots/` (the declaring gate's copies); they go to the archive with it, so two branches with a Change each merge without a conflict. A verdict on a Decision without a Change, the human's allowance and `init` are files of their own in `.deltafuse/receipts/` (commit them; `git add -f` where `.deltafuse/` is excluded). A record lost or edited by a bad merge or by hand stops the Change with the record's `seq`; restore the journal from version control. The `broker-signed` profile was removed (its key lived in the repository); use the Human Gate password.
+- The Core's records of a Change live in the Change: `docs/changes/<dir>/receipts.jsonl` (every gate, step `done`, Writer write, `decide` and the archive, chained by `seq`/`prev`/`digest`), `manifests/` (the code, specification and Change manifests the records name) and `snapshots/` (the declaring gate's copies); they go to the archive with it, so two branches with a Change each merge without a conflict. A verdict on a Decision without a Change, the human's allowance and `init` are files of their own in `.deltafuse/receipts/` (commit them; `git add -f` where `.deltafuse/` is excluded). A record lost or edited by a bad merge or by hand stops the Change with the record's `seq`; restore the journal from version control. The `broker-signed` profile was removed (its key lived in the repository); use the Human Gate password.
 - Upgrading a 3.3 product is one hard switch: `deltafuse init <product-root> --force` (no active Change, no open Writer transaction) moves `.deltafuse/transitions.jsonl`, `gate-journal.jsonl`, `journal-head`, the Writer's `receipts/tx-*.json` and `snapshots/` byte for byte to `docs/archive/legacy-3.3/`, and writes an `init` record of what it wrote and moved; the upgrade commit passes the hook by that record, without `--no-verify`. Until then the 3.4 Core refuses the product with that command. Archived 3.3 Changes stay as they are: history without a journal of their own.

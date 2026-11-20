@@ -6,9 +6,9 @@
 
 **Канон продюсера** — этот репозиторий. Хост (Cursor, IDE, оркестратор) пинит ту же схему. Это не схема продукта; installer не копирует `docs/contracts/**` в продукт.
 
-Продюсер: `deltafuse next --json` (`deltafuse.core.queue.build_halt`). Клик: `deltafuse decide`. Ядро не рисует кнопки, не auto-accept и не делает `git push`.
+Продюсер: `deltafuse next --json` и `deltafuse done <change-dir> --json` (тот же ответ плюс `recorded`; `deltafuse.core.protocol.build_halt`). Клик: `deltafuse decide`. Ядро не рисует кнопки, не auto-accept и не делает `git push`.
 
-`halt` — объект по этой схеме или JSON `null`. `null` — готов шаг воркера: выполнить skill, кнопок нет.
+`halt` — объект по этой схеме или JSON `null`. `null` — выбрано требование воркера (или работы нет): выполнить skill, кнопок нет.
 
 ## Роли
 
@@ -21,7 +21,7 @@
 
 ## Хост обязан
 
-Кнопки — только `halt.choices[].label`. Ненулевой `command` — запустить как есть из корня продукта (`deltafuse decide …`). `id: inspect` / `command: null` — стоп, не `decide`. Ждать человека. Пак бенча (`oracle.yaml`, `hidden_suite`) не класть в песочницу воркера и не в адаптеры skills. Доска — другой репозиторий, читает [снимок](board-snapshot.ru.md). UI fuse-map и кнопки Cursor **вне** `src/deltafuse/**`. При `kind` `decision` или `spec` `envelope` на том же `next --json` — JSON `null`: не открывать запись в код продукта, пока кнопки на экране ([leash.ru.md](leash.ru.md)).
+Кнопки — только `halt.choices[].label`. Ненулевой `command` — запустить как есть из корня продукта (`deltafuse decide …`). `id: inspect` / `command: null` — стоп, не `decide`. Ждать человека. Пак бенча (`oracle.yaml`, `hidden_suite`) не класть в песочницу воркера и не в адаптеры skills. Доска — другой репозиторий, читает [снимок](board-snapshot.ru.md). UI fuse-map и кнопки Cursor **вне** `src/deltafuse/**`. Когда `halt` - объект, `write` на том же `next --json` пуст: не открывать запись в код продукта, пока кнопки на экране ([leash.ru.md](leash.ru.md)).
 
 ## Транспорт
 
@@ -31,7 +31,7 @@ deltafuse decide <change-dir> --decision DEC-0001 --status accepted
 deltafuse decide <change-dir> --spec --status accepted
 ```
 
-Stdout при `--json` — один JSON. `next` не пишет продукт. `decide` — единственная запись клика Human Gate. `check-gate` отвергает `accepted`/`rejected` без записи `decide` человека (в `receipts.jsonl` Change; Decision без Change — в `.deltafuse/receipts/`).
+Stdout при `--json` — один JSON. Выход `next`: 0 - требование воркера или работы нет (`kind: done`), 1 - halt для человека (`decision`, `spec`, `blocked`; у `blocked` в choices команды `deltafuse decide` - дополнение, которое v1 допускает), 2 - продукт не читается. Ответ `next --json` - `schema_version: 2`. `next` не пишет продукт. `decide` — единственная запись клика Human Gate. Гейты не принимают `accepted`/`rejected` без записи `decide` человека (в `receipts.jsonl` Change; Decision без Change — в `.deltafuse/receipts/`).
 
 ## Запреты
 

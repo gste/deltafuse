@@ -81,7 +81,7 @@ patch:
 | `change` | `update` | `title`, `intent`, `risk`, `source/request`, `source/intake_refs`, `analysis/summary`, `route` | `schema_version`, `id`, `status`, `framework`, `analysis/routing`, `deltas`, `slices`, `decisions`, `tasks`, `verification` |
 | `decision` | `create`, `update` (только пока `proposed`) | `title`, `kind`, `owner`, `date`, `affects`, `supersedes`, `superseded_by` | `id`, `change`, `status` |
 | `evidence` | Нет (пишет `deltafuse evidence`) | Нет | Все поля (штампуются ядром) |
-| `coverage` | Нет (пишет `deltafuse coverage`) | Нет | `change`, `claims` |
+| `coverage` | Нет (пишет Ядро, когда `done` записывает гейт) | Нет | `change`, `claims` |
 | `capability` | Нет | Нет | `schema_version`, `domains`, `policies` |
 | `lock` | Нет | Нет | `schema_version`, `framework` |
 

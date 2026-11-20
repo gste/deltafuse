@@ -1352,3 +1352,18 @@ def check_gate(change_dir: Path | str, gate: str, *, human: bool = True) -> list
         else:
             out.append(f"Gate {gate}: {answer.id}{unit}: {outcome.instruction}")
     return out
+
+
+def render_table_markdown() -> str:
+    """The gate table as docs/state-machine.md shows it, generated from TABLE (one definition)."""
+    def rows(reqs: Iterable[Requirement]) -> list[str]:
+        out = ["| id | owner | unit | fact |", "|---|---|---|---|"]
+        for req in reqs:
+            bit = " (bit)" if req.bit else ""
+            out.append(f"| `{req.id}` | {req.owner} | {req.unit or '-'} | {req.fact}{bit} |")
+        return out
+
+    lines = ["**Prefix `open.*`** (every gate)", "", *rows(PREFIX)]
+    for gate in GATES:
+        lines += ["", f"**`{gate}`** (step {GATE_STEP[gate]})", "", *rows(TABLE[gate])]
+    return "\n".join(lines) + "\n"

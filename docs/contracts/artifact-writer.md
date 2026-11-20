@@ -81,7 +81,7 @@ Operation descriptors reside in `process/artifact-operations/*.descriptor.yaml` 
 | `change` | `update` | `title`, `intent`, `risk`, `source/request`, `source/intake_refs`, `analysis/summary`, `route` | `schema_version`, `id`, `status`, `framework`, `analysis/routing`, `deltas`, `slices`, `decisions`, `tasks`, `verification` |
 | `decision` | `create`, `update` (only while `proposed`) | `title`, `kind`, `owner`, `date`, `affects`, `supersedes`, `superseded_by` | `id`, `change`, `status` |
 | `evidence` | None (`deltafuse evidence` writes it) | None | All fields (kernel stamped) |
-| `coverage` | None (`deltafuse coverage` writes it) | None | `change`, `claims` |
+| `coverage` | None (the Core writes it when `done` records a gate) | None | `change`, `claims` |
 | `capability` | None | None | `schema_version`, `domains`, `policies` |
 | `lock` | None | None | `schema_version`, `framework` |
 

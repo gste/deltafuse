@@ -1,14 +1,16 @@
 # State Machine
 
-DeltaFuse управляет жизненным циклом артефактов через явные машины состояний (State Machines). Состояние фиксируется непосредственно в метаданных каждого артефакта (`change.yaml`, заголовок задачи, frontmatter решения). 
+[English](state-machine.md) | [**Русский**](state-machine.ru.md)
 
-Перемещение файлов по файловой системе **не используется** для кодирования активного состояния процесса. Единственное допустимое перемещение директорий — перенос полностью завершённого и сошедшегося пакета Change в `docs/archive/changes/`.
+С 3.4 ни Change, ни срез, ни задача не хранят статус. Состояние Change **сворачивается** из его журнала (`docs/changes/<dir>/receipts.jsonl`) и фактов на диске; одна таблица гейтов (`src/deltafuse/core/gates.py`) определяет, что требует каждый гейт. Первое невыполненное требование отвечает на оба вопроса: что дальше и чьё это (`deltafuse next`) и можно ли записать гейт (`deltafuse done`).
+
+Перемещение файлов **не используется** для кодирования состояния. Единственное перемещение - закрытие Change: перенос пакета в `docs/archive/changes/`.
 
 ---
 
 ## Project Baseline State
 
-Глобальное состояние проекта определяется в конфигурационном файле `.deltafuse/config.yaml`:
+Глобальное состояние проекта определяется в `.deltafuse/config.yaml`:
 
 ```yaml
 project:
@@ -22,148 +24,137 @@ project:
 
 ---
 
-## Change State Machine
+## Гейты и требования
 
-Жизненный цикл контейнера изменений (`docs/changes/<change-id>/change.yaml`):
+Жизненный цикл `Intake -> Analyze -> Specify -> Decompose -> Declare -> Implement -> Verify` закрывает семь гейтов по порядку: `intake`, `analyzed`, `specified`, `decomposed`, `declared`, `implemented`, `converged`. Гейт - упорядоченный список требований; общий префикс `open.*` проверяется первым. У каждого требования владелец:
 
-```text
-               +-------------------------------------------+
-               |                                           |
-               v                                           |
-[normalized] ---> [analyzing] <---> [blocked-on-decision]  | (Backtracking)
-                      |                                    |
-                      v                                    |
-                 [analyzed]                                |
-                      |                                    |
-                      v                                    |
-           [specification-proposed]                        |
-                      |                                    |
-                      v                                    |
-                  [specified]                              |
-                      |                                    |
-                      v                                    |
-                 [decomposed]                              |
-                      |                                    |
-                      v                                    |
-                  [declaring]                              |
-                      |                                    |
-                      v                                    |
-                  [declared]                               |
-                      |                                    |
-                      v                                    |
-                [implementing]                             |
-                      |                                    |
-                      v                                    |
-                 [implemented] ----------------------------+
-                      |                                    |
-                      v                                    |
-                  [verifying] -----------------------------+
-                      |
-                      v
-                 [converged]
-                      |
-                      v
-                 [archived]
-```
+- `worker` - работа Worker: `missing` (ещё не сделано) или `errors` (на диске неверное);
+- `human` - отвечает только человек: `next` останавливается (`decision`, `spec`, `blocked`) и предлагает команды `deltafuse decide`;
+- `core` - Core делает это сам при записи гейта (coverage, предупреждения trace).
 
-### Альтернативные терминальные состояния
-Change может быть переведён в терминальное состояние на ранних этапах:
-- `rejected`: запрос отклонён человеком как нецелесообразный или противоречащий видению продукта;
-- `duplicate`: запрос дублирует уже существующий или обрабатываемый Change;
-- `not-reproduced`: дефект не подтверждён надёжным Red evidence;
-- `superseded`: запрос заменён более широким или реструктурированным Change.
+Intake, Decompose и каждый срез Specify - открытые шаги: только Worker знает, что написал последний claim, задачу или требование. Их требование - *бит*, запись `done` шага (и среза); он стоит последним в гейте, поэтому сначала называются факты. Требование с единицей (capability, срез, задача) выполнено, когда выполнено для каждой; называется первая невыполненная, задачи по порядку `depends_on`.
 
-### Таблица переходов Change
+Таблица ниже сгенерирована из кода (тест держит её равной `render_table_markdown()`).
 
-| Исходное состояние | Целевое состояние | Событие / Условие перехода | Gate |
+<!-- generated: gate table -->
+**Prefix `open.*`** (every gate)
+
+| id | owner | unit | fact |
 |---|---|---|---|
-| *none* | `normalized` | Завершён `/intake`. Создан `request.md` с claim IDs `CR-*`. | Каждое утверждение пользователя представлено claim либо исключено. |
-| `normalized` | `analyzing` | Начало шага `/analyze`. Маршрутизация claims по capabilities. | Существует каталог capabilities (или создаётся в Bootstrap). |
-| `analyzing` | `blocked-on-decision` | Обнаружена развилка, требующая Decision Record со статусом `proposed`. | Создан документ `docs/decisions/DEC-NNNN-*.md`. |
-| `blocked-on-decision` | `analyzing` | Все блокирующие решения переведены человеком в `accepted` или `rejected`. | Human Gate: нет открытых блокирующих Decisions. |
-| `analyzing` | `analyzed` | Завершён анализ всех слайсов, вычислены дельты, проведено глобальное согласование. `deltafuse next` даёт один Analyze pass за раз; комплект тот же. | На диске есть `routing.yaml`, срезы на каждую routing primary capability и `coverage.yaml`; все claims покрыты; дельты типизированы. |
-| `analyzed` | `specification-proposed` | Требуется изменение спецификации (`requirement_delta: modify/add`). `deltafuse next` даёт один Specify-срез (`spec_refs` только), затем `close`. | Сформирован проект правок в файлах `spec_refs` срезов и `spec-delta.md`, и все машинные проверки гейта `specified` проходят, кроме двух, которые человек закрывает при принятии: его receipt и возможность из routing, ещё находящаяся в статусе `draft`; иначе `deltafuse state` отказывает и возвращает ошибки воркеру. |
-| `analyzed` | `decomposed` | Багфикс: изменение спецификации не требуется (`requirement_delta: none`); `deltafuse next` сразу даёт Decompose. | Гейт `decomposed` доказывает точные ссылки задач на существующие требования `REQ-*`; с другим intent (тем, что записан в receipt гейта intake, а не тем, что сейчас в change.yaml), с `spec-delta.md`, который что-то добавляет, меняет или удаляет, или с деревом `docs/spec/**`, отличающимся от записанного на Intake, он отказывает: такой Change идёт через Human Gate спецификации. `intent` задаётся до закрытия Intake (`deltafuse state <change-dir> --change --intent bugfix`) и после не меняется. |
-| `specification-proposed` | `specified` | Правки в спецификации согласованы и смерджены. | Human Gate: утверждённые правки в `docs/spec/**`. Receipt принятия хранит digest текста каждого раздела, на который ссылаются spec-delta и срезы; пока один из них отличается от диска, все последующие гейты отказывают. |
-| `specified` … `verifying` | `analyzed` | Человек отклоняет уже принятую спецификацию: `deltafuse decide <change-dir> --spec --status rejected`. | Verification, Green и regression уходят в `reopened/verify.<n>/`, срезы возвращаются в `draft`, реализованные задачи — в `declared`; после нового принятия ядро проходит гейты, которые задачи уже проходили. |
-| `implemented` / `verifying` | `declared` | Человек переоткрывает задачу, заблокированную после гейта `implemented`: `deltafuse decide <change-dir> --task <id> --status reopened`. | Задача объявляется и реализуется заново, гейт `implemented` проходится снова. |
-| `specified` | `decomposed` | Завершён `/decompose`. Созданы атомарные задачи `TASK-NNN`. | Все требования слайсов покрыты задачами с явным Test Oracle. |
-| `decomposed` | `declared` | `deltafuse advance <change-dir> --gate declaring`, когда каждая задача `declared` (промежуточный `declaring` перешагивается, см. ниже). | Каждая задача, кроме `cancelled` и `superseded`, `declared` со своим Red evidence. |
-| `declaring` | `declared` | Тестовый таргет упал строго по ожидаемой поведенческой причине. | Для каждой задачи записан `evidence/red/<task-id>.yaml`, код продукта не изменён. |
-| `declared` | `implementing` | Запущен `/implement`. Начато изменение продуктового кода. | Скоуп файлов ограничен контрактом задачи. |
-| `implementing` | `implemented` | Тестовый таргет стал Green, scoped regressions прошли успешно. | Для каждой задачи записаны `evidence/green/<task-id>.yaml` и `evidence/regression/<task-id>.yaml`. На `route: code` Green отвечает на Red, который действительно падал: Green поверх `already-green` Red не доказывает дельту и гейт не закрывает. Задачу с `already-green` Red и `requirement_delta: none` уже выполнила работа вокруг неё: Worker закрывает её как `superseded` (`deltafuse state --task <id> --status superseded`, ядро разрешает только в этом случае; тест остаётся регрессионным). Задача, обещавшая дельту требований, останавливается до решения человека. |
-| `implemented` | `verifying` | Все задачи пакета Change переведены в состояние `implemented`. | Нет незавершённых или зависших задач. |
-| `verifying` | `converged` | Запущен `/verify`. Доказана сквозная трассируемость и сходимость всех слоёв. | Все объявленные дельты применены, тесты зелёные, расхождений нет; `spec-delta.md` принят человеком (receipt `decide --spec` на его текущих байтах; без него сходится только багфикс с неизменной спецификацией). |
-| `implemented` / `verifying` | `analyzing` | Verify записал `spec-gap` или `tasks-missing`; человек переоткрывает его: `deltafuse decide <change-dir> --gap <gap> --status reopened`. | **Escalation Gate**: возврат на анализ только решением человека (квитанция `gap-reopen`), без несанкционированных правок. |
-| `verifying` | `not-reproduced` | Закрытие Change как невоспроизведённого дефекта или подтверждённого no-op. | В `verification.md` зафиксирован исход `not-reproduced`. |
-| `analyzing` / `declaring` | `not-reproduced` | Дефект не воспроизводится на кодовой базе; Red-тест не выявил ожидаемого сбоя. | Зафиксирован диагностический отчёт или evidence со статусом `result: not-reproduced`. |
-| любой статус до `converged` | `rejected` | Запрос нереализуем, отвергнут или Change не будет доведён. | Решение человека с обоснованием (`--note`). |
-| `normalized` / `analyzing` / `analyzed` | `duplicate` | Запрос дублирует уже существующий активный или архивный Change. | Решение человека; заметка называет оригинальный `CHG-*`. |
-| любой статус до `converged` | `superseded` | Change заменён более широким или реструктурированным запросом. | Решение человека; заметка называет замещающий `CHG-*`. |
-| `declared` / `implementing` | `not-reproduced` | Все задачи закрыты (`superseded` на already-green Red или `cancelled`): реализовывать нечего. `deltafuse next` останавливается и называет команду закрытия. | Red с `result: not-reproduced` или `already-green`. |
-| `converged` | `archived` | Пакет Change целиком перемещён в `docs/archive/changes/<date>-<change-id>/`. | Change удалён из активных списков, история неизменна. |
+| `open.pin` | human | - | the lock pins this Core |
+| `open.legacy` | human | - | no 3.3 journals |
+| `open.chain` | human | - | the Change's journal is intact |
+| `open.change` | human | - | change.yaml reads, with a valid id |
+| `open.blocked` | human | - | no unanswered `done --blocked` |
+| `open.package` | worker | - | the Change's artifacts by their schemas |
+| `open.decisions` | human | - | no proposed Decision of this Change |
+| `open.decisions_recorded` | human | - | every decided Decision has its `decide` record |
 
-Терминальные `rejected`, `duplicate`, `superseded` и `not-reproduced` пишет только `deltafuse decide <change-dir> --close --status <status> --note "<почему>"` (с паролем Human Gate, если он задан) из статуса, который допускает таблица (`rejected` и `superseded` — из любого статуса до `converged`); для `not-reproduced` из Declare нужен Red с `result: not-reproduced` или `already-green`, из Verify — `- Outcome: not-reproduced` в `verification.md`. Команда пишет одну запись `decide` в `receipts.jsonl` Change, где назван записанный `change.yaml`; терминальный статус, записанный руками, останавливает `deltafuse next`, не архивируется и оставляет Change активным для защиты `init --force`.
+**`intake`** (step intake)
 
-Статусы `declaring`, `implementing` и `verifying` в Change не пишет ни одна команда: работа воркера в этих фазах записывается в его задачи. `deltafuse advance` закрывает следующий гейт из статуса покоя, перешагивая промежуточный, — `decomposed` → `declared`, `declared` → `implemented`, `implemented` → `converged`, — и receipt записывает этот шаг. Промежуточный статус на один законный шаг после последнего receipt Change держать по-прежнему может. Любой другой статус, не подтверждённый журналом, — `converged`, `archived`, `blocked-on-decision` без предложенного Decision, отмотанный руками статус — останавливает `deltafuse next` и все команды ядра; прерванный `advance` завершает только `advance` того же гейта. Действует последний вердикт человека по артефакту: принятие, за которым последовало переоткрытие или отклонение, не засчитывается, даже если байты файла вернуть.
+| id | owner | unit | fact |
+|---|---|---|---|
+| `intake.request` | worker | - | request.md holds claims |
+| `intake.spec_clean` | worker | - | a bugfix starts on a committed specification |
+| `intake.done` | worker | - | `done` of Intake (bit) |
 
-Гейты `declaring` и `implemented` проверяют каждую задачу, кроме `cancelled` и `superseded`: каждая должна быть на статусе гейта со своим evidence. У закрытой задачи гейты и очередь спрашивают, чем она закрыта: `cancelled` — вердиктом человека `decide --task`, `superseded` — receipt команды `deltafuse state` и already-green Red у задачи с `requirement_delta: none`; статус, выставленный руками, останавливает гейты. Decision, привязанный к Change (`proposed` или принятый без `decide`), останавливает каждый гейт, а не только Analyze и Specify. Гейты, `state`, `evidence` и `next` отказывают, если config не совпадает с lock или работающее ядро — не то, что закреплено в lock (`decide` не отказывает: Change можно закрыть перед обновлением). Green и regression evidence штампуются деревом `docs/spec/**` и корней кода продукта (`workflow.code_roots`, иначе `src/**` и `tests/**`), включая тесты; следующая задача, меняющая его, делает evidence предыдущей устаревшим, и `deltafuse next` направляет воркера перезапустить evidence этой задачи на текущем дереве, прежде чем гейт закроется.
+**`analyzed`** (step analyze)
 
----
+| id | owner | unit | fact |
+|---|---|---|---|
+| `analyzed.routing` | worker | - | routing.yaml |
+| `analyzed.gap` | worker | - | after a reopened gap, the gap pass's `done` (bit) |
+| `analyzed.slices` | worker | capability | a slice per primary capability |
+| `analyzed.name_family` | worker | - | no unrouted name family |
+| `analyzed.draft_code` | worker | - | no draft capability over code |
+| `analyzed.coverage` | core | - | coverage derives |
 
-## Slice State Machine
+**`specified`** (step specify)
 
-Срез (`slices/SLICE-NN.md`) — независимо проверяемая часть Change. Ядро ведёт для него два
-статуса и один переход:
+| id | owner | unit | fact |
+|---|---|---|---|
+| `specified.needed` | core | - | Specify is needed |
+| `specified.slice` | worker | slice | `done` of each slice's Specify (bit) |
+| `specified.delta` | worker | - | the spec delta passes the machine checks |
+| `specified.verdict` | human | - | the human accepted this specification |
+| `specified.drafts` | human | - | the routed capabilities are active |
 
-```text
-draft -> specified        deltafuse state <change-dir> --slice <id> --status specified
-specified -> draft        только решением человека: decide --gap / decide --spec --status rejected
-```
+**`decomposed`** (step decompose)
 
-- `draft`: срез записан в Analyze; Specify берёт срезы в `draft` по одному;
-- `specified`: Specify записал часть спецификации этого среза; `deltafuse next` его больше не называет. Обратно в `draft` все срезы Change возвращает только `decide` человека: переоткрытый gap из Verify или отклонение уже принятой спецификации.
+| id | owner | unit | fact |
+|---|---|---|---|
+| `decomposed.tasks` | worker | - | a task for every slice |
+| `decomposed.spec` | worker | - | the accepted specification stands |
+| `decomposed.envelope` | worker | - | the tasks' paths |
+| `decomposed.done` | worker | - | `done` of Decompose (bit) |
 
-Схема среза по-прежнему допускает `analyzing`, `blocked`, `analyzed`, `decomposed` и `verified`,
-и Specify читает `decomposed` и `verified` как уже специфицированные, но ни одна команда ядра их
-не пишет: что происходит со срезом после Specify, записано в его задачах и в Change.
+**`declared`** (step declare)
 
----
+| id | owner | unit | fact |
+|---|---|---|---|
+| `declared.live` | human | - | a live task |
+| `declared.contradiction` | human | task | no already-green Red against a delta |
+| `declared.red` | worker | task | an authentic Red per task |
+| `declared.paths` | worker | - | Red's paths inside Declare |
+| `declared.spec` | worker | - | the accepted specification stands |
 
-## Task State Machine
+**`implemented`** (step implement)
 
-Состояния отдельных атомарных задач (`tasks/TASK-NNN-<slug>.md`):
+| id | owner | unit | fact |
+|---|---|---|---|
+| `implemented.green` | worker | task | an authentic Green per task |
+| `implemented.regression` | worker | task | a regression per task (route code) |
+| `implemented.current` | worker | task | Green and regression on the current tree |
+| `implemented.paths` | worker | - | Implement's paths |
+| `implemented.spec` | worker | - | the accepted specification stands |
+| `implemented.coverage` | core | - | coverage.yaml with the evidence summary |
 
-```text
-[pending] ---> [declaring] ---> [declared] ---> [implementing] ---> [implemented] ---> [verified]
-  |  |  ^           |               |                 |                   |
-  |  |  |           +---------------+--------+--------+-------------------+
-  |  |  |                                    v
-  |  |  +-- человек: reopened ---------- [blocked] --- человек ---> [cancelled]
-  |  |
-  |  +--> [declared]  (Red записан сразу, минуя declaring)
-  |
-  +-----> [cancelled] (человек) / [superseded]
-```
+**`converged`** (step verify)
 
-- `pending`: задача создана, ожидает выполнения зависимостей; дальше — `declaring`, `declared`, `cancelled` (только человек) или `superseded`;
-- `declaring`: пишется минимальный тест, доказывающий Red;
-- `declared`: зафиксирован воспроизводимый Red evidence;
-- `implementing`: пишется минимальный продуктовый код;
-- `implemented`: тест и регрессии прошли успешно (Green evidence);
-- `verified`: сходимость задачи подтверждена в ходе общей верификации Change;
-- `blocked`: заявленный оракул оказался неверным; запуск останавливается до решения человека. Достижим из `pending` (если Red уже записан), `declaring`, `declared`, `implementing` и `implemented`. Воркер ставит его (`deltafuse state <change-dir> --task <id> --status blocked`) только после того, как ядро записало Green против оракула, замороженного Red, и тесты оракула не изменены;
-- `cancelled`: задача отменена — только решением человека, не воркера: `deltafuse decide <change-dir> --task <id> --status cancelled` (пароль Human Gate, если задан; квитанция вида `task` в журнале). `deltafuse state` такой переход отказывает;
-- из `blocked` выходит только человек: отменой (выше) или переоткрытием `deltafuse decide <change-dir> --task <id> --status reopened [--note "<почему>"]` — доказательства задачи переносятся в `reopened/<task>.<n>/`, её продуктовые файлы возвращаются к копиям, снятым гейтом `declaring`, в журнал пишется квитанция `task`/`reopened`, задача возвращается в `pending`, и только её можно объявить заново, когда Change уже `declared` или `implementing`;
-- `superseded`: заменена другой задачей.
+| id | owner | unit | fact |
+|---|---|---|---|
+| `converged.run` | worker | - | a full verification run |
+| `converged.outcome` | worker | - | verification.md records `converged` |
+| `converged.claims` | worker | - | every claim has its tasks' evidence |
+| `converged.delta_disk` | worker | - | the spec delta matches the disk |
+| `converged.drafts` | human | - | no draft capability |
+| `converged.spec` | worker | - | the accepted specification stands |
+| `converged.trace` | core | - | the trace warnings are written |
+<!-- /generated -->
 
-Задачи не удаляются после выполнения. Они сохраняются в пакете Change для сохранения полной истории и трассируемости.
+## Записи и свёртка
+
+Журнал Change хранит по порядку `seq`:
+
+| `kind` | Кто пишет | Что значит |
+|---|---|---|
+| `gate` | `done`; принятие человеком (`decide --spec accepted`) | гейт записан: выполненные требования, `skipped` для bugfix без изменения спецификации, копии declaring, манифест `tree` |
+| `done` | `done` | бит шага (`step`, `unit` для среза Specify) или `blocked` - задача, которую Worker не может закончить против оракула |
+| `decide` | `decide` | вердикт человека; `void_from: <гейт>` гасит все последующие записи гейтов, биты и вердикты |
+| `write`, `capability` | Artifact Writer, `capability propose` | записанные байты |
+| `archive` | `done` после `converged`; `decide --close` | Change закрыт: `dest`, `reason`, перенесённые источники intake |
+
+Свёртка читает их один раз, под проверкой цепочки: текущий гейт - первый после последнего записанного; гейт, записанный не в свою очередь, - ошибка цепочки. Какой вердикт что гасит:
+
+| Вердикт | `void_from` |
+|---|---|
+| `--spec --status rejected` | `specified` (каждый срез специфицируется заново) |
+| `--gap spec-gap\|tasks-missing --status reopened` | `analyzed` (вместе с принятием спеки) |
+| `--task <id> --status reopened` | `declared` |
+| `--task <id> --status cancelled`, `--decision`, `--spec --status accepted` | - |
+| `--close --status rejected\|duplicate\|superseded\|not-reproduced` | Change закрыт и перенесён в архив |
+
+Состояние задачи вычисляется, а не задаётся: `cancelled` (стоящий вердикт человека), `superseded` (Red already-green у задачи с `requirement_delta: none`), `blocked` (стоящий `done --blocked` без ответа человека), `implemented` (Green и, на route code, regression на текущем дереве), `declared` (подлинный Red), иначе `pending`. Срез специфицирован, когда стоит его бит Specify.
+
+## Закрытие
+
+После записи `converged` команда `done` закрывает Change: запись `archive` ложится в журнал, затем каталог переименовывается в `docs/archive/changes/<date>-<id>/`, источники intake переносятся в `docs/archive/intake/`. Прерванный перенос оставляет запись; `next` называет Change, `done` доводит перенос. Change, который не сойдётся, закрывает человек: `deltafuse decide <change-dir> --close --status <status> --note "<почему>"` (`rejected`, `superseded` до `converged`; `duplicate` до `specified`; `not-reproduced` с доказательством).
 
 ---
 
 ## Decision State Machine
 
-Состояния решений в реестре `docs/decisions/DEC-NNNN-*.md` (решения могут быть привязаны к Change через `change: CHG-NNN` либо создаваться на уровне репозитория/Bootstrap с `change: null`):
+Решения в реестре `docs/decisions/DEC-NNNN-*.md` (привязаны к Change через `change: CHG-NNN` либо на уровне репозитория с `change: null`). Decision сохраняет статус: это политика репозитория, а не стадия Change.
 
 ```text
 [proposed] ---> [accepted]
@@ -176,32 +167,22 @@ specified -> draft        только решением человека: decide
 - `rejected`: решение отклонено человеком, выбран альтернативный путь или сохранён статус-кво;
 - `superseded`: решение устарело и заменено более новым принятым решением.
 
-ИИ строго запрещено переводить Decision в статус `accepted` или `rejected`.
+ИИ строго запрещено переводить Decision в `accepted` или `rejected`.
 
 ---
 
-## Evidence State Machine
-
-Фазы доказательной базы (`evidence.schema.yaml`):
-
-```text
-[none] ---> [red] ---> [green]
-             \          /
-         [regression]  /
-              \       /
-            [verification]
-```
+## Фазы evidence
 
 - `red`: таргетный тест падает на исходном коде по строго ожидаемой причине (`evidence/red/<task-id>.yaml`, обязательное поле `task: TASK-NNN`);
-- `green`: таргетный тест и регрессионный набор проходят успешно (`evidence/green/<task-id>.yaml`, обязательное поле `task: TASK-NNN`);
-- `regression`: выделенный отчёт о запуске регрессионного набора тестов (`evidence/regression/<task-id>.yaml`, обязательное поле `task: TASK-NNN`);
-- `verification`: Change-level автоматизированный верификационный прогон перед архивацией (`evidence/verification/run.yaml`, поле `task: null`, так как относится ко всему Change).
+- `green`: таргетный тест проходит на изменённом коде (`evidence/green/<task-id>.yaml`, обязательное поле `task: TASK-NNN`);
+- `regression`: прогон всего набора тестов (`evidence/regression/<task-id>.yaml`, обязательное поле `task: TASK-NNN`);
+- `verification`: прогон уровня Change перед закрытием (`evidence/verification/run.yaml`, поле `task: null`).
 
 ---
 
 ## Инвариант версионирования (Framework & Schema Pinning)
 
-При нормализации Change в `change.yaml` фиксируются:
+При создании Change в `change.yaml` фиксируются:
 ```yaml
 schema_version: 3
 framework:
@@ -211,4 +192,4 @@ framework:
 
 `routing.yaml` и `coverage.yaml` не требуют `schema_version`; неизвестные ключи верхнего уровня там игнорируются.
 
-Активный Change обязан завершаться в соответствии с зафиксированной версией фреймворка. Обновление внешнего DeltaFuse фреймворка не меняет семантику активных Changes автоматически; миграция активных процессов требует явной процедуры.
+Активный Change обязан завершаться в соответствии с зафиксированной версией фреймворка. Если ядро не то, что закреплено в lock, `next` останавливается (`open.pin`), а `done`, `evidence` и `new` отказывают (`decide` - нет, чтобы человек мог закрыть Change до обновления).

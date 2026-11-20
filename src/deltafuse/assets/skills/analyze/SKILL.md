@@ -9,28 +9,27 @@ Turn claims into bounded, evidence-backed deltas. This is the lifecycle's iterat
 
 Context limits come from `.deltafuse/config.yaml`.
 
-## Worker (LLM)
+This file binds the Worker to an LLM for one step; it is not the Core. The protocol that selects this step and records it is `/run`. Do not auto-accept Decisions or merge.
 
-This file binds the Worker to an LLM. It is not the Core. The Core owns `next`, `evidence`, `coverage`, and `advance`.
+## The step's requirement
 
-1. If no Change was named, run `deltafuse next --step analyze` at the product root and use `path` plus `analyze_pass`. Halt if it exits non-zero.
-2. Write only the named pass. Do not write routing, all slices, and coverage in one invocation. A `gap` pass comes after the human reopened a Verify `spec-gap` or `tasks-missing`: read the archived verification it names. For `spec-gap`, bound the slices so Specify can write what the gap names - add the specification file to a slice's `spec_refs` (`deltafuse artifact write --kind slice`), or route the capability that owns it and write its slice. For `tasks-missing`, route each claim it names to the slice whose task implements and tests it (`routing.yaml` and the slices' claims), or keep the claim in its slice for Decompose to give that slice a task. Then close the `analyzed` gate as step 3 says.
-   - `routing`: `routing.yaml` from `request.md` and `docs/spec/_capabilities.yaml`. Do not load spec module bodies.
-   - `slice`: one `slices/<slice_id>.md` for `capability`. Read only `spec_refs` from `next`. Do not collapse two capabilities into one file.
-   - `coverage`: run `deltafuse coverage <change-dir>`. Do not hand-write `coverage.yaml`.
-3. If `analyze_pass` is `coverage` or `gap`, close with `deltafuse advance <change-dir> --gate analyzed`: the Core checks the gate and stamps the transition in one call. Halt if it exits non-zero and show the errors it prints. For `routing` or `slice`, do not run `advance`.
-4. Then run `deltafuse next`. Do not choose the next slash command yourself. If it names a ready step, load that skill and execute it in this same session. If it exits non-zero with halt.kind `decision` or `spec`, present `halt.choices` in the host multiple-choice UI, wait, run only `choice.command`, and continue. If `advance` failed or they chose inspect, stop.
-5. Do not auto-accept Decisions or merge.
+Analyze is written one requirement at a time - the one the Core names (`requirement`, `unit`, `instruction`). Do not write routing, all slices and the rest in one invocation.
+
+- `analyzed.routing`: `routing.yaml` from `request.md` and `docs/spec/_capabilities.yaml`. Do not load spec module bodies.
+- `analyzed.slices`: one `slices/<slice_id>.md` for the capability it names (`unit`). Read only the spec files it lists. Do not collapse two capabilities into one file.
+- `analyzed.gap`: the human reopened a Verify `spec-gap` or `tasks-missing`; read the archived verification it names. For `spec-gap`, bound the slices so Specify can write what the gap names - add the specification file to a slice's `spec_refs` (`deltafuse artifact write --kind slice`), or route the capability that owns it and write its slice. For `tasks-missing`, route each claim it names to the slice whose task implements and tests it (`routing.yaml` and the slices' claims), or keep the claim in its slice for Decompose to give that slice a task.
+
+The Core derives `coverage.yaml` itself when it records the gate; do not write it.
 
 ## Context
 
-Start with what `next` lists in `allowed_read`. Route before loading detailed specification.
+Start with what the step's `read` lists. Route before loading detailed specification.
 
 After routing, read only the spec modules in `spec_refs` for the named capability, related Decision records, and explicitly requested diagnostic evidence. Do not load the whole spec, codebase, tests, or unrelated Changes/tasks.
 
 ## Writing artifacts
 
-Every artifact below is written with `deltafuse artifact write --kind <kind> --change <change-dir> --input <file.json>`, or the host's `artifact_write` tool with the same fields; put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). You write fields and prose; the Core writes `id`, `change`, `status`, the file and the `change.yaml` index. Never write these files by hand - the leash refuses them. A refused field comes back with its reason: fix that field and call again.
+Every artifact below is written with `deltafuse artifact write --kind <kind> --change <change-dir> --input <file.json>`, or the host's `artifact_write` tool with the same fields; put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). You write fields and prose; the Core writes `id`, `change`, the file and the `change.yaml` index. Never write these files by hand - the leash refuses them. A refused field comes back with its reason: fix that field and call again.
 
 ## Procedure
 
