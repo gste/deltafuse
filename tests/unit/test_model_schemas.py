@@ -64,7 +64,6 @@ def test_the_generated_schemas_validate_as_draft_2020_12():
 
 
 def test_where_a_kind_lies_is_defined_once():
-    from deltafuse.core.artifacts import kind_place_error
     from deltafuse.core.leash import structural_kind
     from deltafuse.core.writeset import PHASE_CHANGE_FILES
 
@@ -77,8 +76,8 @@ def test_where_a_kind_lies_is_defined_once():
         if kind != "change":
             assert structural_kind(product_rel) == kind
         place = rel if spec.in_change else rel.rsplit("/", 1)[1]
-        assert kind_place_error(kind, place) is None
-        assert kind_place_error(kind, "coverage.yaml") is not None
+        assert model.place_error(kind, place) is None
+        assert model.place_error(kind, "coverage.yaml") is not None
         if spec.in_change and spec.until:
             assert spec.glob() in PHASE_CHANGE_FILES[spec.until], kind
     assert structural_kind(f"{change}/coverage.yaml") is None

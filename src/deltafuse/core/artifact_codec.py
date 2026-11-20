@@ -26,64 +26,8 @@ class ArtifactCodecError(Exception):
         self.hint = hint
 
 
+# The Core's own kinds; a Worker kind's order is its fields' order in core/model.py (3.4 П10).
 STANDARD_KEY_ORDERS: dict[str, list[str]] = {
-    "task": [
-        "id",
-        "change",
-        "slice",
-        "kind",
-        "status",
-        "depends_on",
-        "requirement_delta",
-        "spec_refs",
-        "design_ref",
-        "allowed_paths",
-        "forbidden_paths",
-        "context_budget",
-    ],
-    "slice": [
-        "id",
-        "change",
-        "title",
-        "status",
-        "primary_capability",
-        "related_capabilities",
-        "policies",
-        "spec_refs",
-        "claims",
-        "depends_on",
-        "context_budget",
-    ],
-    "spec-delta": ["change", "status", "slices", "added", "modified", "removed"],
-    "routing": ["change", "claims"],
-    "change": [
-        "schema_version",
-        "id",
-        "title",
-        "status",
-        "framework",
-        "intent",
-        "risk",
-        "source",
-        "analysis",
-        "deltas",
-        "slices",
-        "decisions",
-        "tasks",
-        "verification",
-    ],
-    "decision": [
-        "id",
-        "title",
-        "kind",
-        "status",
-        "owner",
-        "date",
-        "change",
-        "affects",
-        "supersedes",
-        "superseded_by",
-    ],
     "evidence": [
         "schema_version",
         "change",
@@ -135,7 +79,9 @@ StrictYamlDumper.add_representer(str, StrictYamlDumper.represent_str)
 
 def order_dict_keys(data: dict[str, Any], kind: str) -> dict[str, Any]:
     """Order mapping keys according to the kind's standard key order, followed by extension keys."""
-    order = STANDARD_KEY_ORDERS.get(kind, [])
+    from deltafuse.core.model import KINDS
+
+    order = [f.name for f in KINDS[kind].fields] if kind in KINDS else STANDARD_KEY_ORDERS.get(kind, [])
     ordered: dict[str, Any] = {}
     
     # First add standard keys in defined order if present in data
@@ -186,59 +132,3 @@ def strict_encode_yaml(data: dict[str, Any], kind: str = "task") -> str:
     return dumped
 
 
-def serialize_artifact(
-    metadata: dict[str, Any],
-    body: str = "",
-    *,
-    kind: str = "task",
-    existing_raw_content: str | None = None,
-    canonicalize_metadata: bool = False,
-    has_frontmatter_delimiters: bool | None = None,
-) -> str:
-    """Serialize metadata and body into canonical frontmatter Markdown text or YAML text.
-
-    If *existing_raw_content* is provided and differs in metadata formatting from canonical output,
-    requires *canonicalize_metadata=True* to authorize re-formatting.
-    """
-    if has_frontmatter_delimiters is None:
-        has_frontmatter_delimiters = kind not in ("routing", "change", "coverage", "capability")
-
-    canonical_yaml = strict_encode_yaml(metadata, kind=kind)
-    if has_frontmatter_delimiters:
-        if canonical_yaml.endswith("\n"):
-            candidate_output = f"---\n{canonical_yaml}---\n{body}"
-        else:
-            candidate_output = f"---\n{canonical_yaml}\n---\n{body}"
-    else:
-        candidate_output = canonical_yaml
-
-    if existing_raw_content is not None:
-        if "\r\n" in existing_raw_content:
-            # Audit 2026-11-16 (df-leash #10): core.autocrlf=true checks an artifact out with CRLF.
-            # Line endings are not formatting the Writer owns: compare and write in git's form, LF,
-            # so the receipt digest is the bytes git stores.
-            existing_raw_content = existing_raw_content.replace("\r\n", "\n")
-            candidate_output = candidate_output.replace("\r\n", "\n")
-        try:
-            old_res = strict_read_artifact(existing_raw_content, has_frontmatter_delimiters=has_frontmatter_delimiters)
-            old_raw_meta = old_res.raw_metadata.strip()
-            old_canonical_meta = strict_encode_yaml(old_res.metadata, kind=kind).strip()
-        except ArtifactReaderError:
-            old_raw_meta = None
-            old_canonical_meta = None
-
-        if old_raw_meta is not None and old_canonical_meta is not None and old_raw_meta != old_canonical_meta:
-            if not canonicalize_metadata:
-                preview_hash = "sha256:" + hashlib.sha256(candidate_output.encode("utf-8")).hexdigest()
-                raise ArtifactCodecError(
-                    "Existing metadata formatting differs from canonical output; explicit canonicalize_metadata=True required",
-                    code="format_change_required",
-                    preview_hash=preview_hash,
-                    hint=(
-                        "Pass canonicalize_metadata=True in the update request to authorize the formatting change: "
-                        "as a key of the input JSON of `deltafuse artifact write --input`, or as the "
-                        "`canonicalize_metadata` argument of the host's artifact_write tool"
-                    ),
-                )
-
-    return candidate_output

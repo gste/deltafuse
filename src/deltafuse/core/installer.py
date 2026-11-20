@@ -390,8 +390,10 @@ def install(
                       "AGENTS.override.md", *(dst for _, dst in TEMPLATE_MAPPINGS)})
     before = {rel: receipts.file_digest(target_root / rel) for rel in watched}
     moved = _move_legacy(target_root, legacy) if legacy else {}
-    if legacy and (target_root / ".deltafuse" / "journal").is_dir():
-        shutil.rmtree(target_root / ".deltafuse" / "journal")  # every transaction closed: local only
+    if (target_root / ".deltafuse" / "journal").is_dir():
+        # 3.4 П10: the Writer keeps no transaction journal any more (one file, one `write` record); the
+        # local write-ahead log of earlier Cores goes (not in git since B-12; a 3.3 one is closed, above).
+        shutil.rmtree(target_root / ".deltafuse" / "journal")
 
     # Create target directories
     for d in DIRECTORIES_TO_CREATE:
@@ -401,10 +403,8 @@ def install(
     gitignore_path = target_root / ".gitignore"
     gitignore_entries = [
         ".deltafuse/hooks/",
-        # Per-clone bookkeeping (audit 3, B-12): Writer inputs and runner reports, and the Writer's
-        # crash-recovery journal. Receipts and the journals the leash reads stay tracked.
+        # Per-clone bookkeeping (audit 3, B-12): Writer inputs and runner reports. Receipts stay tracked.
         ".deltafuse/tmp/",
-        ".deltafuse/journal/",
         ".agents/skills/",
         ".cursor/skills/",
         ".gemini/skills/",

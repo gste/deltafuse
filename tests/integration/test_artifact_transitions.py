@@ -7,8 +7,6 @@ nested status smuggling, receipt recovery, and duplicate Human Gate action rejec
 from pathlib import Path
 import pytest
 
-from deltafuse.core.artifacts import ArtifactService, ArtifactServiceError
-from deltafuse.core.artifact_policy import ArtifactPolicyError, create_authorization_context
 from deltafuse.core.decide import apply_decision, DecideError
 from deltafuse.core.installer import install
 from deltafuse.core.gates import fold
@@ -21,48 +19,6 @@ def _builder(tmp_path: Path, repo_root: Path, change_id: str) -> MockChangeBuild
     return MockChangeBuilder(tmp_path, change_id=change_id, title="Status Locking Integration")
 
 
-def test_generic_patch_status_override_rejected(tmp_path: Path, repo_root: Path):
-    """ArtifactService create/update must reject status modifications by Worker."""
-    b = _builder(tmp_path, repo_root, "CHG-130").step_intake()
-    auth = create_authorization_context(
-        actor="worker",
-        work_item="SLICE-01",
-        product_root=b.change_dir,
-    )
-    service = ArtifactService(b.change_dir, auth)
-
-    # Worker attempts status: "verified" or "accepted" in create
-    with pytest.raises((ArtifactServiceError, ArtifactPolicyError)) as exc_info:
-        service.create(
-            kind="task",
-            identity="TASK-130",
-            semantic_payload={"title": "Hack status", "status": "verified"},
-        )
-    err_code = getattr(exc_info.value, "code", "")
-    assert err_code == "core_owned_field" or "status" in str(exc_info.value).lower()
-
-
-def test_nested_status_smuggling_rejected(tmp_path: Path, repo_root: Path):
-    """Nested status injection inside patch payload must be caught and rejected."""
-    b = _builder(tmp_path, repo_root, "CHG-131").step_intake()
-    auth = create_authorization_context(
-        actor="worker",
-        work_item="SLICE-01",
-        product_root=b.change_dir,
-    )
-    service = ArtifactService(b.change_dir, auth)
-
-    with pytest.raises((ArtifactServiceError, ArtifactPolicyError)) as exc_info:
-        service.create(
-            kind="task",
-            identity="TASK-131",
-            semantic_payload={
-                "title": "Nested Hack",
-                "nested": {"status": "accepted"},
-            },
-        )
-    # The storage schema or policy will reject unknown/unexposed fields or core-owned fields
-    assert exc_info.value is not None
 
 
 def test_a_gate_is_one_record_and_done_twice_records_it_once(tmp_path: Path, repo_root: Path):

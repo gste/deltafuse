@@ -65,9 +65,6 @@ class ArtifactRegistry:
         self.product_root = Path(product_root).resolve() if product_root else None
         self._schema_registry = SchemaRegistry()
         self._storage_validators: dict[str, Any] = {}
-        self._descriptors_cache: dict[str, dict[str, Any]] = {}
-        self._manifest: dict[str, Any] | None = None
-        self._operations_dir: Path | None = None
 
     def find_product_lock(self, product_root: Path | str | None = None) -> Path | None:
         root = Path(product_root).resolve() if product_root else self.product_root
@@ -145,96 +142,6 @@ class ArtifactRegistry:
             raise ArtifactRegistryError(
                 f"Product lock framework content_hash '{lock_hash}' does not match running framework asset identity"
             )
-
-    def _resolve_operations_dir(self) -> Path:
-        if self._operations_dir is not None:
-            return self._operations_dir
-
-        # Try source checkout root first
-        src_root = source_assets_root()
-        if src_root:
-            candidate = src_root / "artifact-operations"
-            if candidate.is_dir():
-                self._operations_dir = candidate
-                return candidate
-
-        # Try packaged bundle root
-        b_root = bundle_root()
-        if b_root:
-            problems = verify_manifest(b_root)
-            if problems:
-                raise ArtifactRegistryError(f"Corrupt asset bundle: {'; '.join(problems)}")
-            candidate = b_root / "artifact-operations"
-            if candidate.is_dir():
-                self._operations_dir = candidate
-                return candidate
-
-        raise ArtifactRegistryError("Could not resolve process/artifact-operations directory from verified installed asset bundle or source checkout")
-
-    def get_manifest(self) -> dict[str, Any]:
-        if self._manifest is not None:
-            return self._manifest
-        ops_dir = self._resolve_operations_dir()
-        manifest_file = ops_dir / "manifest.json"
-        if not manifest_file.is_file():
-            raise ArtifactRegistryError(f"Missing manifest.json in {ops_dir}")
-        try:
-            data = json.loads(manifest_file.read_text(encoding="utf-8"))
-        except Exception as ex:
-            raise ArtifactRegistryError(f"Failed to read manifest.json: {ex}") from ex
-        self._manifest = data
-        return data
-
-    def get_descriptor_bytes(self, kind: str) -> bytes:
-        manifest = self.get_manifest()
-        descriptors = manifest.get("descriptors", {})
-        if kind not in descriptors:
-            raise ArtifactRegistryError(f"Unsupported kind '{kind}'; no descriptor entry found in manifest")
-        entry = descriptors[kind]
-        ops_dir = self._resolve_operations_dir()
-        desc_path = ops_dir / entry["file"]
-        if not desc_path.is_file():
-            raise ArtifactRegistryError(f"Descriptor file missing for kind '{kind}': {desc_path}")
-        return desc_path.read_bytes()
-
-    def get_descriptor_hash(self, kind: str) -> str:
-        raw = self.get_descriptor_bytes(kind)
-        return "sha256:" + hashlib.sha256(raw).hexdigest()
-
-    def get_descriptor(self, kind: str) -> dict[str, Any]:
-        if kind in self._descriptors_cache:
-            return self._descriptors_cache[kind]
-
-        raw = self.get_descriptor_bytes(kind)
-        try:
-            data = yaml.safe_load(raw.decode("utf-8"))
-        except Exception as ex:
-            raise ArtifactRegistryError(f"Failed to parse descriptor for kind '{kind}': {ex}") from ex
-
-        if not isinstance(data, dict):
-            raise ArtifactRegistryError(f"Descriptor for kind '{kind}' must be a dict")
-
-        self._descriptors_cache[kind] = data
-        return data
-
-    def get_storage_schema_bytes(self, kind: str) -> bytes:
-        try:
-            from deltafuse.core.assets import resolve_assets
-            schemas_dir = resolve_assets("schemas")
-        except Exception:
-            src_root = source_assets_root()
-            if src_root:
-                schemas_dir = src_root / "schemas"
-            else:
-                schemas_dir = Path("process/schemas").resolve()
-        schema_file = schemas_dir / f"{kind}.schema.yaml"
-        if not schema_file.is_file():
-            raise ArtifactRegistryError(f"Storage schema file missing for kind '{kind}': {schema_file}")
-        return schema_file.read_bytes()
-
-    def get_storage_schema_hash(self, kind: str) -> str:
-        raw = self.get_storage_schema_bytes(kind)
-        return "sha256:" + hashlib.sha256(raw).hexdigest()
 
     def get_storage_schema(self, kind: str) -> dict[str, Any]:
         try:

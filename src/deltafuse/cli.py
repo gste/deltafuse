@@ -228,22 +228,18 @@ def _gate_password_command(action: str, target: Path) -> int:
     return 0
 
 def _artifact_write_command(args: argparse.Namespace) -> int:
-    """`deltafuse artifact write`: one command, the Core decides create or update."""
-    from deltafuse.core.artifact_lock import ArtifactLockError
-    from deltafuse.core.artifact_patch import ArtifactPatchError
-    from deltafuse.core.artifact_policy import ArtifactPolicyError
+    """`deltafuse artifact write`: one file and its `write` record (3.4 П10). Exit 0 written or no-op, 1 refused
+    (the kind's form with the errors), 2 cannot run."""
     from deltafuse.core.artifact_reader import ArtifactReaderError, strict_parse_json
-    from deltafuse.core.artifact_transactions import ArtifactTransactionError
-    from deltafuse.core.artifact_write import split_envelope, write_artifact
-    from deltafuse.core.artifacts import ArtifactServiceError
+    from deltafuse.core.writer import Refused, WriterError, write
 
     max_bytes = 1024 * 1024
 
-    def fail(code: str, message: str, ret: int) -> int:
+    def fail(code: str, message: str) -> int:
         if args.json:
             print(json.dumps({"ok": False, "error": {"code": code, "message": message}}, ensure_ascii=False, indent=2))
-        print(f"artifact write: {message}", file=sys.stderr)
-        return ret
+        print(f"artifact write: [{code}] {message}", file=sys.stderr)
+        return 2
 
     try:
         if args.input == "-":
@@ -251,35 +247,27 @@ def _artifact_write_command(args: argparse.Namespace) -> int:
         else:
             source = Path(args.input)
             if not source.is_file():
-                return fail("file_not_found", f"input file not found: {args.input}", 2)
+                return fail("file_not_found", f"input file not found: {args.input}")
             raw_bytes = source.read_bytes()
         raw_json = strict_parse_json(raw_bytes, max_bytes=max_bytes)
-        identity, target, fields, body = split_envelope(raw_json)
-        receipt = write_artifact(
-            Path(args.change),
-            args.kind,
-            identity=identity,
-            target=target,
-            fields=fields,
-            body=body,
-            request_id=raw_json.get("request_id") if isinstance(raw_json, dict) else None,
-        )
+        result = write(Path(args.change), args.kind, raw_json)
     except ArtifactReaderError as ex:
-        return fail(ex.code, f"input is not valid JSON: {ex.message}", 2)
-    except (ArtifactPolicyError, ArtifactPatchError, ArtifactServiceError) as ex:
-        code = getattr(ex, "code", "artifact_error")
-        # A policy refusal is 3, a malformed request 2 - the split the retired `artifact create` made.
-        denied = ("core_owned_field", "policy_denied", "missing_core_context", "missing_change_authority",
-                  "unauthorized_stage", "stage_halted")
-        ret = 3 if code in denied else 2
-        message = str(ex) if str(ex).startswith("[") else f"[{code}] {ex}"
-        return fail(code, message, ret)
-    except (ArtifactLockError, ArtifactTransactionError) as ex:
-        return fail(getattr(ex, "code", "lock_error"), str(ex), 5)
+        return fail(ex.code, f"input is not valid JSON: {ex.message}")
+    except WriterError as ex:
+        return fail(ex.code, str(ex))
+    except Refused as ex:
+        if args.json:
+            print(json.dumps({"ok": False, "form": ex.form or {"kind": ex.kind, "errors": [
+                {"path": p.path, "message": p.message} for p in ex.problems]}}, ensure_ascii=False, indent=2))
+        lines = "\n".join(f"  {p.path}: {p.message}" for p in ex.problems)
+        print(f"artifact write: [refused] {args.kind}:\n{lines}\n"
+              "The kind's form, with what the Core knows filled in: deltafuse artifact write ... --json",
+              file=sys.stderr)
+        return 1
     if args.json:
-        print(json.dumps({"ok": True, **receipt}, ensure_ascii=False, indent=2))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
-        print(f"artifact write: {receipt['operation']} {receipt.get('target')}")
+        print(f"artifact write: {result['operation']} {result.get('target')}")
     return 0
 
 
@@ -545,9 +533,9 @@ def _main(argv: list[str] | None = None) -> int:
     art_write.add_argument("--change", "-c", required=True, help="Change directory")
     art_write.add_argument(
         "--input", "-i", required=True,
-        help='JSON file (or - for stdin): {"identity" | "target", "fields": {...}, "body": "..."}',
+        help='JSON file (or - for stdin): {"identity"?, "fields": {...}, "body"?}',
     )
-    art_write.add_argument("--json", action="store_true", help="Output the Writer receipt as JSON")
+    art_write.add_argument("--json", action="store_true", help="Output the result, or the refusal's form, as JSON")
 
     args = parser.parse_args(raw)
 

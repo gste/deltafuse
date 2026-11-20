@@ -190,7 +190,7 @@ def test_a_blocking_decision_detached_from_its_change_still_blocks(tmp_path: Pat
     from deltafuse.core.integrity import find_unresolved_decisions_for_change
     from tests.fixtures.git import git
 
-    from deltafuse.core.artifact_write import write_artifact
+    from deltafuse.core.writer import write_artifact
 
     root = _dec_product(tmp_path, repo_root, "CHG-001")
     change = root / "docs" / "changes" / "CHG-001"

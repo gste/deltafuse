@@ -8,8 +8,7 @@ from pathlib import Path
 import pytest
 
 from deltafuse.cli import main
-from deltafuse.core.artifact_write import split_envelope, write_artifact
-from deltafuse.core.artifacts import ArtifactServiceError
+from deltafuse.core.writer import Refused, split_envelope, write_artifact
 from deltafuse.core.installer import install
 from deltafuse.core.leash import structural_kind, vouched_digests, hand_written_errors
 from tests.fixtures.change_builder import MockChangeBuilder
@@ -44,10 +43,12 @@ def test_structural_kinds(rel: str, kind: str | None):
     assert structural_kind(rel) == kind
 
 
-def test_the_envelope_takes_fields_nested_or_flat():
-    assert split_envelope({"identity": "TASK-001", "fields": {"a": 1}, "body": "p"}) == ("TASK-001", None, {"a": 1}, "p")
-    assert split_envelope({"target": "tasks/TASK-001.md", "a": 1}) == (None, "tasks/TASK-001.md", {"a": 1}, None)
-    with pytest.raises(ArtifactServiceError, match="prose"):
+def test_the_envelope_takes_fields_nested_or_flat_and_no_path():
+    assert split_envelope({"identity": "TASK-001", "fields": {"a": 1}, "body": "p"}) == ("TASK-001", {"a": 1}, "p")
+    assert split_envelope({"a": 1}) == (None, {"a": 1}, None)
+    with pytest.raises(Refused, match="identity"):  # 3.4 П10: the Core knows where a kind lies
+        split_envelope({"target": "tasks/TASK-001.md", "a": 1})
+    with pytest.raises(Refused, match="prose"):
         split_envelope({"identity": "X", "body": {"not": "prose"}})
 
 
@@ -115,9 +116,9 @@ def test_cli_write_reports_create_and_a_precise_refusal(tmp_path: Path, repo_roo
 
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({"identity": "TASK-010", "fields": {**TASK, "kind": "code"}}), encoding="utf-8")
-    assert main(["artifact", "write", "--kind", "task", "--change", str(builder.change_dir), "--input", str(bad)]) == 2
+    assert main(["artifact", "write", "--kind", "task", "--change", str(builder.change_dir), "--input", str(bad)]) == 1
     err = capsys.readouterr().err
-    assert "'code' is not one of" in err
+    assert "/kind" in err and "one of: feature" in err and "'code'" in err
     assert not (builder.change_dir / "tasks" / "TASK-010.md").exists()
 
 
@@ -178,7 +179,7 @@ def test_a_decided_decision_is_the_humans(tmp_path: Path, repo_root: Path):
     write_artifact(builder.change_dir, "decision", fields=dict(DECISION))
     write_artifact(builder.change_dir, "decision", identity="DEC-0001", fields={"title": "Sharper question"})
     apply_decision(tmp_path, status="accepted", decision="DEC-0001")
-    with pytest.raises(ArtifactServiceError, match="the human's"):
+    with pytest.raises(Refused, match="the human's"):
         write_artifact(builder.change_dir, "decision", identity="DEC-0001", fields={"title": "Rewrite history"})
 
 

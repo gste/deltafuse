@@ -122,12 +122,11 @@ def test_a_pending_task_past_decompose_keeps_its_paths_in_the_writer(tmp_path, r
     another task is in Implement (df-leash #9 froze the paths only once the task left `pending`)."""
     import pytest
 
-    from deltafuse.core.artifact_write import write_artifact
-    from deltafuse.core.artifacts import ArtifactServiceError
+    from deltafuse.core.writer import Refused, write_artifact
     from tests.unit.test_leash_chain_guards import _declared
 
     root, builder = _declared(tmp_path, repo_root)  # TASK-002 (src/other.py) is pending
-    with pytest.raises(ArtifactServiceError, match="allowed_paths"):
+    with pytest.raises(Refused, match="allowed_paths"):
         write_artifact(builder.change_dir, "task", identity="TASK-002", fields={"allowed_paths": ["src/**"]})
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from deltafuse.core.artifact_write import write_artifact
+from deltafuse.core.writer import Refused, write_artifact
 from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
 
@@ -37,7 +37,7 @@ def test_a_writer_target_stays_inside_its_change(tmp_path: Path, repo_root: Path
     other.mkdir(parents=True, exist_ok=True)
     (other / "change.yaml").write_text("id: CHG-002\nstatus: normalized\n", encoding="utf-8")
     before = {p for p in root.rglob("*.yaml")}
-    with pytest.raises(Exception, match="outside|escapes"):
+    with pytest.raises(Refused, match="/identity"):  # 3.4 П10: a routing is one file; no path is named
         write_artifact(builder.change_dir, "routing", identity=identity, fields=dict(ROUTING))
     assert {p for p in root.rglob("*.yaml")} == before
 
@@ -66,37 +66,3 @@ def test_a_writer_update_works_on_a_crlf_checkout(tmp_path: Path, repo_root: Pat
     assert meta["allowed_paths"] == ["src/app.py", "src/b.py"]
     assert "P" in body
     assert b"\r\n" not in data, "the Writer writes one line ending, LF, so the receipt digest is git's blob"
-
-
-def _analyzed_change(tmp_path: Path, repo_root: Path) -> dict:
-    import yaml
-
-    builder = _specified(tmp_path, repo_root)
-    meta = yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))
-    meta["analysis"] = {"routing": "routing.yaml", "summary": "old"}
-    return meta
-
-
-@pytest.mark.parametrize("patch", [
-    {"set": [{"path": "/analysis", "value": {"routing": "forged.yaml", "summary": "s"}}]},
-    {"set": [{"path": "/analysis/routing", "value": "forged.yaml"}]},
-    {"remove": ["/analysis"]},
-])
-def test_a_nested_core_owned_field_is_guarded_by_its_full_pointer(tmp_path: Path, repo_root: Path, patch: dict):
-    """df-leash #17: change.descriptor.yaml makes `analysis/routing` Core-owned; the patch compared only a
-    pointer's first token ('analysis') with the Core-owned names, so setting /analysis rewrote it."""
-    from deltafuse.core.artifact_patch import ArtifactPatchError, apply_artifact_patch
-
-    meta = _analyzed_change(tmp_path, repo_root)
-    with pytest.raises(ArtifactPatchError, match="analysis/routing"):
-        apply_artifact_patch(meta, patch, kind="change")
-
-
-def test_a_sibling_of_a_nested_core_owned_field_stays_writable(tmp_path: Path, repo_root: Path):
-    from deltafuse.core.artifact_patch import apply_artifact_patch
-
-    meta = _analyzed_change(tmp_path, repo_root)
-    out = apply_artifact_patch(meta, {"set": [{"path": "/analysis/summary", "value": "new"}]}, kind="change")
-    assert out.updated_metadata["analysis"] == {"routing": "routing.yaml", "summary": "new"}
-    same = {"set": [{"path": "/analysis", "value": {"routing": "routing.yaml", "summary": "new"}}]}
-    assert apply_artifact_patch(meta, same, kind="change").updated_metadata["analysis"]["summary"] == "new"

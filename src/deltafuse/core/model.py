@@ -751,6 +751,153 @@ def write_problems(kind: str, change_dir: Path, root: Path, ident: str | None, m
     return reference_problems(kind, change_dir, root, ident, meta)
 
 
+# --- the form: what a Worker fills in, and the refusal ------------------------------------------------
+
+
+def field_at(kind: str, path: tuple[Any, ...]) -> F | None:
+    """The field a JSON path into the kind lands in (`claims/CR-001/primary_capability`)."""
+    fields: tuple[F, ...] = KINDS[kind].fields
+    found: F | None = None
+    t: Type | None = None
+    for step in path:
+        if t is not None and isinstance(t, MapOf):
+            t = t.value
+            fields = t.fields if isinstance(t, Obj) else ()
+            continue
+        if t is not None and isinstance(t, ListOf):
+            t = t.item
+            fields = t.fields if isinstance(t, Obj) else ()
+            continue
+        nxt = next((f for f in fields if f.name == step), None)
+        if nxt is None:
+            return found
+        found, t = nxt, nxt.type
+        fields = t.fields if isinstance(t, Obj) else ()
+    return found
+
+
+def schema_problems(kind: str, meta: dict[str, Any]) -> list[Problem]:
+    """The kind's own schema on the new content: each error by its field's path, with the field's instruction."""
+    import jsonschema
+
+    validator = _VALIDATORS.get(kind)
+    if validator is None:
+        validator = _VALIDATORS[kind] = jsonschema.Draft202012Validator(KINDS[kind].schema())
+    out: list[Problem] = []
+    for err in sorted(validator.iter_errors(meta), key=lambda e: [str(p) for p in e.path]):
+        path = tuple(err.path)
+        if err.validator == "required":
+            name = str(err.message).split("'")[1] if "'" in str(err.message) else ""
+            path = path + (name,)
+            where = "/" + "/".join(str(p) for p in path)
+            f = field_at(kind, path)
+            out.append(Problem(where, f"missing: {f.instruction if f else name}", "invalid_payload"))
+            continue
+        if err.validator == "additionalProperties":
+            extra = [k for k in (err.instance or {}) if isinstance(err.instance, dict)
+                     and k not in (err.schema.get("properties") or {})]
+            names = ", ".join(err.schema.get("properties") or {})
+            for key in extra:
+                where = "/" + "/".join(str(p) for p in (*path, key))
+                out.append(Problem(where, f"'{key}' is not a field here; the fields: {names}", "invalid_payload"))
+            continue
+        where = "/" + "/".join(str(p) for p in path) if path else "/"
+        f = field_at(kind, path)
+        what = f.instruction if f else "the kind's shape"
+        if err.validator == "enum":
+            what += "; one of: " + ", ".join(str(v) for v in err.validator_value)
+        elif err.validator == "type" and isinstance(f.type if f else None, MapOf):
+            what += f"; a mapping keyed by id (like {{\"CR-001\": {{...}}}})"
+        out.append(Problem(where, f"{what}; got {_shown(err.instance)}", "invalid_payload"))
+    return out
+
+
+_VALIDATORS: dict[str, Any] = {}
+
+
+def _shown(value: Any) -> str:
+    text = repr(value)
+    return text if len(text) <= 120 else text[:117] + "..."
+
+
+def _placeholder(f: F) -> Any:
+    t = f.type.of if isinstance(f.type, Nullable) else f.type
+    if isinstance(t, ListOf):
+        return []
+    if isinstance(t, Obj):
+        return {g.name: _placeholder(g) for g in t.fields if g.owner == "worker"}
+    if isinstance(t, MapOf):
+        return {}
+    return f"<{f.name}>"
+
+
+def _instructions(fields: tuple[F, ...], into: dict[str, str]) -> dict[str, str]:
+    for f in fields:
+        if f.owner != "worker":
+            continue
+        into.setdefault(f.name, f.instruction)
+        inner = f.type.value if isinstance(f.type, MapOf) else f.type
+        inner = inner.item if isinstance(inner, ListOf) else inner
+        if isinstance(inner, Obj):
+            _instructions(inner.fields, into)
+    return into
+
+
+def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
+         errors: list[Problem] | tuple[Problem, ...] = ()) -> dict[str, Any]:
+    """The kind as a Worker fills it in: what the Core knows filled in, the rest a placeholder, the valid
+    values listed; with `errors`, the Writer's refusal (section 2.7)."""
+    spec = KINDS[kind]
+    change_dir, root = Path(change_dir), Path(root)
+    fields = {f.name: _placeholder(f) for f in spec.worker_fields}
+    choices: dict[str, list[Any]] = {}
+    context: dict[str, Any] = {}
+    for f in spec.worker_fields:
+        t = f.type.of if isinstance(f.type, Nullable) else f.type
+        if isinstance(t, Enum):
+            choices[f.name] = list(t.values)
+    claims = request_claims(change_dir)
+    caps = catalog_capabilities(root) or {}
+    if kind == "routing":
+        fields["claims"] = {cid: {"primary_capability": "<capability>", "related_capabilities": []} for cid in claims}
+        choices["primary_capability"] = sorted(caps)
+        context.update(claim_texts(change_dir))
+    elif kind == "slice":
+        routed = _routing(change_dir) or {}
+        choices["primary_capability"] = sorted({r.get("primary_capability") for r in routed.values()
+                                                if isinstance(r, dict) and isinstance(r.get("primary_capability"), str)})
+        choices["claims"] = list(claims)
+    elif kind == "task":
+        choices["slice"] = sorted(_metas(change_dir / "slices"))
+        choices["depends_on"] = sorted(_metas(change_dir / "tasks"))
+    elif kind == "spec-delta":
+        choices["slices"] = sorted(_metas(change_dir / "slices"))
+    envelope: dict[str, Any] = {"fields": fields}
+    if spec.ids.how != "single":
+        envelope = {"identity": ident or (spec.ids.template.format(n=1) if spec.ids.template else
+                                          f"<{spec.name} id>"), **envelope}
+    if spec.body:
+        envelope["body"] = "<prose>"
+    out: dict[str, Any] = {"kind": kind, "input": envelope, "choices": choices, "context": context,
+                           "fields": _instructions(spec.fields, {})}
+    if errors:
+        out["errors"] = [{"path": p.path, "message": p.message} for p in errors]
+    return out
+
+
+def claim_texts(change_dir: Path) -> dict[str, str]:
+    """Claim id -> its text in request.md (the line naming it)."""
+    request = Path(change_dir) / "request.md"
+    if not request.is_file():
+        return {}
+    out: dict[str, str] = {}
+    for line in request.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.search(r"\b(CR-[0-9]{3,})\b\W*(?:\([^)]*\))?\W*(.*)", line)
+        if m and m.group(1) not in out:
+            out[m.group(1)] = m.group(2).strip() or line.strip()
+    return out
+
+
 # --- schemas ---------------------------------------------------------------------------------------
 
 SCHEMA_HEADER = ("# Generated from src/deltafuse/core/model.py (3.4 П10): the one definition of this kind.\n"
@@ -762,6 +909,7 @@ def render_schema(kind: str) -> str:
 
 
 __all__ = [
-    "CHANGE_ID", "CORE_KINDS", "F", "KINDS", "Kind", "change_files", "kind_in_change", "kind_of_product_path",
-    "path_of", "place_of", "render_schema", "worker_files",
+    "CHANGE_ID", "CORE_KINDS", "F", "KINDS", "Kind", "Problem", "change_files", "field_at", "form",
+    "kind_in_change", "kind_of_product_path", "path_of", "place_of", "reference_problems", "render_schema",
+    "schema_problems", "worker_files", "write_problems",
 ]

@@ -551,7 +551,7 @@ def _open_chain(ctx: Ctx) -> Outcome | None:
 
 
 def _open_change(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.artifact_write import CHANGE_ID
+    from deltafuse.core.model import CHANGE_ID
 
     change_file = ctx.path / "change.yaml"
     try:

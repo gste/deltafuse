@@ -77,11 +77,10 @@ def test_a_declared_task_keeps_its_allowed_paths(tmp_path: Path, repo_root: Path
     (task.descriptor.yaml: updatable) and the envelope, read from the working file, followed."""
     import pytest
 
-    from deltafuse.core.artifact_write import write_artifact
-    from deltafuse.core.artifacts import ArtifactServiceError
+    from deltafuse.core.writer import Refused, write_artifact
     root, builder = _declared(tmp_path, repo_root)
     for field, value in (("allowed_paths", ["src/core.py", "src/billing.py"]), ("forbidden_paths", [])):
-        with pytest.raises(ArtifactServiceError, match=field):
+        with pytest.raises(Refused, match=field):
             write_artifact(builder.change_dir, "task", identity="TASK-001", fields={field: value})
 
 
@@ -102,7 +101,7 @@ def test_the_implement_envelope_is_the_declared_tasks(tmp_path: Path, repo_root:
 
 
 def test_a_pending_task_still_takes_new_allowed_paths(tmp_path: Path, repo_root: Path):
-    from deltafuse.core.artifact_write import write_artifact
+    from deltafuse.core.writer import write_artifact
     from deltafuse.core.frontmatter import parse_frontmatter
 
     from tests.unit.test_artifact_writer_guards import TASK, _specified

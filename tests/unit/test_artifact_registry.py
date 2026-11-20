@@ -10,18 +10,11 @@ from deltafuse.core.artifact_registry import (
 )
 
 
-def test_registry_initialization_and_descriptors():
-    registry = ArtifactRegistry()
-    desc = registry.get_descriptor("task")
-    assert desc["kind"] == "task"
-    assert "create" in desc["allowed_operations"]
-    assert "status" not in desc["core_owned_fields"]  # 3.4 П9: a task holds no status
-
-
 def test_unsupported_kind_rejected():
+    """3.4 П10: the descriptors are gone; a kind is the model's, its schema the registry's."""
     registry = ArtifactRegistry()
-    with pytest.raises(ArtifactRegistryError, match="Unsupported kind"):
-        registry.get_descriptor("nonexistent_kind")
+    with pytest.raises(ArtifactRegistryError, match="Unsupported"):
+        registry.get_storage_schema("nonexistent_kind")
 
 
 def test_structured_diagnostics_format():

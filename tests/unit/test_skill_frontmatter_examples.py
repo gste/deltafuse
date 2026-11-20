@@ -50,7 +50,7 @@ def test_the_skills_writer_examples_are_accepted_by_the_writer(tmp_path: Path, r
     """Roadmap item 1: the skills teach Writer inputs, not frontmatter. Each
     example, with its placeholders filled, must pass the Writer as taught - in
     lifecycle order, on one Change."""
-    from deltafuse.core.artifact_write import split_envelope, write_artifact
+    from deltafuse.core.writer import split_envelope, write_artifact
 
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-800", title="Examples").step_intake()
@@ -58,8 +58,8 @@ def test_the_skills_writer_examples_are_accepted_by_the_writer(tmp_path: Path, r
         examples = _json_examples(repo_root / "process" / "skills" / skill / "SKILL.md")
         assert len(examples) == len(kinds), skill
         for example, kind in zip(examples, kinds):
-            identity, target, fields, body = split_envelope(_concrete(example))
-            receipt = write_artifact(builder.change_dir, kind, identity=identity, target=target, fields=fields, body=body)
+            identity, fields, body = split_envelope(_concrete(example))
+            receipt = write_artifact(builder.change_dir, kind, identity=identity, fields=fields, body=body)
             assert receipt["operation"] == "create", (skill, kind)
 
 

@@ -191,7 +191,7 @@ Existing artifacts are never automatically rewritten or bulk-migrated; the Write
 Noncanonical metadata of an existing artifact is not reformatted without explicit consent: the service API (`ArtifactService.update`) takes a `canonicalize_metadata` opt-in together with the expected target hash. The CLI exposes no such option.
 
 ### Transaction Recovery Procedure
-Every Writer operation (`artifact write`) first finishes what an interrupted one left in `.deltafuse/journal/`, under `ProductMutationLock`, judged by the target's bytes: a target that already holds the expected result gets its `write` record in the Change's journal and the transaction is `committed`; one that still holds the previous bytes has its transaction `cancelled` (the file was never replaced); anything else - say, the file was edited by hand after the crash - is marked `ambiguous_stopped` and left for the human. A corrupt journal record stops the write.
+A Writer operation (`artifact write`) is one file and one `write` record in the Change's `receipts.jsonl` (3.4 П10). A write cut between the two is finished by running the same write again: the bytes are already there, so only the record is appended. A file whose bytes no record vouches for was edited by hand; the Writer then takes only a whole write of the kind.
 
 
 

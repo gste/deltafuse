@@ -179,7 +179,6 @@ def test_the_ownership_refusal_is_not_bypassed_by_a_routing_rewrite(tmp_path: Pa
 # --- 1.4: the Writer's transaction layer -----------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 4: Writer = file + record")
 def test_a_then_b_then_a_is_three_writes(tmp_path: Path):
     d = fresh(tmp_path)
     for title in ("A", "B", "A"):
@@ -217,14 +216,13 @@ def test_a_list_in_the_requests_prose_makes_no_claim(tmp_path: Path):
 # --- 1.6: the refusal the Worker sees -------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 4: the refusal is the kind's form with errors, exit 1")
 def test_the_refusal_names_the_field_its_instruction_and_the_valid_values(tmp_path: Path):
     d = fresh(tmp_path)
     intake(d, "adds")
     code, out = d.cli("artifact", "write", "--kind", "routing", "--change", d.change, "--input",
                       _input(d, {"fields": {"claims": [{"id": "CR-001", "capability": "system.core"}]}}), "--json")
     assert code == 1, out
-    refusal = json.loads(out[out.find("{"):out.rfind("}") + 1])
+    refusal = json.JSONDecoder().raw_decode(out[out.find("{"):])[0]
     assert refusal["ok"] is False and refusal["form"]["kind"] == "routing", refusal
     errors = refusal["form"]["errors"]
     assert any(e["path"] == "/claims" for e in errors), errors

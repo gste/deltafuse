@@ -3,8 +3,6 @@
 import pytest
 from deltafuse.core.artifact_codec import (
     strict_encode_yaml,
-    serialize_artifact,
-    ArtifactCodecError,
 )
 from deltafuse.core.artifact_reader import strict_parse_yaml
 
@@ -48,11 +46,8 @@ def test_canonical_key_ordering():
     }
     encoded = strict_encode_yaml(data, kind="task")
     lines = [line.split(":")[0].strip() for line in encoded.splitlines() if ":" in line and not line.startswith(" ")]
-    assert lines[0] == "id"
-    assert lines[1] == "change"
-    assert lines[2] == "slice"
-    assert lines[3] == "kind"
-    assert lines[4] == "status"
+    # 3.4 П10: a Worker kind's order is its fields' order in core/model.py; other keys follow, sorted
+    assert lines == ["id", "change", "slice", "title", "kind", "context_budget", "status"]
 
 
 def test_multiline_string_formatting():
@@ -70,58 +65,10 @@ def test_list_order_preservation():
     assert parsed["spec_refs"] == ["REQ-03", "REQ-01", "REQ-02"]
 
 
-def test_body_bytes_and_newlines_preserved():
-    meta = {"id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01", "kind": "feature", "status": "pending"}
-    body = "## Heading\n\nBody paragraph 1.\n\n\n"
-    artifact_str = serialize_artifact(meta, body=body, kind="task")
-    assert artifact_str.endswith("## Heading\n\nBody paragraph 1.\n\n\n")
+def test_the_writer_writes_frontmatter_then_the_body():
+    from deltafuse.core.model import KINDS
+    from deltafuse.core.writer import serialize
 
-
-def test_noncanonical_metadata_requires_opt_in():
-    existing_raw = """---
-# Legacy comment in frontmatter
-id: TASK-001
-change: CHG-001
-slice: SLICE-01
-kind: feature
-status: pending
----
-Body content
-"""
-    new_meta = {"id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01", "kind": "feature", "status": "pending", "title": "New Title"}
-
-    with pytest.raises(ArtifactCodecError) as exc_info:
-        serialize_artifact(
-            new_meta,
-            body="Body content",
-            kind="task",
-            existing_raw_content=existing_raw,
-            canonicalize_metadata=False,
-        )
-    assert exc_info.value.code == "format_change_required"
-    assert exc_info.value.preview_hash is not None
-    assert exc_info.value.preview_hash.startswith("sha256:")
-
-
-def test_canonicalize_metadata_opt_in_succeeds():
-    existing_raw = """---
-# Legacy comment in frontmatter
-id: TASK-001
-change: CHG-001
-slice: SLICE-01
-kind: feature
-status: pending
----
-Body content
-"""
-    new_meta = {"id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01", "kind": "feature", "status": "pending", "title": "New Title"}
-
-    out = serialize_artifact(
-        new_meta,
-        body="Body content",
-        kind="task",
-        existing_raw_content=existing_raw,
-        canonicalize_metadata=True,
-    )
-    assert "New Title" in out
-    assert out.endswith("Body content")
+    meta = {"id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01", "kind": "feature"}
+    out = serialize(KINDS["task"], meta, "## Heading\n\nBody paragraph 1.\n\n\n")
+    assert out.startswith("---\nid: TASK-001\n") and out.endswith("---\n\n## Heading\n\nBody paragraph 1.\n")

@@ -398,7 +398,6 @@ $gitignorePath = Join-Path $TargetRoot ".gitignore"
 $gitignoreEntries = @(
     ".deltafuse/hooks/",
     ".deltafuse/tmp/",
-    ".deltafuse/journal/",
     ".agents/skills/",
     ".cursor/skills/",
     ".gemini/skills/"
