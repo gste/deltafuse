@@ -38,24 +38,6 @@ from deltafuse.core.artifact_transactions import (
 )
 
 
-# A task's paths bound its write envelope: fixed once it leaves `pending` (df-leash #9).
-FROZEN_TASK_FIELDS = ("allowed_paths", "forbidden_paths")
-
-
-def _check_task_paths(metadata: dict[str, Any]) -> None:
-    """FW-8: a task's paths are plain product paths - the one form the leash and the gate read."""
-    from deltafuse.core.layout import product_path_error
-
-    for field in FROZEN_TASK_FIELDS:
-        for raw in metadata.get(field) or []:
-            problem = product_path_error(raw)
-            if problem is not None:
-                raise ArtifactServiceError(
-                    f"{field}: {problem}. Name each path relative to the product root, with '/' "
-                    "and without '..'", code="policy_denied", path=f"/{field}",
-                )
-
-
 def kind_place_error(kind: str, rel: str) -> str | None:
     """FW-9: a kind writes its own file. `--kind routing` with `target: coverage.yaml` passed the
     routing schema and replaced coverage.yaml - a file only the Core writes - with a routing
@@ -63,21 +45,6 @@ def kind_place_error(kind: str, rel: str) -> str | None:
     from deltafuse.core.model import place_error
 
     return place_error(kind, rel)
-
-
-def late_task_error(product_root: Path, change_id: str) -> str | None:
-    """FW-3: tasks are written in Decompose. Once the receipts say that step is closed a new task
-    is not part of the plan the gate checked - and its `allowed_paths` opened a write envelope."""
-    from deltafuse.core.writeset import decompose_closed
-
-    gate = decompose_closed(product_root, change_id)
-    if gate is None:
-        return None
-    return (
-        f"{change_id} is past Decompose (its last gate is '{gate}'): the tasks are the ones the "
-        "decomposed gate checked, and a task added now opens no write envelope. If the plan lacks "
-        "a task, stop and report it; the human returns the Change upstream"
-    )
 
 
 def existing_identity_file(target_path: Path, kind: str, identity: str) -> Path | None:
@@ -254,6 +221,19 @@ class ArtifactService:
                 f"Invalid request_id pattern: '{request_id}'",
                 code="invalid_envelope",
             )
+
+    def _require_model(self, kind: str, ident: str | None, meta: dict[str, Any], old: dict[str, Any] | None,
+                       target_path: Path, *, body_changed: bool = False) -> None:
+        """3.4 П10: the one check of the model (core/model.py) - the step that owns the kind, then its
+        references into the rest of the Change, with this content in place."""
+        from deltafuse.core.model import write_problems
+
+        problems = write_problems(kind, self.change_dir, self.product_root, ident, meta, old,
+                                  body_changed=body_changed)
+        if not problems:
+            return
+        code = "policy_denied" if any(p.code == "owner_step" for p in problems) else "missing_reference"
+        raise ArtifactServiceError("; ".join(str(p) for p in problems), code=code, path=str(target_path))
 
     @staticmethod
     def _require_valid(result: Any, message: str, code: str, target_path: Path) -> None:
@@ -452,9 +432,6 @@ class ArtifactService:
         payload_copy = dict(semantic_payload)
 
         if kind == "task":
-            late = late_task_error(self.product_root, change_id)
-            if late is not None:
-                raise ArtifactServiceError(late, code="policy_denied", path=str(target_path))
             raw_slice = payload_copy.pop("slice", None)
             if not raw_slice and self.auth_context and self.auth_context.work_item:
                 if re.match(r"^SLICE-[0-9]{2,}", str(self.auth_context.work_item)):
@@ -508,23 +485,13 @@ class ArtifactService:
 
         if kind not in ("task", "slice", "decision"):
             metadata.pop("id", None)
-        if kind == "task":
-            _check_task_paths(metadata)
 
         self._require_valid(
             self.registry.validate_storage_schema(kind, metadata),
             f"Storage schema validation failed for create '{kind}'", "schema_validation_failed", target_path,
         )
-        self._require_valid(
-            self.registry.validate_references(
-                kind,
-                metadata,
-                product_root=self.product_root,
-                change_dir=self.change_dir,
-                change_id=change_id,
-            ),
-            f"Reference validation failed for create '{kind}'", "missing_reference", target_path,
-        )
+        self._require_model(kind, identity if kind in ("task", "slice", "decision") else None, metadata, None,
+                            target_path)
 
         content_str = serialize_artifact(metadata, body, kind=kind)
         content_bytes = content_str.encode("utf-8")
@@ -620,46 +587,6 @@ class ArtifactService:
         existing_meta = parse_res.metadata
         existing_body = parse_res.raw_body
 
-        closed_gate = None
-        if kind == "task":
-            # FW-3, df-leash #9: once the records say Decompose is closed, every task's paths are
-            # the ones the decomposed gate checked - a task still waiting its turn as much as one
-            # already declared (3.4 П9: read from the records, not a status).
-            from deltafuse.core.writeset import decompose_closed
-
-            closed_gate = decompose_closed(self.product_root, str(existing_meta.get("change") or ""))
-        if kind == "task" and closed_gate:
-            # Audit 2026-11-16 (df-leash #9): a task's paths bound its own write envelope; once it
-            # is past Decompose (declaring and on) the Worker widened them through the Writer.
-            pointers = [item.get("path") for item in (patch.get("set") or []) if isinstance(item, dict)]
-            pointers += [p for p in (patch.get("remove") or []) if isinstance(p, str)]
-            for field in FROZEN_TASK_FIELDS:
-                if any(isinstance(p, str) and (p == f"/{field}" or p.startswith(f"/{field}/")) for p in pointers):
-                    raise ArtifactServiceError(
-                        f"{existing_meta.get('id', 'the task')}'s Change is past Decompose (last gate '{closed_gate}')"
-                        + f": its {field} were fixed when Decompose closed and bound its write envelope. If they "
-                        "are wrong, stop and return the task upstream; the human reopens it",
-                        code="policy_denied",
-                        path=f"/{field}",
-                    )
-
-        if kind == "change":
-            # 3.4 П9, decision 6: `intent` is the Writer's until Intake closes; the intake gate's record
-            # keeps it from then on, and the gates read it there (FL-1).
-            pointers = [item.get("path") for item in (patch.get("set") or []) if isinstance(item, dict)]
-            pointers += [p for p in (patch.get("remove") or []) if isinstance(p, str)]
-            if any(p == "/intent" for p in pointers if isinstance(p, str)):
-                from deltafuse.core.gates import fold
-
-                if fold(target_path.parent).held.get("intake") is not None:
-                    raise ArtifactServiceError(
-                        "intent is fixed when Intake closes (its gate records it); a Change opened under the "
-                        "wrong intent is closed by the human (`deltafuse decide <change-dir> --close --status "
-                        "rejected --note \"<why>\"`) and opened again",
-                        code="policy_denied",
-                        path="/intent",
-                    )
-
         # FW-16: a task's title is the heading of its body, not a frontmatter field. `set /title` -
         # the contract's own example, and updatable in the descriptor - reached the storage
         # schema as an unknown property and was refused.
@@ -688,8 +615,6 @@ class ArtifactService:
         updated_meta = patch_outcome.updated_metadata
         body_text = patch_outcome.updated_body
 
-        if kind == "task":
-            _check_task_paths(updated_meta)
         if new_title is not None:
             body_text = f"# {updated_meta.get('id', 'TASK')}: {new_title}\n\n" + re.sub(
                 r"^# [^\n]*\n*", "", (body_text or "").lstrip("\n")
@@ -699,15 +624,9 @@ class ArtifactService:
             self.registry.validate_storage_schema(kind, updated_meta),
             f"Storage schema validation failed for update '{kind}'", "schema_validation_failed", target_path,
         )
-        self._require_valid(
-            self.registry.validate_references(
-                kind,
-                updated_meta,
-                product_root=self.product_root,
-                change_dir=self.change_dir,
-                change_id=updated_meta.get("change") or getattr(self.auth_context, "change_id", None),
-            ),
-            f"Reference validation failed for update '{kind}'", "missing_reference", target_path,
+        self._require_model(
+            kind, existing_meta.get("id") if kind in ("task", "slice", "decision") else None, updated_meta,
+            existing_meta, target_path, body_changed=(body_text or "").strip() != (existing_body or "").strip(),
         )
 
         existing_text = existing_bytes.decode("utf-8")

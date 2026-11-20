@@ -60,7 +60,9 @@ def test_each_kind_still_writes_its_own_file(product_at):
     root, change = product_at("specified")
     write(root, "task", {"identity": "TASK-001", "fields": TASK_FIELDS, "body": "b"})
     write(root, "task", {"target": "tasks/TASK-001.md", "fields": {}, "body": "by target"})
-    write(root, "slice", {"identity": "SLICE-01", "fields": {}, "body": "new body"})
+    # 3.4 П10: a slice is Analyze's; past `analyzed` its own file is refused too (the owner step).
+    code, out = write(root, "slice", {"identity": "SLICE-01", "fields": {}, "body": "new body"}, check=False)
+    assert code != 0 and "Analyze closes" in out, out
     write(root, "change", {"target": "change.yaml", "fields": {"route": "code"}})
     assert "by target" in (change / "tasks" / "TASK-001.md").read_text(encoding="utf-8")
 

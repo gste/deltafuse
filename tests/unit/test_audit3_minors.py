@@ -93,10 +93,11 @@ def test_a_stored_path_with_a_control_character_is_refused(raw: str):
 
 def test_the_writer_refuses_a_task_path_with_a_control_character(tmp_path: Path, repo_root: Path):
     """The twin path: the Writer, which stores the task's allowed_paths."""
-    from deltafuse.core.artifacts import ArtifactServiceError, _check_task_paths
+    from deltafuse.core.model import reference_problems
 
-    with pytest.raises(ArtifactServiceError, match="control character"):
-        _check_task_paths({"allowed_paths": ["src/app.py"], "forbidden_paths": ["src/\x1b.py"]})
+    found = reference_problems("task", tmp_path, tmp_path, "TASK-001",
+                               {"allowed_paths": ["src/app.py"], "forbidden_paths": ["src/\x1b.py"]})
+    assert [p.path for p in found] == ["/forbidden_paths/0"] and "control character" in found[0].message
 
 
 # --- ownership of a root file a task declared ------------------------------------------------------

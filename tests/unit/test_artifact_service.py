@@ -55,6 +55,15 @@ def auth_context(product_root: Path) -> AuthorizationContext:
     )
 
 
+
+@pytest.fixture
+def no_links(monkeypatch):
+    """3.4 П10 step 3: this test is about the old service's patches (gone with it in step 4) on a bare
+    fixture; an artifact's links are the model's check at write (tests/unit/test_p10_change_model.py)."""
+    from deltafuse.core import model
+
+    monkeypatch.setattr(model, "reference_problems", lambda *a, **k: [])
+
 def test_create_task_initializes_core_status_and_rejects_status_override(product_root: Path, auth_context: AuthorizationContext):
     """Caller attempting to pass status in create semantic_payload is rejected with core_owned_field."""
     service = ArtifactService(product_root, auth_context)
@@ -114,7 +123,7 @@ def test_create_task_success(product_root: Path, auth_context: AuthorizationCont
     assert "## Requirements" in content
 
 
-def test_update_slice_success(product_root: Path, auth_context: AuthorizationContext):
+def test_update_slice_success(product_root: Path, auth_context: AuthorizationContext, no_links):
     """Update slice title with valid patch, preserving body bytes and draft status."""
     service = ArtifactService(product_root, auth_context)
 
@@ -150,7 +159,7 @@ def test_update_slice_success(product_root: Path, auth_context: AuthorizationCon
     assert "Opaque slice body prose" in updated_content
 
 
-def test_update_status_patch_denied(product_root: Path, auth_context: AuthorizationContext):
+def test_update_status_patch_denied(product_root: Path, auth_context: AuthorizationContext, no_links):
     """Patch attempting to alter /status is rejected with core_owned_field."""
     service = ArtifactService(product_root, auth_context)
 

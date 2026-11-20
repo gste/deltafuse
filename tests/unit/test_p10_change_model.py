@@ -88,7 +88,6 @@ def write_records(d: Driver) -> list[dict[str, Any]]:
 # --- 1.3: links nobody checks ---------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 3: the Writer checks references")
 def test_a_routing_naming_a_claim_the_request_lacks_is_refused(tmp_path: Path):
     d = fresh(tmp_path)
     intake(d, "adds", "never negative")
@@ -98,7 +97,6 @@ def test_a_routing_naming_a_claim_the_request_lacks_is_refused(tmp_path: Path):
     assert not (d.change / "routing.yaml").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 3: the Writer checks references")
 def test_a_routing_naming_a_capability_the_catalogue_lacks_is_refused(tmp_path: Path):
     d = fresh(tmp_path)
     intake(d, "adds", "never negative")
@@ -106,7 +104,6 @@ def test_a_routing_naming_a_capability_the_catalogue_lacks_is_refused(tmp_path: 
     assert code != 0 and "nope.nothing" in out and "system.core" in out, out  # the refusal names the valid ones
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 3: the Writer checks references")
 def test_a_routing_that_leaves_a_claim_unrouted_is_refused(tmp_path: Path):
     d = fresh(tmp_path)
     intake(d, "adds", "never negative")
@@ -114,7 +111,6 @@ def test_a_routing_that_leaves_a_claim_unrouted_is_refused(tmp_path: Path):
     assert code != 0 and "CR-002" in out, out
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 3: the Writer checks references")
 def test_a_slice_naming_a_claim_the_request_lacks_is_refused(tmp_path: Path):
     d = fresh(tmp_path)
     intake(d, "adds", "never negative")
@@ -125,7 +121,6 @@ def test_a_slice_naming_a_claim_the_request_lacks_is_refused(tmp_path: Path):
     assert code != 0 and "CR-777" in out, out
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 3: routing and slices are Analyze's")
 def test_routing_and_slices_are_fixed_once_analyzed_is_recorded(tmp_path: Path):
     d = fresh(tmp_path)
     intake(d, "adds")
@@ -153,7 +148,6 @@ def _two_capabilities(d: Driver) -> None:
     d.commit("catalog")
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 3: routing is fixed at analyzed (owner's decision 6)")
 def test_the_ownership_refusal_is_not_bypassed_by_a_routing_rewrite(tmp_path: Path):
     d = fresh(tmp_path)
     _two_capabilities(d)

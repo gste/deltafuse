@@ -460,6 +460,297 @@ def worker_files(change_dir: Path) -> list[Path]:
     return found
 
 
+# --- the check at write: references and the owner step ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One reason a write is refused: the field's path, and what is wrong with it."""
+
+    path: str
+    message: str
+    code: str = "missing_reference"  # missing_reference | owner_step | invalid_payload
+
+    def __str__(self) -> str:
+        return f"{self.path}: {self.message}"
+
+
+def _valid(values: list[str] | tuple[str, ...] | set[str], limit: int = 40) -> str:
+    rows = sorted(str(v) for v in values)
+    if not rows:
+        return "none"
+    return ", ".join(rows[:limit]) + (f", ... ({len(rows)} in all)" if len(rows) > limit else "")
+
+
+def request_claims(change_dir: Path) -> list[str]:
+    """The claims of the Change's request, in order: what routing, slices and coverage refer to."""
+    from deltafuse.core.integrity import extract_claims_from_request
+
+    request = Path(change_dir) / "request.md"
+    if not request.is_file():
+        return []
+    return extract_claims_from_request(request.read_text(encoding="utf-8", errors="replace"))
+
+
+def catalog_capabilities(root: Path) -> dict[str, str] | None:
+    """`domain.capability` -> its status (`active` or `draft`) from the catalogue; None without one."""
+    from deltafuse.core.integrity import load_capability_catalog
+
+    catalog, errors = load_capability_catalog(Path(root))
+    if errors or not isinstance(catalog, dict):
+        return None
+    out: dict[str, str] = {}
+    domains = catalog.get("domains") or {}
+    for dname, dobj in domains.items() if isinstance(domains, dict) else []:
+        caps = dobj.get("capabilities") if isinstance(dobj, dict) else None
+        for cname, cobj in caps.items() if isinstance(caps, dict) else []:
+            if isinstance(cobj, dict):
+                out[f"{dname}.{cname}"] = str(cobj.get("status") or "active").lower()
+    return out
+
+
+def _metas(directory: Path) -> dict[str, dict[str, Any]]:
+    from deltafuse.core.frontmatter import iter_frontmatter
+
+    return {meta["id"]: meta for _, meta in iter_frontmatter(directory) if isinstance(meta.get("id"), str)}
+
+
+def _change_id(change_dir: Path) -> str | None:
+    try:
+        data = yaml.safe_load((Path(change_dir) / "change.yaml").read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    cid = data.get("id") if isinstance(data, dict) else None
+    return cid if isinstance(cid, str) else None
+
+
+def _routing(change_dir: Path) -> dict[str, Any] | None:
+    path = change_dir / "routing.yaml"
+    if not path.is_file():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError:
+        return None
+    claims = data.get("claims") if isinstance(data, dict) else None
+    return claims if isinstance(claims, dict) else None
+
+
+# The human's way back into a step whose gate is recorded (П5 makes them `return --to <step>`).
+_REOPEN = {
+    "intake": "close the Change and open it again: `deltafuse decide {rel} --close --status rejected --note \"<why>\"`",
+    "analyzed": "`deltafuse decide {rel} --gap <gap> --status reopened --note \"<why>\"` once Verify records the gap, "
+                "or close the Change: `deltafuse decide {rel} --close --status rejected --note \"<why>\"`",
+    "specified": "`deltafuse decide {rel} --spec --status rejected --note \"<why>\"`",
+    "decomposed": "`deltafuse decide {rel} --plan --status rejected --note \"<why>\"`",
+}
+
+
+def reopen_command(gate: str, rel: str) -> str:
+    return _REOPEN.get(gate, "only the human can change it").format(rel=rel)
+
+
+def _closed(gate: str) -> str:
+    from deltafuse.core.gates import GATE_STEP
+
+    return f"{GATE_STEP.get(gate, gate).capitalize()} closes (its '{gate}' gate is recorded)"
+
+
+def owner_step_problems(kind: str, held: dict[str, Any], rel: str, old: dict[str, Any] | None,
+                        new: dict[str, Any], *, body_changed: bool = False) -> list[Problem]:
+    """A field is written while its step is open: the gate it is written until (`until`) is not recorded,
+    or a verdict voided it. A Decision is written while it is `proposed`."""
+    spec = KINDS[kind]
+    if spec.until is None:
+        if old is not None and old.get("status") not in (None, "proposed"):
+            return [Problem("/", f"the Decision is {old.get('status')!r}: a decided Decision is the human's; propose "
+                                 "a new one that names it in 'supersedes'", "owner_step")]
+        return []
+    if old is None:
+        gate = spec.until
+        if gate in held:
+            return [Problem("/", f"a new {kind} is not written once {_closed(gate)}; the human "
+                                 f"reopens the step: {reopen_command(gate, rel)}", "owner_step")]
+        return []
+    out: list[Problem] = []
+    worker = {f.name for f in spec.worker_fields}
+    for name in sorted(worker & (set(old) | set(new))):
+        if old.get(name) == new.get(name):
+            continue
+        gate = spec.until_of(name)
+        if gate and gate in held:
+            out.append(Problem(f"/{name}", f"{kind} {name} is fixed when {_closed(gate)}; the human reopens the "
+                                           f"step: {reopen_command(gate, rel)}", "owner_step"))
+    if body_changed and spec.until in held:
+        out.append(Problem("/body", f"the {kind}'s prose is fixed when {_closed(spec.until)}; the human reopens "
+                                    f"the step: {reopen_command(spec.until, rel)}", "owner_step"))
+    return out
+
+
+def _spec_ref_problems(path: str, refs: Any, change_dir: Path, root: Path) -> list[Problem]:
+    """A specification file a slice or task cites exists, is declared in spec-delta.md, or a draft
+    capability promises it (`deltafuse capability propose`: Specify writes it later)."""
+    from deltafuse.core.integrity import draft_spec_files
+
+    out: list[Problem] = []
+    declared: set[str] | None = None
+    drafts: frozenset[str] | None = None
+    for i, ref in enumerate(refs if isinstance(refs, list) else []):
+        if not isinstance(ref, str) or not ref.split("#", 1)[0].strip():
+            continue
+        file = ref.split("#", 1)[0].strip()
+        if (root / file).is_file():
+            continue
+        if declared is None:
+            from deltafuse.core.frontmatter import parse_frontmatter
+
+            delta = change_dir / "spec-delta.md"
+            meta = parse_frontmatter(delta.read_text(encoding="utf-8"))[0] if delta.is_file() else {}
+            declared = {str(r).split("#", 1)[0] for key in ("added", "modified") for r in (meta.get(key) or [])}
+            drafts = draft_spec_files(root)
+        if file in declared or file in (drafts or ()):
+            continue
+        out.append(Problem(f"{path}/{i}", f"'{file}' does not exist, is not declared in spec-delta.md, and is not a "
+                                          "specification file a draft capability promises"))
+    return out
+
+
+def _cycle(tasks: dict[str, dict[str, Any]], start: str) -> list[str] | None:
+    """A dependency cycle through `start`, as the ids along it, or None."""
+    path: list[str] = []
+
+    def visit(tid: str) -> list[str] | None:
+        if tid in path:
+            return path[path.index(tid):] + [tid]
+        path.append(tid)
+        for dep in (tasks.get(tid) or {}).get("depends_on") or []:
+            if isinstance(dep, str) and dep in tasks:
+                found = visit(dep)
+                if found:
+                    return found
+        path.pop()
+        return None
+
+    return visit(start)
+
+
+def reference_problems(kind: str, change_dir: Path, root: Path, ident: str | None,
+                       meta: dict[str, Any]) -> list[Problem]:
+    """The links of one artifact into the rest of the Change, with this artifact's new content in place:
+    every claim, capability, slice, task and specification file it names exists (section 2.3)."""
+    change_dir, root = Path(change_dir), Path(root)
+    out: list[Problem] = []
+    if kind == "routing":
+        claims = meta.get("claims") if isinstance(meta.get("claims"), dict) else {}
+        asked = request_claims(change_dir)
+        caps = catalog_capabilities(root)
+        for cid, row in claims.items():
+            if cid not in asked:
+                out.append(Problem(f"/claims/{cid}", f"'{cid}' is not a claim of request.md; valid: {_valid(asked)}"))
+            if not isinstance(row, dict):
+                continue
+            named = [("primary_capability", row.get("primary_capability"))]
+            named += [(f"related_capabilities/{i}", c) for i, c in enumerate(row.get("related_capabilities") or [])]
+            for where, cap in named:
+                if not isinstance(cap, str):
+                    continue
+                if caps is None:
+                    out.append(Problem(f"/claims/{cid}/{where}", "docs/spec/_capabilities.yaml is missing or "
+                                       "unreadable: the human writes the catalogue of capabilities first"))
+                elif cap not in caps:
+                    out.append(Problem(f"/claims/{cid}/{where}", f"'{cap}' is not a capability of "
+                                       f"docs/spec/_capabilities.yaml; valid: {_valid(caps)}"))
+        unrouted = [cid for cid in asked if cid not in claims]
+        if unrouted:
+            out.append(Problem("/claims", f"every claim of request.md is routed once; not routed: {', '.join(unrouted)}",
+                               "invalid_payload"))
+    elif kind == "slice":
+        routed = _routing(change_dir)
+        asked = request_claims(change_dir)
+        cap = meta.get("primary_capability")
+        if routed is None:
+            out.append(Problem("/primary_capability", "routing.yaml is not written yet: route the claims first"))
+        else:
+            primaries = {row.get("primary_capability") for row in routed.values() if isinstance(row, dict)}
+            if isinstance(cap, str) and cap not in primaries:
+                out.append(Problem("/primary_capability", f"'{cap}' is not the primary capability of a routed claim; "
+                                                          f"valid: {_valid({p for p in primaries if isinstance(p, str)})}"))
+        for i, cid in enumerate(meta.get("claims") or []):
+            if not isinstance(cid, str):
+                continue
+            if cid not in asked:
+                out.append(Problem(f"/claims/{i}", f"'{cid}' is not a claim of request.md; valid: {_valid(asked)}"))
+                continue
+            row = (routed or {}).get(cid)
+            owner = row.get("primary_capability") if isinstance(row, dict) else None
+            if routed is not None and owner != cap:
+                out.append(Problem(f"/claims/{i}", f"'{cid}' is routed to {owner or 'no capability'}, not {cap}: a slice "
+                                                   "groups the claims routed to its primary capability"))
+        slices = _metas(change_dir / "slices")
+        for i, dep in enumerate(meta.get("depends_on") or []):
+            if isinstance(dep, str) and dep not in slices:
+                out.append(Problem(f"/depends_on/{i}", f"'{dep}' is not a slice of this Change; valid: {_valid(slices)}"))
+        out += _spec_ref_problems("/spec_refs", meta.get("spec_refs"), change_dir, root)
+    elif kind == "task":
+        slices = _metas(change_dir / "slices")
+        own = _change_id(change_dir)
+        slices = {k: v for k, v in slices.items() if not own or v.get("change") in (None, own)}
+        sid = meta.get("slice")
+        if isinstance(sid, str) and sid not in slices:
+            out.append(Problem("/slice", f"'{sid}' is not a slice of this Change; valid: {_valid(slices)}"))
+        tasks = _metas(change_dir / "tasks")
+        if ident:
+            tasks[ident] = meta
+        for i, dep in enumerate(meta.get("depends_on") or []):
+            if isinstance(dep, str) and dep not in tasks:
+                out.append(Problem(f"/depends_on/{i}", f"'{dep}' is not a task of this Change; valid: "
+                                                       f"{_valid(set(tasks) - {ident})}"))
+        if ident:
+            cycle = _cycle(tasks, ident)
+            if cycle:
+                out.append(Problem("/depends_on", f"the tasks depend on each other in a cycle: {' -> '.join(cycle)}",
+                                   "invalid_payload"))
+        out += _spec_ref_problems("/spec_refs", meta.get("spec_refs"), change_dir, root)
+        design = meta.get("design_ref")
+        if isinstance(design, str) and design.split("#", 1)[0].strip():
+            file = design.split("#", 1)[0].strip()
+            if not (root / file).is_file() and not (change_dir / file).is_file():
+                hint = ("; a task without a design has design_ref null (the JSON value, not the string \"null\")"
+                        if file.lower() in {"null", "none", "~", "n/a"} else "")
+                out.append(Problem("/design_ref", f"'{file}' does not exist{hint}"))
+        from deltafuse.core.layout import product_path_error
+
+        for name in ("allowed_paths", "forbidden_paths"):
+            for i, raw in enumerate(meta.get(name) or []):
+                problem = product_path_error(raw) if isinstance(raw, str) else "not a path"
+                if problem is not None:
+                    out.append(Problem(f"/{name}/{i}", f"{problem}. Name each path relative to the product root, "
+                                                       "with '/' and without '..'", "invalid_payload"))
+    elif kind == "spec-delta":
+        slices = _metas(change_dir / "slices")
+        for i, sid in enumerate(meta.get("slices") or []):
+            if isinstance(sid, str) and sid not in slices:
+                out.append(Problem(f"/slices/{i}", f"'{sid}' is not a slice of this Change; valid: {_valid(slices)}"))
+    return out
+
+
+def write_problems(kind: str, change_dir: Path, root: Path, ident: str | None, meta: dict[str, Any],
+                   old: dict[str, Any] | None, *, body_changed: bool = False) -> list[Problem]:
+    """What refuses one write: the owner step first (nothing else matters once it is closed), then the links."""
+    from deltafuse.core import receipts
+    from deltafuse.core.gates import fold
+
+    change_dir, root = Path(change_dir), Path(root)
+    held: dict[str, Any] = {}
+    if (change_dir / "change.yaml").is_file():
+        held = fold(change_dir).held
+    rel = receipts.rel_to(root, change_dir)
+    found = owner_step_problems(kind, held, rel, old, meta, body_changed=body_changed)
+    if found:
+        return found
+    return reference_problems(kind, change_dir, root, ident, meta)
+
+
 # --- schemas ---------------------------------------------------------------------------------------
 
 SCHEMA_HEADER = ("# Generated from src/deltafuse/core/model.py (3.4 П10): the one definition of this kind.\n"

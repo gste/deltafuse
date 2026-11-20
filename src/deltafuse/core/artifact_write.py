@@ -184,12 +184,6 @@ def write_artifact(
         descriptor = service.registry.get_descriptor(kind)
         core_owned = set(descriptor.get("core_owned_fields") or [])
         current = _current_metadata(path)
-        if kind == "decision" and current.get("status") != "proposed":
-            raise ArtifactServiceError(
-                f"{path.name} is {current.get('status')!r}: a decided Decision is the human's; "
-                "propose a new one that names it in 'supersedes'",
-                code="policy_denied",
-            )
         patch_fields = {}
         for key, value in fields.items():
             if key in core_owned and current.get(key) == value:

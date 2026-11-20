@@ -48,9 +48,9 @@ def test_the_writer_creates_tasks_until_the_decomposed_gate_closes(product_at):
 
 def _late_task_through_the_writer(root, monkeypatch) -> None:
     """A Writer-vouched TASK-002 created after Decompose: the leash's own rule, without the Writer's."""
-    from deltafuse.core import artifacts
+    from deltafuse.core import model
 
-    monkeypatch.setattr(artifacts, "late_task_error", lambda *a, **k: None)
+    monkeypatch.setattr(model, "owner_step_problems", lambda *a, **k: [])
     write(root, "task", {"identity": "TASK-002", "fields": WIDE, "body": "helper"})
     monkeypatch.undo()
 

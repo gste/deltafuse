@@ -19,7 +19,16 @@ from deltafuse.core.installer import install
 from deltafuse.core.scaffold import scaffold_change
 
 
-def test_security_unauthorized_status_patch_attack(tmp_path: Path, repo_root: Path):
+
+@pytest.fixture
+def no_links(monkeypatch):
+    """3.4 П10 step 3: this test is about the old service's patches (gone with it in step 4) on a bare
+    fixture; an artifact's links are the model's check at write (tests/unit/test_p10_change_model.py)."""
+    from deltafuse.core import model
+
+    monkeypatch.setattr(model, "reference_problems", lambda *a, **k: [])
+
+def test_security_unauthorized_status_patch_attack(tmp_path: Path, repo_root: Path, no_links):
     """Verify that updating protected status fields via patch is rejected."""
     install(target_dir=tmp_path, framework_root=repo_root)
     change_dir = scaffold_change(tmp_path, "CHG-170", route="code", title="Security Test")

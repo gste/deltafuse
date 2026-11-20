@@ -12,7 +12,16 @@ from deltafuse.core.installer import install
 from deltafuse.core.scaffold import scaffold_change
 
 
-def test_manual_artifact_preservation_open_extension_fields_comments_crlf(tmp_path: Path, repo_root: Path):
+
+@pytest.fixture
+def no_links(monkeypatch):
+    """3.4 П10 step 3: this test is about the old service's patches (gone with it in step 4) on a bare
+    fixture; an artifact's links are the model's check at write (tests/unit/test_p10_change_model.py)."""
+    from deltafuse.core import model
+
+    monkeypatch.setattr(model, "reference_problems", lambda *a, **k: [])
+
+def test_manual_artifact_preservation_open_extension_fields_comments_crlf(tmp_path: Path, repo_root: Path, no_links):
     install(target_dir=tmp_path, framework_root=repo_root)
     change_dir = scaffold_change(tmp_path, "CHG-160", route="code", title="Compatibility Test")
 
@@ -96,7 +105,7 @@ def test_manual_artifact_preservation_open_extension_fields_comments_crlf(tmp_pa
     assert "<!-- Manual author comment -->" in parse_res.raw_body
 
 
-def test_canonicalize_metadata_formatting_opt_in_hash_binding(tmp_path: Path, repo_root: Path):
+def test_canonicalize_metadata_formatting_opt_in_hash_binding(tmp_path: Path, repo_root: Path, no_links):
     install(target_dir=tmp_path, framework_root=repo_root)
     change_dir = scaffold_change(tmp_path, "CHG-161", route="code", title="Format Opt-In Test")
 

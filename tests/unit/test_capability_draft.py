@@ -190,7 +190,7 @@ def test_the_writer_accepts_a_slice_citing_the_spec_a_draft_promises(product: Pa
     write the slice the whole propose flow exists for. The refusal named
     spec-delta.md as the escape - a Specify artifact that does not exist in
     Analyze and is outside its write scope - so `analyzed` could never close."""
-    from deltafuse.core.artifact_registry import ArtifactRegistry
+    from deltafuse.core.model import reference_problems
 
     propose_capability(
         product,
@@ -200,25 +200,18 @@ def test_the_writer_accepts_a_slice_citing_the_spec_a_draft_promises(product: Pa
     )
     change_dir = product / "docs" / "changes" / "CHG-201"
     (change_dir / "slices").mkdir(parents=True)
-    registry = ArtifactRegistry()
+
+    class Result:  # the spec references of the model's check at write (3.4 П10)
+        def __init__(self, found):
+            self.diagnostics = [p for p in found if p.path.startswith("/spec_refs")]
+            self.valid = not self.diagnostics
 
     def refs(*spec_refs: str):
-        return registry.validate_references(
-            "slice",
-            {
-                "id": "SLICE-01",
-                "change": "CHG-201",
-                "title": "Usage counters",
-                "status": "draft",
-                "primary_capability": "monitoring.usage_stats",
-                "claims": ["CR-001"],
-                "spec_refs": list(spec_refs),
-                "depends_on": [],
-            },
-            product_root=product,
-            change_dir=change_dir,
-            change_id="CHG-201",
-        )
+        return Result(reference_problems("slice", change_dir, product, "SLICE-01", {
+            "id": "SLICE-01", "change": "CHG-201", "title": "Usage counters",
+            "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
+            "spec_refs": list(spec_refs), "depends_on": [],
+        }))
 
     promised = refs("docs/spec/monitoring/usage_stats.md")
     assert [d.message for d in promised.diagnostics] == []
