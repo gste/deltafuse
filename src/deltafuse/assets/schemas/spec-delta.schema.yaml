@@ -16,11 +16,6 @@ properties:
   change:
     type: string
     pattern: ^CHG-[0-9]{3,}(-[a-z0-9-]+)?$
-  slices:
-    type: array
-    items:
-      type: string
-      pattern: ^SLICE-[0-9]{2,}$
   added:
     type: array
     items:

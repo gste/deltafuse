@@ -96,17 +96,17 @@ def test_done_leaves_the_workers_cyrillic_slice_as_written(tmp_path: Path, repo_
     builder._core_advance("analyzed")
     slice_file = builder.change_dir / "slices" / "SLICE-01.md"
     slice_file.write_text(
-        slice_file.read_text(encoding="utf-8").replace("title: Title for SLICE-01", "title: Открытие вклада"),
+        slice_file.read_text(encoding="utf-8").replace("# SLICE-01", "# Открытие вклада"),
         encoding="utf-8",
     )
     before = slice_file.read_bytes()
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-082\nslices: [SLICE-01]\nadded: []\nmodified: []\nremoved: []\n---\n\n# D\n",
+        "---\nchange: CHG-082\nadded: []\nmodified: []\nremoved: []\n---\n\n# D\n",
         encoding="utf-8",
     )
     data, _ = done(builder.change_dir)
     assert data["recorded"] == ["done specify SLICE-01"]
-    assert slice_file.read_bytes() == before and "title: Открытие вклада" in slice_file.read_text(encoding="utf-8")
+    assert slice_file.read_bytes() == before and "# Открытие вклада" in slice_file.read_text(encoding="utf-8")
 
 
 def test_a_gate_recorded_out_of_turn_is_refused(tmp_path: Path, repo_root: Path):

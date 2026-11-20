@@ -11,7 +11,6 @@ Now the Core computes the set once, at the `decomposed` gate, and keeps it in th
 
 * ``paths`` - the `allowed_paths` of the live tasks, as they are (literals and globs), without an
   entry the same task forbids;
-* ``forbidden`` - what a task forbids and no live task names literally;
 * ``tests`` - the code roots: a path under one of them is in the set when it is on the test side
   (`product_layout.is_test`);
 * ``spec`` - the specification files that differ between the `tree.spec` of the `intake` and the
@@ -51,7 +50,7 @@ from deltafuse.core.model import change_files
 from deltafuse.core.product_layout import glob_literal_dirs, product_layout
 
 SPEC_GLOB = "docs/spec/**"
-FIELDS = ("paths", "forbidden", "tests", "spec", "unowned")
+FIELDS = ("paths", "tests", "spec", "unowned")
 
 
 def _unique(items: Iterable[Any]) -> list[str]:
@@ -73,16 +72,14 @@ def digest_of(write_set: dict[str, Any]) -> str:
 
 def initial() -> dict[str, Any]:
     """The set before Decompose closes: the Change's directory and the specification."""
-    return {"initial": True, "paths": [], "forbidden": [], "tests": [], "spec": [SPEC_GLOB], "unowned": []}
+    return {"initial": True, "paths": [], "tests": [], "spec": [SPEC_GLOB], "unowned": []}
 
 
 # --- computing the set -----------------------------------------------------------------------------
 
 
-def _task_lists(meta: dict[str, Any]) -> tuple[list[str], list[str]]:
-    allowed = [p for p in meta.get("allowed_paths") or [] if isinstance(p, str) and product_path_error(p) is None]
-    forbidden = [p for p in meta.get("forbidden_paths") or [] if isinstance(p, str)]
-    return allowed, forbidden
+def _task_lists(meta: dict[str, Any]) -> list[str]:
+    return [p for p in meta.get("allowed_paths") or [] if isinstance(p, str) and product_path_error(p) is None]
 
 
 def live_task_meta(change_dir: Path | str) -> dict[str, dict[str, Any]]:
@@ -127,17 +124,12 @@ def compute(change_dir: Path | str, *, held: dict[str, dict[str, Any]] | None = 
     if held is None:
         held = fold(change_dir).held
     paths: list[str] = []
-    forbidden: list[str] = []
     for meta in live_task_meta(change_dir).values():
-        allowed, forbids = _task_lists(meta)
-        paths += [p for p in allowed if not path_is_listed(p, forbids)]
-        forbidden += forbids
+        paths += _task_lists(meta)
     paths = sorted(_unique(paths))
-    forbidden = sorted(f for f in _unique(forbidden) if f not in paths)
     layout = product_layout(root)
     out: dict[str, Any] = {
         "paths": paths,
-        "forbidden": forbidden,
         "tests": list(layout.code_roots),
         "spec": _spec_files(change_dir, held),
         "unowned": unowned(root, paths),
@@ -222,15 +214,12 @@ def outside_code_roots_of(product_root: Path | str, change_dir: Path | str | Non
 def covers(write_set: dict[str, Any], rel: str, *, product_root: Path | str | None,
            homes: Iterable[str] = ()) -> bool:
     """Whether *rel* is in the set: under the Change's own directory (``homes``: its live one and, once
-    archived, the archive), a path or glob of ``paths``, a test under a code root, or a ``spec`` file -
-    and, outside the Change's directory, not forbidden."""
+    archived, the archive), a path or glob of ``paths``, a test under a code root, or a ``spec`` file."""
     rel = posix_relpath(str(rel).replace("\\", "/"))
     for home in homes:
         home = posix_relpath(home).rstrip("/")
         if home and rel.startswith(home + "/"):
             return True
-    if path_is_listed(rel, [str(p) for p in write_set.get("forbidden") or []]):
-        return False
     if any(rel == p or matches_contract_globs(rel, [p]) for p in write_set.get("paths") or [] if isinstance(p, str)):
         return True
     if any(rel == p or matches_contract_globs(rel, [p]) for p in write_set.get("spec") or [] if isinstance(p, str)):
@@ -397,7 +386,7 @@ def task_envelope_errors(change_path: Path) -> list[str]:
         tid = str(meta.get("id") or tf.stem)
         sid = str(meta.get("slice") or "")
         bounds = slice_bounds.get(sid) or default_bounds
-        for field in ("allowed_paths", "forbidden_paths"):
+        for field in ("allowed_paths",):
             for raw in meta.get(field) or []:
                 problem = product_path_error(raw)
                 if problem is not None:

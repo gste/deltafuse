@@ -156,23 +156,6 @@ def _validate_package(
             if isinstance(change_data, dict):
                 change_id = change_data.get("id")
 
-                # Lock hash verification (P7.3)
-                lock_file = repo_root / ".deltafuse" / "lock.yaml"
-                if lock_file.is_file():
-                    try:
-                        lock_data = yaml.safe_load(lock_file.read_text(encoding="utf-8"))
-                        if isinstance(lock_data, dict):
-                            expected_hash = lock_data.get("framework", {}).get("content_hash")
-                            change_fw = change_data.get("framework")
-                            if expected_hash and isinstance(change_fw, dict):
-                                change_hash = change_fw.get("content_hash")
-                                if change_hash and change_hash != expected_hash:
-                                    errors.append(
-                                        f"Framework content hash mismatch: change.yaml has '{change_hash}' but .deltafuse/lock.yaml has '{expected_hash}'"
-                                    )
-                    except Exception:
-                        pass
-
         except Exception as ex:
             errors.append(f"change.yaml parsing error: {ex}{yaml_error_hint(ex)}")
 
@@ -226,22 +209,11 @@ def _validate_package(
                 if errs:
                     errors.append(f"{slice_file.name}: {registry.shape_hint('slice')}")
 
-                # Check spec_refs anchors and context budget (N10, P7.6)
+                # Check spec_refs anchors (N10)
                 if isinstance(meta, dict):
                     srefs = meta.get("spec_refs", [])
                     if srefs:
                         errors.extend(spec_ref_errors(slice_file.name, srefs))
-
-                    context_budget = meta.get("context_budget")
-                    if context_budget and isinstance(context_budget, dict):
-                        ref_files = []
-                        for sref in srefs:
-                            sp_rel = sref.split("#")[0]
-                            ref_files.append(repo_root / sp_rel)
-                        b_errs = validate_context_budget(
-                            context_budget, ref_files, repo_root=repo_root
-                        )
-                        errors.extend(f"{slice_file.name}: {be}" for be in b_errs)
             except Exception as ex:
                 errors.append(f"{slice_file.name} frontmatter error: {ex}")
 
@@ -269,18 +241,9 @@ def _validate_package(
                     if srefs:
                         errors.extend(spec_ref_errors(task_file.name, srefs))
 
-                    # Validate design_ref (P3)
-                    design_ref = meta.get("design_ref")
-                    if design_ref:
-                        d_errs = validate_decision_ref(design_ref, repo_root)
-                        errors.extend(f"{task_file.name}: {de}" for de in d_errs)
-
                     allowed = meta.get("allowed_paths") or []
-                    forbidden = meta.get("forbidden_paths") or []
                     if not isinstance(allowed, list):
                         allowed = []
-                    if not isinstance(forbidden, list):
-                        forbidden = []
                     errors.extend(
                         f"{task_file.name}: {e}"
                         for e in validate_paths_against_globs(
@@ -297,43 +260,15 @@ def _validate_package(
                                     f"{' or '.join(code_write_globs(repo_root))} in allowed_paths "
                                     f"('{apath}')"
                                 )
-                    for apath in allowed:
-                        if isinstance(apath, str) and path_is_listed(apath, forbidden):
-                            errors.append(
-                                f"{task_file.name}: allowed_paths '{apath}' is also in forbidden_paths"
-                            )
-                    # On a code route a task proves itself through tests: declare
-                    # writes the Red test under tests/**. Forbidding it made declare
-                    # impossible, and it surfaced only at the declared gate, where
-                    # the task file is outside the envelope and the Worker cannot
-                    # fix it (q0 run 20260921T081038Z). Refuse it here, where
-                    # decompose still can.
-                    if route not in {"docs", "ops"}:
-                        for probe in ("tests/test_probe.py", "tests/unit/test_probe.py"):
-                            if path_is_listed(probe, [p for p in forbidden if isinstance(p, str)]):
-                                errors.append(
-                                    f"{task_file.name}: forbidden_paths covers tests/**, which "
-                                    "declare must write for the Red test; remove it from "
-                                    "forbidden_paths"
-                                )
-                                break
-
-                    context_budget = meta.get("context_budget")
-                    if not context_budget or not isinstance(context_budget, dict):
-                        errors.append(
-                            f"{task_file.name}: context_budget is required "
-                            "(max_tokens/max_files) for Declare and Implement"
-                        )
-                    else:
-                        # The product's ceiling, not the Worker's own field (audit 2026-11-16,
-                        # df-evidence #11).
-                        b_errs = validate_task_context_budget(
-                            product_task_budget(repo_root),
-                            srefs if isinstance(srefs, list) else [],
-                            allowed,
-                            repo_root,
-                        )
-                        errors.extend(f"{task_file.name}: {be}" for be in b_errs)
+                    # The product's ceiling (audit 2026-11-16, df-evidence #11; 3.4 П10: a task holds no
+                    # budget of its own).
+                    b_errs = validate_task_context_budget(
+                        product_task_budget(repo_root),
+                        srefs if isinstance(srefs, list) else [],
+                        allowed,
+                        repo_root,
+                    )
+                    errors.extend(f"{task_file.name}: {be}" for be in b_errs)
             except Exception as ex:
                 errors.append(f"{task_file.name} frontmatter error: {ex}")
 

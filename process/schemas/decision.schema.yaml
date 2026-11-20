@@ -10,10 +10,7 @@ additionalProperties: false
 required:
 - id
 - title
-- kind
 - status
-- owner
-- affects
 properties:
   id:
     type: string
@@ -21,49 +18,14 @@ properties:
   title:
     type: string
     minLength: 1
-  kind:
-    enum:
-    - product
-    - architecture
-    - integration
-    - policy
-    - operational
   status:
     enum:
     - proposed
     - accepted
     - rejected
     - superseded
-  owner:
-    type: string
-    minLength: 1
-  date:
-    type: string
-    format: date
   change:
     anyOf:
     - type: string
       pattern: ^CHG-[0-9]{3,}(-[a-z0-9-]+)?$
     - type: 'null'
-  affects:
-    type: object
-    required:
-    - capabilities
-    - spec_refs
-    properties:
-      capabilities:
-        type: array
-        items:
-          type: string
-      spec_refs:
-        type: array
-        items:
-          type: string
-  supersedes:
-    type:
-    - string
-    - 'null'
-  superseded_by:
-    type:
-    - string
-    - 'null'

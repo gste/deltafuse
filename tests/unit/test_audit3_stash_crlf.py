@@ -18,11 +18,11 @@ from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
 
 def _analyze_written_uncommitted(product_at):
     root, change = product_at("intake")
-    write(root, "routing", {"identity": "routing", "fields": {"route": "code", "claims": {
-        "CR-001": {"summary": "Banner on start", "primary_capability": "system.core",
-                   "related_capabilities": [], "policies": [], "confidence": "high"}}}})
+    write(root, "routing", {"identity": "routing", "fields": {"claims": {
+        "CR-001": {"primary_capability": "system.core",
+                   "related_capabilities": []}}}})
     write(root, "slice", {"identity": "SLICE-01", "fields": {
-        "title": "Banner", "primary_capability": "system.core", "claims": ["CR-001"],
+        "primary_capability": "system.core", "claims": ["CR-001"],
         "spec_refs": ["docs/spec/core.md"]}, "body": "Print a banner on start."})
     return root, change
 

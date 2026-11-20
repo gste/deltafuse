@@ -60,7 +60,7 @@ def routing(caps: dict[str, str]) -> dict[str, Any]:
 
 
 def a_slice(sid: str, cap: str, claims: list[str], refs: list[str]) -> dict[str, Any]:
-    return {"identity": sid, "fields": {"title": sid, "primary_capability": cap, "claims": claims,
+    return {"identity": sid, "fields": {"primary_capability": cap, "claims": claims,
                                         "spec_refs": refs}, "body": "Scope."}
 
 
@@ -156,7 +156,7 @@ def test_the_ownership_refusal_is_not_bypassed_by_a_routing_rewrite(tmp_path: Pa
     spec = d.root / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nTHE SYSTEM SHALL add.\n", encoding="utf-8")
     code, out = write(d, "spec-delta", {"identity": "spec-delta", "fields": {
-        "slices": ["SLICE-01"], "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []}, "body": "x"})
+        "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []}, "body": "x"})
     assert code == 0, out
     code, data = d.done()
     assert code in (0, 1), data
@@ -164,9 +164,8 @@ def test_the_ownership_refusal_is_not_bypassed_by_a_routing_rewrite(tmp_path: Pa
     assert code == 0, out
     d.commit("accept")
     code, out = write(d, "task", {"identity": "TASK-001", "fields": {
-        "slice": "SLICE-01", "title": "t", "kind": "feature", "depends_on": [], "requirement_delta": "added",
-        "spec_refs": ["docs/spec/core.md#REQ-02"], "design_ref": None,
-        "allowed_paths": ["src/other/x.py", "tests/test_t1.py"], "forbidden_paths": []}, "body": "t"})
+        "slice": "SLICE-01", "title": "t", "depends_on": [], "requirement_delta": "added",
+        "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/other/x.py", "tests/test_t1.py"]}, "body": "t"})
     assert code == 0, out
     code, data = d.done()
     assert code == 1 and (data.get("requirement") or {}).get("id") == "decomposed.ownership", data

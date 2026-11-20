@@ -595,7 +595,7 @@ def catalog_capability_specs(catalog: dict[str, Any] | None) -> dict[str, list[s
 
 
 def claim_texts(request_text: str, routing_claims: dict[str, Any]) -> dict[str, str]:
-    """Claim id -> its lines of request.md (from the line naming it to the next claim) and its summary."""
+    """Claim id -> its lines of request.md (from the line naming it to the next claim)."""
     texts: dict[str, list[str]] = {}
     current: str | None = None
     for line in request_text.splitlines():
@@ -604,9 +604,6 @@ def claim_texts(request_text: str, routing_claims: dict[str, Any]) -> dict[str, 
             current = found.group(0)
         if current:
             texts.setdefault(current, []).append(line)
-    for cid, row in routing_claims.items():
-        if isinstance(cid, str) and isinstance(row, dict) and isinstance(row.get("summary"), str):
-            texts.setdefault(cid, []).append(row["summary"])
     return {cid: "\n".join(lines) for cid, lines in texts.items()}
 
 

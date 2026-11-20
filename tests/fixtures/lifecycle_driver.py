@@ -161,13 +161,12 @@ class Driver:
             )
         elif rid == "analyzed.routing":
             claims = {
-                f"CR-00{i}": {"summary": f"{t.tid}", "primary_capability": "system.core", "related_capabilities": [],
-                              "policies": [], "confidence": "high"}
+                f"CR-00{i}": {"primary_capability": "system.core", "related_capabilities": []}
                 for i, t in enumerate(self.plan.tasks, 1)
             }
-            self.write("routing", {"identity": "routing", "fields": {"route": "code", "claims": claims}})
+            self.write("routing", {"identity": "routing", "fields": {"claims": claims}})
             self.write("slice", {"identity": "SLICE-01", "fields": {
-                "title": "Calculator", "primary_capability": "system.core", "claims": sorted(claims),
+                "primary_capability": "system.core", "claims": sorted(claims),
                 "spec_refs": ["docs/spec/core.md"]}, "body": "The calculator's operations."})
         elif rid == "specified.slice":
             self.spec_passes += 1
@@ -177,16 +176,15 @@ class Driver:
                             + f"\n## {anchor}\n\nTHE SYSTEM SHALL calculate (pass {self.spec_passes}).\n",
                             encoding="utf-8")
             self.write("spec-delta", {"identity": "spec-delta", "fields": {
-                "slices": ["SLICE-01"], "added": [f"docs/spec/core.md#{anchor}"], "modified": [], "removed": []},
+                "added": [f"docs/spec/core.md#{anchor}"], "modified": [], "removed": []},
                 "body": f"## SLICE-01\n\nAdds {anchor}."})
         elif rid == "decomposed.tasks":
             ref = "docs/spec/core.md#REQ-02" if self.plan.spec_change else "docs/spec/core.md#REQ-01"
             for task in self.plan.tasks:
                 tests = f"tests/test_{task.tid.lower().replace('-', '_')}.py"
                 self.write("task", {"identity": task.tid, "fields": {
-                    "slice": "SLICE-01", "title": f"Do {task.tid}", "kind": "feature",
-                    "depends_on": task.depends_on, "requirement_delta": task.delta, "spec_refs": [ref],
-                    "design_ref": None, "allowed_paths": ["src/calc.py", tests], "forbidden_paths": []},
+                    "slice": "SLICE-01", "title": f"Do {task.tid}", "depends_on": task.depends_on, "requirement_delta": task.delta, "spec_refs": [ref],
+                    "allowed_paths": ["src/calc.py", tests]},
                     "body": f"{task.tid}. Oracle: {tests}."})
         elif rid == "declared.red":
             task = self.task_of(unit)

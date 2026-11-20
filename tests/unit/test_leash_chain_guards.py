@@ -79,7 +79,7 @@ def test_a_declared_task_keeps_its_allowed_paths(tmp_path: Path, repo_root: Path
 
     from deltafuse.core.writer import Refused, write_artifact
     root, builder = _declared(tmp_path, repo_root)
-    for field, value in (("allowed_paths", ["src/core.py", "src/billing.py"]), ("forbidden_paths", [])):
+    for field, value in (("allowed_paths", ["src/core.py", "src/billing.py"]),):
         with pytest.raises(Refused, match=field):
             write_artifact(builder.change_dir, "task", identity="TASK-001", fields={field: value})
 

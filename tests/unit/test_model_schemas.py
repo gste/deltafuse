@@ -55,6 +55,53 @@ def test_every_field_has_a_type_an_owner_a_step_and_an_instruction(kind: str):
         assert f.until is None or f.until in GATES, (kind, f.name)
 
 
+def test_every_worker_field_has_a_reader_in_the_core(repo_root: Path):
+    """3.4 П10 step 5: a field the Worker writes is one the Core reads; the definition names where."""
+    import ast
+
+    for kind, spec in model.KINDS.items():
+        for f in _fields(spec.fields):
+            if f.owner != "worker":
+                continue
+            assert f.readers, f"{kind}.{f.name}: no reader - a field nobody reads is not asked of the Worker"
+            for reader in f.readers:
+                module, name = reader.split(":")
+                source = (repo_root / "src" / "deltafuse" / module).read_text(encoding="utf-8")
+                node = next((n for n in ast.walk(ast.parse(source))
+                             if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == name), None)
+                assert node is not None, (kind, f.name, reader)
+                assert f.name in ast.get_source_segment(source, node), (kind, f.name, reader)
+
+
+MINIMAL = {
+    "change": {"schema_version": 3, "id": "CHG-042", "title": "Fees", "deltas": [], "slices": [], "decisions": [],
+               "tasks": []},
+    "routing": {"change": "CHG-042", "claims": {"CR-001": {"primary_capability": "billing.fees"}}},
+    "slice": {"id": "SLICE-01", "change": "CHG-042", "primary_capability": "billing.fees", "claims": ["CR-001"]},
+    "spec-delta": {"change": "CHG-042", "added": [], "modified": [], "removed": []},
+    "task": {"id": "TASK-001", "change": "CHG-042", "slice": "SLICE-01", "title": "Charge", "depends_on": [],
+             "requirement_delta": "none", "spec_refs": ["docs/spec/fees.md#FEE-01"], "allowed_paths": ["src/fee.py"]},
+    "decision": {"id": "DEC-0001", "title": "Where", "status": "proposed"},
+}
+# What 3.4 П10 step 5 took out (section 2.2): no reader read them.
+REMOVED = {
+    "change": ("risk", "analysis", "framework", "status"),
+    "routing": ("route",),
+    "slice": ("title", "related_capabilities", "policies", "depends_on", "context_budget", "status"),
+    "spec-delta": ("slices", "status"),
+    "task": ("kind", "design_ref", "context_budget", "forbidden_paths", "status"),
+    "decision": ("kind", "owner", "date", "affects", "supersedes", "superseded_by"),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(REMOVED))
+def test_a_minimal_artifact_passes_and_a_removed_field_is_refused(kind: str):
+    assert model.schema_problems(kind, dict(MINIMAL[kind])) == []
+    for name in REMOVED[kind]:
+        found = model.schema_problems(kind, {**MINIMAL[kind], name: "x"})
+        assert [p.path for p in found] == [f"/{name}"], (kind, name, found)
+
+
 def test_the_generated_schemas_validate_as_draft_2020_12():
     import jsonschema
 

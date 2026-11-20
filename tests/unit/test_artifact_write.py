@@ -17,13 +17,11 @@ from tests.unit.test_leash import _commit_all, _git_init_commit, _leash_diff
 TASK = {
     "slice": "SLICE-01",
     "title": "Penalty parameter",
-    "kind": "feature",
     "depends_on": [],
     "requirement_delta": "none",
     "spec_refs": ["docs/spec/core.md#REQ-01"],
     "allowed_paths": ["src/app.py"],
-    "forbidden_paths": [],
-}
+    }
 
 
 @pytest.mark.parametrize(
@@ -66,7 +64,7 @@ def test_write_creates_then_updates_and_defaults_the_budget(tmp_path: Path, repo
     task = builder.change_dir / "tasks" / "TASK-009.md"
     assert created["operation"] == "create" and task.is_file()
     text = task.read_text(encoding="utf-8")
-    assert "max_tokens: 64000" in text and "Prose." in text
+    assert "context_budget" not in text and "Prose." in text  # 3.4 П10: the budget is the product's
 
     updated = write_artifact(
         builder.change_dir, "task", identity="TASK-009",
@@ -84,7 +82,7 @@ def test_the_leash_accepts_writer_output_and_refuses_a_hand_edit(tmp_path: Path,
     assert hand_written_errors(tmp_path, rel, head=None, vouched=vouched_digests(tmp_path)) == []
 
     task = tmp_path / rel
-    task.write_text(task.read_text(encoding="utf-8").replace("feature", "bugfix"), encoding="utf-8")
+    task.write_text(task.read_text(encoding="utf-8").replace("Penalty parameter", "Hand edit"), encoding="utf-8")
     errors = hand_written_errors(tmp_path, rel, head=None, vouched=vouched_digests(tmp_path))
     assert errors and "deltafuse artifact write --kind task" in errors[0]
 
@@ -115,10 +113,10 @@ def test_cli_write_reports_create_and_a_precise_refusal(tmp_path: Path, repo_roo
     assert "create" in capsys.readouterr().out
 
     bad = tmp_path / "bad.json"
-    bad.write_text(json.dumps({"identity": "TASK-010", "fields": {**TASK, "kind": "code"}}), encoding="utf-8")
+    bad.write_text(json.dumps({"identity": "TASK-010", "fields": {**TASK, "requirement_delta": "sideways"}}), encoding="utf-8")
     assert main(["artifact", "write", "--kind", "task", "--change", str(builder.change_dir), "--input", str(bad)]) == 1
     err = capsys.readouterr().err
-    assert "/kind" in err and "one of: feature" in err and "'code'" in err
+    assert "/requirement_delta" in err and "one of: none" in err and "'sideways'" in err
     assert not (builder.change_dir / "tasks" / "TASK-010.md").exists()
 
 
@@ -147,9 +145,7 @@ def test_leash_diff_flags_a_hand_written_task_in_the_envelope(tmp_path: Path, re
 
 DECISION = {
     "title": "Store penalties in memory or in Redis",
-    "kind": "architecture",
-    "affects": {"capabilities": ["system.core"], "spec_refs": ["docs/spec/core.md"]},
-}
+    }
 
 
 def test_a_decision_gets_the_next_id_and_its_change(tmp_path: Path, repo_root: Path):
@@ -165,7 +161,7 @@ def test_a_decision_gets_the_next_id_and_its_change(tmp_path: Path, repo_root: P
     assert created == ["DEC-0001.md"]
     meta, body = parse_frontmatter((folder / "DEC-0001.md").read_text(encoding="utf-8"))
     assert meta["id"] == "DEC-0001" and meta["change"] == "CHG-610" and meta["status"] == "proposed"
-    assert meta["owner"] == "human" and "Where?" in body
+    assert "Where?" in body
     change = _yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))
     assert "DEC-0001" in change["decisions"]
     write_artifact(builder.change_dir, "decision", fields=dict(DECISION))

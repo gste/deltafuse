@@ -25,7 +25,6 @@ Read the named slice, its typed delta, the spec files the step lists, accepted r
    {
      "identity": "spec-delta",
      "fields": {
-       "slices": ["SLICE-01"],
        "added": ["docs/spec/<domain>/<capability>.md#REQ-ID"],
        "modified": [],
        "removed": []

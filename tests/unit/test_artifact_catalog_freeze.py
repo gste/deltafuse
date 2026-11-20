@@ -67,7 +67,6 @@ def test_injected_schema_version_rejected_by_closed_nested_schemas(registry: Sch
         "id": "TASK-001",
         "change": "CHG-001",
         "slice": "SLICE-01",
-        "kind": "feature",
         "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",

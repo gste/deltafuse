@@ -9,8 +9,6 @@ required:
 - schema_version
 - id
 - title
-- framework
-- source
 - deltas
 - slices
 - decisions
@@ -24,18 +22,6 @@ properties:
   title:
     type: string
     minLength: 1
-  framework:
-    type: object
-    additionalProperties: false
-    required:
-    - version
-    - content_hash
-    properties:
-      version:
-        type: string
-      content_hash:
-        type: string
-        pattern: ^sha256:[a-fA-F0-9]{64}$
   intent:
     enum:
     - feature
@@ -49,36 +35,14 @@ properties:
     - code
     - docs
     - ops
-  risk:
-    enum:
-    - low
-    - medium
-    - high
-    - critical
-    - unknown
   source:
     type: object
     additionalProperties: false
-    required:
-    - request
     properties:
-      request:
-        type: string
       intake_refs:
         type: array
         items:
           type: string
-  analysis:
-    type: object
-    properties:
-      routing:
-        type:
-        - string
-        - 'null'
-      summary:
-        type:
-        - string
-        - 'null'
   deltas:
     type: array
     items:

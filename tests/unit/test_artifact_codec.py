@@ -42,12 +42,11 @@ def test_canonical_key_ordering():
         "status": "pending",
         "change": "CHG-001",
         "slice": "SLICE-01",
-        "kind": "feature",
-    }
+        }
     encoded = strict_encode_yaml(data, kind="task")
     lines = [line.split(":")[0].strip() for line in encoded.splitlines() if ":" in line and not line.startswith(" ")]
     # 3.4 П10: a Worker kind's order is its fields' order in core/model.py; other keys follow, sorted
-    assert lines == ["id", "change", "slice", "title", "kind", "context_budget", "status"]
+    assert lines == ["id", "change", "slice", "title", "context_budget", "status"]
 
 
 def test_multiline_string_formatting():
@@ -69,6 +68,6 @@ def test_the_writer_writes_frontmatter_then_the_body():
     from deltafuse.core.model import KINDS
     from deltafuse.core.writer import serialize
 
-    meta = {"id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01", "kind": "feature"}
+    meta = {"id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01"}
     out = serialize(KINDS["task"], meta, "## Heading\n\nBody paragraph 1.\n\n\n")
     assert out.startswith("---\nid: TASK-001\n") and out.endswith("---\n\n## Heading\n\nBody paragraph 1.\n")

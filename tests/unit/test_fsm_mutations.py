@@ -294,19 +294,3 @@ def test_mutation_t4_evidence_with_empty_tasks_directory_rejected(tmp_path: Path
 
     errs = validate_change_package(builder.change_dir)
     assert any("references nonexistent task 'TASK-001'" in e for e in errs)
-
-
-def test_mutation_lock_hash_mismatch_rejected(tmp_path: Path, repo_root: Path):
-    """P7.3: change.yaml framework hash mismatch with .deltafuse/lock.yaml must be rejected."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-212", title="Lock Hash Mismatch")
-    builder.step_intake()
-
-    # Tamper with framework content_hash in change.yaml
-    cfile = builder.change_dir / "change.yaml"
-    cdata = yaml.safe_load(cfile.read_text(encoding="utf-8"))
-    cdata["framework"]["content_hash"] = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-    cfile.write_text(yaml.safe_dump(cdata, sort_keys=False), encoding="utf-8")
-
-    errs = validate_change_package(builder.change_dir)
-    assert any("Framework content hash mismatch" in e for e in errs)

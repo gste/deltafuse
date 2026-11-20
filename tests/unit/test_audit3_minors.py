@@ -96,8 +96,8 @@ def test_the_writer_refuses_a_task_path_with_a_control_character(tmp_path: Path,
     from deltafuse.core.model import reference_problems
 
     found = reference_problems("task", tmp_path, tmp_path, "TASK-001",
-                               {"allowed_paths": ["src/app.py"], "forbidden_paths": ["src/\x1b.py"]})
-    assert [p.path for p in found] == ["/forbidden_paths/0"] and "control character" in found[0].message
+                               {"allowed_paths": ["src/app.py", "src/\x1b.py"]})
+    assert [p.path for p in found] == ["/allowed_paths/1"] and "control character" in found[0].message
 
 
 # --- ownership of a root file a task declared ------------------------------------------------------

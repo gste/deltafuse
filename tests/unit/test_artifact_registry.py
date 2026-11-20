@@ -23,7 +23,6 @@ def test_structured_diagnostics_format():
         "id": "INVALID-ID",
         "change": "CHG-001",
         "slice": "SLICE-01",
-        "kind": "feature",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],
@@ -45,23 +44,11 @@ def test_reference_validation_scope(tmp_path: Path):
     from deltafuse.core.model import reference_problems
 
     task_payload = {
-        "id": "TASK-001", "change": "CHG-001", "slice": "SLICE-99", "kind": "feature", "depends_on": [],
-        "requirement_delta": "added", "spec_refs": [], "allowed_paths": ["src/auth.py"], "forbidden_paths": [],
-        "context_budget": {"max_tokens": 16000, "max_files": 24},
+        "id": "TASK-001", "change": "CHG-001", "slice": "SLICE-99", "depends_on": [],
+        "requirement_delta": "added", "spec_refs": [], "allowed_paths": ["src/auth.py"], "context_budget": {"max_tokens": 16000, "max_files": 24},
     }
     found = reference_problems("task", tmp_path, tmp_path, "TASK-001", task_payload)
     assert [p.path for p in found] == ["/slice"] and "SLICE-99" in found[0].message
-
-
-def test_valid_legacy_extension_fields_supported():
-    registry = ArtifactRegistry()
-    valid_routing_ext = {
-        "change": "CHG-001",
-        "claims": {},
-        "custom_extension": "supported",
-    }
-    res = registry.validate_storage_schema("routing", valid_routing_ext)
-    assert res.valid
 
 
 def test_aw31_verify_product_lock_rejects_version_and_content_hash_mismatch(tmp_path):
@@ -150,23 +137,3 @@ def test_aw38_verify_product_lock_rejects_missing_and_malformed_fields(tmp_path,
     with pytest.raises(ArtifactRegistryError) as exc:
         reg.verify_product_lock(tmp_path)
     assert "unavailable" in str(exc.value)
-
-
-def test_the_string_null_as_design_ref_is_refused_with_the_fix(tmp_path: Path):
-    """Gemma 31B shakedown cls-g31p3-m02 (2026-10-04): design_ref "null" (a string) four
-    decompose steps running. The value is still refused; the refusal now names the fix."""
-    from deltafuse.core.model import reference_problems
-
-    payload = {
-        "id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01", "kind": "feature",
-        "depends_on": [], "requirement_delta": "added", "spec_refs": [],
-        "design_ref": "null", "allowed_paths": ["src/auth.py"], "forbidden_paths": [],
-        "context_budget": {"max_tokens": 16000, "max_files": 24},
-    }
-    design = [p for p in reference_problems("task", tmp_path, tmp_path, "TASK-001", payload) if p.path == "/design_ref"]
-    assert design and 'not the string "null"' in design[0].message
-    payload["design_ref"] = "docs/design/missing.md"
-    other = [p for p in reference_problems("task", tmp_path, tmp_path, "TASK-001", payload) if p.path == "/design_ref"]
-    assert other and "not the string" not in other[0].message
-
-

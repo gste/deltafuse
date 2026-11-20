@@ -59,7 +59,7 @@ def _proposed_into_draft(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
         "# monitoring.usage_stats\n\n## REQ-MON-01 Counters\n\nTHE SYSTEM SHALL count.\n", encoding="utf-8"
     )
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\n"
+        f"---\nchange: {builder.change_id}\n"
         f"added: [{ref}]\nmodified: []\nremoved: []\n---\n\n# Spec Delta\n",
         encoding="utf-8",
     )
@@ -139,11 +139,11 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     commit(root, "intake")
     cli("capability", "propose", "monitoring.usage_stats", "--summary", "Counters",
         "--spec", "docs/spec/monitoring/usage_stats.md", "--path", root, "--change", change)
-    write(root, "routing", {"identity": "routing", "fields": {"route": "code", "claims": {
-        "CR-001": {"summary": "Counters", "primary_capability": "monitoring.usage_stats",
-                   "related_capabilities": [], "policies": [], "confidence": "high"}}}}, change=change)
+    write(root, "routing", {"identity": "routing", "fields": {"claims": {
+        "CR-001": {"primary_capability": "monitoring.usage_stats",
+                   "related_capabilities": []}}}}, change=change)
     write(root, "slice", {"identity": "SLICE-01", "fields": {
-        "title": "Counters", "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
+        "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
         "spec_refs": ["docs/spec/monitoring/usage_stats.md"]}, "body": "Count calls."}, change=change)
     cli("done", change)  # the analyzed gate
     commit(root, "analyzed")
@@ -151,7 +151,7 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     put(root, "docs/spec/monitoring/usage_stats.md",
         "# monitoring.usage_stats\n\n## REQ-MON-01 Counters\n\nTHE SYSTEM SHALL count calls.\n")
     write(root, "spec-delta", {"identity": "spec-delta", "fields": {
-        "slices": ["SLICE-01"], "added": ["docs/spec/monitoring/usage_stats.md#REQ-MON-01"], "modified": [],
+        "added": ["docs/spec/monitoring/usage_stats.md#REQ-MON-01"], "modified": [],
         "removed": []}, "body": "## SLICE-01\n\nAdds REQ-MON-01."}, change=change)
     cli("done", change)  # SLICE-01 specified; the specification waits for the human
     commit(root, "specify close")

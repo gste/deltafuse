@@ -30,13 +30,8 @@ def test_check_gate_lifecycle(tmp_path: Path, repo_root: Path):
         "schema_version: 3\n"
         "id: CHG-001\n"
         "title: Test change\n"
-        "framework:\n"
-        "  version: 2.0.0\n"
-        f"  content_hash: {yaml.safe_load((tmp_path / '.deltafuse' / 'lock.yaml').read_text(encoding='utf-8'))['framework']['content_hash']}\n"
         "intent: feature\n"
-        "risk: low\n"
         "source:\n"
-        "  request: request.md\n"
         "  intake_refs: []\n"
         "deltas: []\n"
         "slices: []\n"
@@ -56,7 +51,7 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
     change_dir = tmp_path / "docs" / "changes" / "CHG-001-test"
     change_dir.mkdir(parents=True)
     (change_dir / "request.md").write_text("# Request\nCR-001: Implement feature", encoding="utf-8")
-    (change_dir / "routing.yaml").write_text(yaml.safe_dump({"change": "CHG-001", "claims": {"CR-001": {"summary": "S", "primary_capability": "system.core", "confidence": "high"}}}), encoding="utf-8")
+    (change_dir / "routing.yaml").write_text(yaml.safe_dump({"change": "CHG-001", "claims": {"CR-001": {"primary_capability": "system.core", "confidence": "high"}}}), encoding="utf-8")
     (change_dir / "coverage.yaml").write_text(yaml.safe_dump({"change": "CHG-001", "claims": {"CR-001": {"slice": "SLICE-01", "status": "pending"}}}), encoding="utf-8")
     slices_dir = change_dir / "slices"
     slices_dir.mkdir(parents=True)
@@ -129,41 +124,6 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
     assert not any("without deltafuse decide" in e for e in check_gate(change_dir, "analyzed"))
 
 
-def test_task_design_ref_validation(tmp_path: Path, repo_root: Path):
-    from tests.fixtures.change_builder import MockChangeBuilder
-    from deltafuse.core.frontmatter import parse_frontmatter
-    from deltafuse.core.installer import install
-
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-005", title="Design Ref Test")
-        .step_through_decompose()
-    )
-    task_file = builder.change_dir / "tasks" / "TASK-001.md"
-    meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-    meta["design_ref"] = "docs/decisions/DEC-0005-missing.md"
-    task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
-
-    # 1. Nonexistent DEC file
-    errs = validate_change_package(builder.change_dir)
-    assert any("Referenced decision record does not exist" in e for e in errs)
-
-    # 2. DEC file in proposed status
-    dec_file = tmp_path / "docs" / "decisions" / "DEC-0005-missing.md"
-    dec_file.parent.mkdir(parents=True, exist_ok=True)
-    dec_file.write_text(
-        "---\nid: DEC-0005\ntitle: D\nkind: architecture\nstatus: proposed\nowner: ghost\nchange: CHG-005\naffects: {capabilities: [c], spec_refs: []}\n---\n# D\n",
-        encoding="utf-8"
-    )
-    errs = validate_change_package(builder.change_dir)
-    assert any("must be 'accepted'" in e for e in errs)
-
-    from deltafuse.core.decide import apply_decision
-
-    apply_decision(tmp_path, status="accepted", decision="DEC-0005")
-    errs = validate_change_package(builder.change_dir)
-    assert not any("Referenced decision" in e for e in errs)
-    assert not any("without deltafuse decide" in e for e in errs)
 
 
 def _write_security_ratelimit_catalog(root: Path) -> None:
@@ -251,7 +211,6 @@ def test_specified_accepts_live_spec_and_catalog_without_code(tmp_path: Path, re
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "slices: [SLICE-01]\n"
         "added: [docs/spec/security/ratelimit.md#REQ-RL-01]\n"
         "modified: []\n"
         "removed: []\n"
@@ -280,7 +239,6 @@ def test_specified_rejects_spec_delta_outside_slice_refs(tmp_path: Path, repo_ro
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "slices: [SLICE-01]\n"
         "added: [docs/spec/security/ratelimit.md#REQ-RL-01]\n"
         "modified: []\n"
         "removed: []\n"
@@ -364,7 +322,6 @@ def test_specified_rejects_missing_usage_stats_file(tmp_path: Path, repo_root: P
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "slices: [SLICE-01]\n"
         "added: [docs/spec/monitoring/usage_stats.md#REQ-US-01]\n"
         "modified: []\n"
         "removed: []\n"
@@ -572,7 +529,6 @@ def _write_ops_spec_delta(
     spec_delta = (
         "---\n"
         f"change: {change_id}\n"
-        "slices: [SLICE-01]\n"
         f"added: {added or []}\n"
         f"modified: {modified or []}\n"
         f"removed: {removed or []}\n"
@@ -669,17 +625,6 @@ def test_converged_without_spec_delta_skips_disk_check(tmp_path: Path, repo_root
     assert check_gate(builder.change_dir, "converged") == []
 
 
-def test_decomposed_rejects_task_without_budget(tmp_path: Path, repo_root: Path):
-    """F-002 / RM-002: TASK without context_budget fails decomposed."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-022", title="No budget").step_through_decompose()
-    assert check_gate(builder.change_dir, "decomposed") == []
-    task_file = builder.change_dir / "tasks" / "TASK-001.md"
-    meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-    del meta["context_budget"]
-    task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
-    errs = check_gate(builder.change_dir, "decomposed")
-    assert any("context_budget" in e for e in errs)
 
 
 def test_decomposed_rejects_fifty_allowed_paths(tmp_path: Path, repo_root: Path):
@@ -924,35 +869,8 @@ def test_missing_route_defaults_to_code(tmp_path: Path, repo_root: Path):
     assert check_gate(builder.change_dir, "analyzed") == []
 
 
-def test_route_mismatch_is_error(tmp_path: Path, repo_root: Path):
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-038", title="Mismatch", route="docs")
-        .step_intake()
-        .step_analyze()
-    )
-    routing_file = builder.change_dir / "routing.yaml"
-    routing = yaml.safe_load(routing_file.read_text(encoding="utf-8"))
-    routing["route"] = "ops"
-    routing_file.write_text(yaml.safe_dump(routing, sort_keys=False), encoding="utf-8")
-    errs = validate_change_package(builder.change_dir)
-    assert any("route mismatch" in e for e in errs)
 
 
-def test_analyzed_ignores_routing_top_level_unknown_keys(tmp_path: Path, repo_root: Path):
-    """RM-022 / AB-05: extra schema_version on routing.yaml does not fail analyzed."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-039", title="Routing extra keys")
-        .step_intake()
-        .step_analyze()
-    )
-    routing_file = builder.change_dir / "routing.yaml"
-    routing = yaml.safe_load(routing_file.read_text(encoding="utf-8"))
-    routing["schema_version"] = 2
-    routing["unexpected_key"] = "ok"
-    routing_file.write_text(yaml.safe_dump(routing, sort_keys=False), encoding="utf-8")
-    assert check_gate(builder.change_dir, "analyzed") == []
 
 
 def test_analyzed_ignores_coverage_top_level_unknown_keys(tmp_path: Path, repo_root: Path):
@@ -1019,7 +937,6 @@ def test_two_slices_do_not_satisfy_specified_without_live_spec(tmp_path: Path, r
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "slices: [SLICE-01, SLICE-02]\n"
         "added: [docs/spec/monitoring/usage_stats.md#REQ-US-01]\n"
         "modified: []\n"
         "removed: []\n"
@@ -1072,22 +989,6 @@ def _forbid(builder: MockChangeBuilder, forbidden: str) -> None:
     )
 
 
-@pytest.mark.parametrize("forbidden", ['[src/secret.py, "tests/**"]', '["tests/*"]'])
-def test_decompose_refuses_forbidden_tests_on_code_route(
-    tmp_path: Path, repo_root: Path, forbidden: str
-):
-    """q0 run 20260921T081038Z: a task forbade tests/**, so declare could not
-    write its Red test, and it surfaced only at the declaring gate, where the
-    Worker can no longer edit the task file."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-701", title="Forbidden tests")
-        .step_through_decompose()
-    )
-    assert not any("forbidden_paths covers tests/**" in e for e in validate_change_package(builder.change_dir))
-    _forbid(builder, forbidden)
-    errors = validate_change_package(builder.change_dir)
-    assert any("forbidden_paths covers tests/**" in e for e in errors)
 
 
 def test_docs_route_may_forbid_tests(tmp_path: Path, repo_root: Path):

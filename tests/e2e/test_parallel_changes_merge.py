@@ -70,11 +70,10 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None, extra: tu
     step = label or (lambda stage: None)
     change = _new(root, change_id, part)
     step("intake")
-    write(root, "routing", {"identity": "routing", "fields": {"route": "code", "claims": {
-        "CR-001": {"summary": part, "primary_capability": f"system.{part}", "related_capabilities": [],
-                   "policies": [], "confidence": "high"}}}}, change=change)
+    write(root, "routing", {"identity": "routing", "fields": {"claims": {
+        "CR-001": {"primary_capability": f"system.{part}", "related_capabilities": []}}}}, change=change)
     write(root, "slice", {"identity": "SLICE-01", "fields": {
-        "title": part, "primary_capability": f"system.{part}", "claims": ["CR-001"],
+        "primary_capability": f"system.{part}", "claims": ["CR-001"],
         "spec_refs": [f"docs/spec/{part}.md"]}, "body": f"Offer {part}."}, change=change)
     cli("done", change)  # the analyzed gate
     step("analyzed")
@@ -82,15 +81,14 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None, extra: tu
     spec.write_text(spec.read_text(encoding="utf-8") + f"\n## REQ-02\n\nTHE SYSTEM SHALL offer {part}.\n",
                     encoding="utf-8")
     write(root, "spec-delta", {"identity": "spec-delta", "fields": {
-        "slices": ["SLICE-01"], "added": [f"docs/spec/{part}.md#REQ-02"], "modified": [], "removed": []},
+        "added": [f"docs/spec/{part}.md#REQ-02"], "modified": [], "removed": []},
         "body": f"## SLICE-01\n\nAdds REQ-02 of {part}."}, change=change)
     cli("done", change)  # SLICE-01 specified; the human's verdict next
     cli("decide", change, "--spec", "--status", "accepted")
     step("specified")
     write(root, "task", {"identity": "TASK-001", "fields": {
-        "slice": "SLICE-01", "title": f"Offer {part}", "kind": "feature", "depends_on": [],
-        "requirement_delta": "added", "spec_refs": [f"docs/spec/{part}.md#REQ-02"], "design_ref": None,
-        "allowed_paths": [f"src/{part}.py", f"tests/test_{part}.py", *extra], "forbidden_paths": []},
+        "slice": "SLICE-01", "title": f"Offer {part}", "depends_on": [],
+        "requirement_delta": "added", "spec_refs": [f"docs/spec/{part}.md#REQ-02"], "allowed_paths": [f"src/{part}.py", f"tests/test_{part}.py", *extra]},
         "body": f"Offer {part}. Oracle: tests/test_{part}.py."}, change=change)
     cli("done", change)  # Decompose closes
     step("decomposed")

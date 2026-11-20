@@ -33,27 +33,21 @@ Every artifact below is written with `deltafuse artifact write --kind <kind> --c
 
 ## Procedure
 
-1. Assign every `CR-001`-style claim (three digits, not `CR-01`) one `primary_capability` plus optional related capabilities and policies, and write `routing.yaml` (kind `routing`). `claims` is a map, not a list; a claim takes only these keys. When a claim changes what another capability owns - adds to its specification or its code (`code_roots` in the catalog) - route the claim to that capability as primary and list the capability that only uses it in `related_capabilities`: a related capability gets no slice, so nothing it owns would change.
+1. Assign every `CR-001`-style claim (three digits, not `CR-01`) one `primary_capability` plus optional related capabilities, and write `routing.yaml` (kind `routing`). `claims` is a map, not a list; a claim takes only these keys. When a claim changes what another capability owns - adds to its specification or its code (`code_roots` in the catalog) - route the claim to that capability as primary and list the capability that only uses it in `related_capabilities`: a related capability gets no slice, so nothing it owns would change.
 
    ```json
    {
      "identity": "routing",
      "fields": {
-       "route": "code",
        "claims": {
          "CR-001": {
-           "summary": "One line of the claim",
            "primary_capability": "<domain>.<capability>",
-           "related_capabilities": [],
-           "policies": [],
-           "confidence": "high"
+           "related_capabilities": []
          }
        }
      }
    }
    ```
-
-   `confidence`: low | medium | high | unknown. `route`: code (default) | docs | ops.
 
    Routing names capabilities the catalog already holds. When the request needs one it does not, propose it before routing - do not fold the work into a neighbouring capability:
    `deltafuse capability propose <domain>.<name> --summary "one line" --spec docs/spec/<domain>/<name>.md --change <change-dir>`.
@@ -64,7 +58,6 @@ Every artifact below is written with `deltafuse artifact write --kind <kind> --c
    {
      "identity": "SLICE-01",
      "fields": {
-       "title": "One line of the slice outcome",
        "primary_capability": "<domain>.<capability>",
        "claims": ["CR-001"],
        "spec_refs": ["docs/spec/<domain>/<capability>.md"]
@@ -79,9 +72,7 @@ Every artifact below is written with `deltafuse artifact write --kind <kind> --c
    ```json
    {
      "fields": {
-       "title": "One line of the question",
-       "kind": "architecture",
-       "affects": {"capabilities": ["<domain>.<capability>"], "spec_refs": ["docs/spec/<domain>/<capability>.md"]}
+       "title": "One line of the question"
      },
      "body": "## Question and context\n\n...\n\n## Options and trade-offs\n\n..."
    }

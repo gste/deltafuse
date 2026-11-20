@@ -6,7 +6,7 @@ title: DeltaFuse Claim Routing
 description: 'Change-nested artifact (V3-FIX-013): it inherits the schema_version of its parent Change artifact
   and is validated fail-closed through the Change contract; it carries no schema_version of its own.'
 type: object
-additionalProperties: true
+additionalProperties: false
 required:
 - change
 - claims
@@ -14,11 +14,6 @@ properties:
   change:
     type: string
     pattern: ^CHG-[0-9]{3,}(-[a-z0-9-]+)?$
-  route:
-    enum:
-    - code
-    - docs
-    - ops
   claims:
     type: object
     propertyNames:
@@ -29,8 +24,6 @@ properties:
       required:
       - primary_capability
       properties:
-        summary:
-          type: string
         primary_capability:
           type: string
           minLength: 1
@@ -38,13 +31,3 @@ properties:
           type: array
           items:
             type: string
-        policies:
-          type: array
-          items:
-            type: string
-        confidence:
-          enum:
-          - low
-          - medium
-          - high
-          - unknown

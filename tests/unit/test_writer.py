@@ -96,13 +96,11 @@ def test_the_envelope_names_no_path_and_no_request_id(tmp_path: Path):
 
 def test_a_task_and_a_decision_get_the_next_number(tmp_path: Path):
     d = fresh(tmp_path)
-    first = write(d.change, "decision", {"fields": {"title": "Where", "kind": "architecture", "affects": {
-        "capabilities": ["system.core"], "spec_refs": ["docs/spec/core.md"]}}, "body": "Where?"})
-    second = write(d.change, "decision", {"fields": {"title": "When", "kind": "architecture", "affects": {
-        "capabilities": [], "spec_refs": []}}})
+    first = write(d.change, "decision", {"fields": {"title": "Where"}, "body": "Where?"})
+    second = write(d.change, "decision", {"fields": {"title": "When"}})
     assert (first["id"], second["id"]) == ("DEC-0001", "DEC-0002")
     meta = yaml.safe_load((d.root / "docs" / "decisions" / "DEC-0001.md").read_text(encoding="utf-8").split("---")[1])
-    assert meta["status"] == "proposed" and meta["change"] == d.change.name and meta["owner"] == "human"
+    assert meta["status"] == "proposed" and meta["change"] == d.change.name and "owner" not in meta
 
 
 def test_the_cli_exits_0_1_2(tmp_path: Path):

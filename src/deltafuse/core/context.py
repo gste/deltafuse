@@ -187,10 +187,10 @@ def normalize_change_route(value: Any) -> str | None:
 
 
 def load_change_route(change_path: Path | str) -> tuple[str, list[str]]:
-    """SSOT is change.yaml `route`; routing.yaml may echo it. Missing means code."""
+    """change.yaml's `route` (3.4 П10: routing.yaml no longer echoes it). Missing means code."""
     errors: list[str] = []
     routes: dict[str, str | None] = {}
-    for name in ("change.yaml", "routing.yaml"):
+    for name in ("change.yaml",):
         file = Path(change_path) / name
         if not file.is_file():
             continue
@@ -202,12 +202,7 @@ def load_change_route(change_path: Path | str) -> tuple[str, list[str]]:
             routes[name] = normalize_change_route(data.get("route"))
             if routes[name] is None:
                 errors.append(f"{name}: route must be one of {', '.join(sorted(CHANGE_ROUTES))}")
-    change_route, routing_route = routes.get("change.yaml"), routes.get("routing.yaml")
-    if change_route and routing_route and change_route != routing_route:
-        errors.append(
-            f"route mismatch: change.yaml has '{change_route}' but routing.yaml has '{routing_route}'"
-        )
-    return change_route or routing_route or DEFAULT_CHANGE_ROUTE, errors
+    return routes.get("change.yaml") or DEFAULT_CHANGE_ROUTE, errors
 
 
 def product_root_of(path: Path | str) -> Path | None:

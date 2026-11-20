@@ -45,7 +45,7 @@ def test_a_bugfix_with_a_spec_delta_is_offered_the_rejection_and_it_works(tmp_pa
     """The twin: with a spec-delta.md to answer, the rejection is the exit, and it runs."""
     builder = _bugfix_past_decompose(tmp_path, repo_root)
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {builder.change_id}\nstatus: proposed\nslices: [SLICE-01]\n"
+        f"---\nchange: {builder.change_id}\nstatus: proposed\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
         encoding="utf-8",
     )

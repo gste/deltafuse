@@ -208,8 +208,7 @@ def test_the_writer_accepts_a_slice_citing_the_spec_a_draft_promises(product: Pa
 
     def refs(*spec_refs: str):
         return Result(reference_problems("slice", change_dir, product, "SLICE-01", {
-            "id": "SLICE-01", "change": "CHG-201", "title": "Usage counters",
-            "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
+            "id": "SLICE-01", "change": "CHG-201", "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
             "spec_refs": list(spec_refs), "depends_on": [],
         }))
 
@@ -282,7 +281,7 @@ def test_proposing_does_not_wait_on_a_capability_only_the_human_can_accept(
         encoding="utf-8",
     )
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\n"
+        f"---\nchange: {builder.change_id}\n"
         f"added: [{ref}]\nmodified: []\nremoved: []\n---\n\n# Spec Delta\n",
         encoding="utf-8",
     )

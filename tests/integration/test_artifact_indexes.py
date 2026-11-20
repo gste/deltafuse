@@ -60,7 +60,6 @@ def test_update_change_child_index_success(tmp_path: Path, repo_root: Path):
         "id: TASK-001\n"
         "change: CHG-142\n"
         "slice: SLICE-01\n"
-        "kind: feature\n"
         "---\n"
         "# TASK-001: Sample Task\n"
     )

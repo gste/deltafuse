@@ -37,12 +37,10 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
         "identity": "TASK-001",
         "slice": "SLICE-01",
         "title": "Implement feature task",
-        "kind": "feature",
         "depends_on": [],
         "requirement_delta": "none",
         "spec_refs": ["docs/spec/core.md#REQ-01"],
         "allowed_paths": ["src/app.py"],
-        "forbidden_paths": [],
         # No context_budget: the Core writes the product's, and refuses one from the Worker.
     }
     input_file = tmp_path / "task_input.json"

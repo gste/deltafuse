@@ -93,13 +93,13 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
 
     # Analyze: routing, one slice, coverage by the Core.
     assert _selected(root)["skill"] == "analyze"
-    _write(capsys, inputs, change, "routing", {"identity": "routing", "fields": {"route": "code", "claims": {
-        "CR-001": {"summary": "Banner on start", "primary_capability": "system.core",
-                   "related_capabilities": [], "policies": [], "confidence": "high"},
+    _write(capsys, inputs, change, "routing", {"identity": "routing", "fields": {"claims": {
+        "CR-001": {"primary_capability": "system.core",
+                   "related_capabilities": []},
     }}})
     _step_done(root, capsys, "analyze routing")
     _write(capsys, inputs, change, "slice", {"identity": "SLICE-01", "fields": {
-        "title": "Banner", "primary_capability": "system.core", "claims": ["CR-001"],
+        "primary_capability": "system.core", "claims": ["CR-001"],
         "spec_refs": ["docs/spec/core.md"],
     }, "body": "Print a banner on start. Unchanged: start-up itself."})
     _step_done(root, capsys, "analyze slice")
@@ -113,7 +113,7 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     spec = root / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nWHEN the system starts THE SYSTEM SHALL print a banner.\n", encoding="utf-8")
     _write(capsys, inputs, change, "spec-delta", {"identity": "spec-delta", "fields": {
-        "slices": ["SLICE-01"], "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": [],
+        "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": [],
     }, "body": "## SLICE-01\n\nAdds REQ-02: a banner on start."})
     _cli(capsys, "done", str(change))  # SLICE-01 specified; the specification waits for the human
     assert _selected(root)["halt"]["kind"] == "spec"
@@ -124,10 +124,8 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     # Decompose: one task through the Writer, the gate closed by the Core.
     assert _selected(root)["skill"] == "decompose"
     _write(capsys, inputs, change, "task", {"identity": "TASK-001", "fields": {
-        "slice": "SLICE-01", "title": "Print the banner", "kind": "feature", "depends_on": [],
-        "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "design_ref": None,
-        "allowed_paths": ["src/app.py", "tests/test_banner.py"], "forbidden_paths": [],
-    }, "body": "Print the banner. Oracle: tests/test_banner.py."})
+        "slice": "SLICE-01", "title": "Print the banner", "depends_on": [],
+        "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }, "body": "Print the banner. Oracle: tests/test_banner.py."})
     _cli(capsys, "done", str(change))
     _step_done(root, capsys, "decompose")
 

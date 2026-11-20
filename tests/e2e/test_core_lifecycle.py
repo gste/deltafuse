@@ -219,7 +219,7 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
 # worked for any Change, so a feature skipped the specification Human Gate and converged and
 # archived with spec-delta.md still `proposed`.
 _DELTA = (
-    "---\nchange: {cid}\nslices: [SLICE-01]\n"
+    "---\nchange: {cid}\n"
     "added: [docs/spec/core.md#REQ-01]\nmodified: []\nremoved: []\n---\n\n# Spec Delta\nNew REQ-01\n"
 )
 

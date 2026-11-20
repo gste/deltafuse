@@ -68,13 +68,13 @@ def test_task_schema_error_names_the_whole_shape(tmp_path: Path, repo_root: Path
     builder = MockChangeBuilder(tmp_path, change_id="CHG-801", title="Shape").step_through_decompose()
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(
-        task.read_text(encoding="utf-8").replace("kind: feature", "kind: code"),
+        task.read_text(encoding="utf-8").replace("requirement_delta: added", "requirement_delta: sideways"),
         encoding="utf-8",
     )
     errors = validate_change_package(builder.change_dir)
     hint = [e for e in errors if "expected frontmatter keys" in e]
     assert hint and hint[0].startswith("TASK-001.md: ")
-    assert "kind (feature|bugfix|refactor|maintenance|documentation)" in hint[0]
+    assert "requirement_delta (none|added|modified|removed|mixed)" in hint[0]
     assert "change" in hint[0] and "slice" in hint[0]
 
 
@@ -104,7 +104,7 @@ def test_routing_claim_error_names_the_claim_shape(tmp_path: Path, repo_root: Pa
     errors = validate_change_package(builder.change_dir)
     assert any(
         e.startswith("routing.yaml: expected keys for each claim: primary_capability")
-        and "confidence (low|medium|high|unknown)" in e
+        and "related_capabilities (list, may be empty)" in e
         and "no other keys" in e
         for e in errors
     ), errors
@@ -118,7 +118,7 @@ def test_unquoted_colon_in_yaml_says_to_quote_the_value(tmp_path: Path, repo_roo
     routing_file = builder.change_dir / "routing.yaml"
     routing_file.write_text(
         routing_file.read_text(encoding="utf-8").replace(
-            "summary: Claim CR-001", "summary: Backward compatible: callers keep working"
+            "primary_capability: system.core", "primary_capability: Backward compatible: system.core"
         ),
         encoding="utf-8",
     )

@@ -37,14 +37,11 @@ def test_pyproject_and_dunder_version_match() -> None:
 def test_templates_use_schema_valid_version_marker() -> None:
     for base in (REPO_ROOT / "process" / "templates", REPO_ROOT / "src" / "deltafuse" / "assets" / "templates"):
         config_text = (base / ".deltafuse" / "config.yaml").read_text(encoding="utf-8")
-        change_text = (base / "change" / "change.yaml").read_text(encoding="utf-8")
         config = yaml.safe_load(config_text)
-        change = yaml.safe_load(change_text)
         assert config["framework"]["version"] == "0.0.0"
         assert config["framework"]["source"] == "deltafuse://v0.0.0"
-        assert change["framework"]["version"] == "0.0.0"
         assert config_text.count("# deltafuse:version-template") == 2
-        assert change_text.count("# deltafuse:version-template") == 1
+        assert not (base / "change").exists()  # 3.4 П10: a Change's kinds are core/model.py's, no template
 
 
 def test_release_version_is_not_duplicated_in_current_sources() -> None:

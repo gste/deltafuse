@@ -107,33 +107,6 @@ def _decompose_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> 
     return dest
 
 
-def test_template_intake_passes_check_gate(tmp_path: Path, repo_root: Path, templates_dir: Path):
-    dest = _intake_package(tmp_path, repo_root, templates_dir)
-    assert check_gate(dest, "intake") == []
-
-
-def test_template_analyze_passes_check_gate(tmp_path: Path, repo_root: Path, templates_dir: Path):
-    dest = _analyze_package(tmp_path, repo_root, templates_dir)
-    assert check_gate(dest, "analyzed") == []
-
-
-def test_template_decompose_passes_check_gate(tmp_path: Path, repo_root: Path, templates_dir: Path):
-    dest = _decompose_package(tmp_path, repo_root, templates_dir)
-    assert check_gate(dest, "decomposed") == []
-
-
-def test_intake_provenance_synonym_names_source(tmp_path: Path, repo_root: Path, templates_dir: Path):
-    dest = _intake_package(tmp_path, repo_root, templates_dir)
-    data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
-    data["provenance"] = {"path": "docs/intake/note.md"}
-    del data["source"]
-    _write_yaml(dest / "change.yaml", data)
-    errors = check_gate(dest, "intake")
-    blob = "\n".join(errors)
-    assert "provenance" in blob
-    assert "source" in blob
-
-
 def test_routing_capability_synonym_names_primary(registry: SchemaRegistry):
     errors = registry.validate(
         "routing",
@@ -175,29 +148,3 @@ def test_slice_short_claim_names_cr001(registry: SchemaRegistry):
     blob = "\n".join(errors)
     assert "CR-01" in blob
     assert "CR-001" in blob
-
-
-def test_task_slug_id_and_add_synonyms(registry: SchemaRegistry):
-    errors = registry.validate(
-        "task",
-        {
-            "id": "TASK-001-usage-stats",
-            "change": "CHG-001",
-            "slice": "SLICE-01",
-            "kind": "feature",
-            "status": "proposed",  # 3.4 П9: no such key any more - named with the others
-            "dependencies": [],
-            "requirement_delta": "add",
-            "spec_refs": ["docs/spec/context.md"],
-            "allowed_paths": [],
-            "forbidden_paths": [],
-            "context_budget": {"max_tokens": 1, "max_files": 1},
-            "title": "Usage",
-        },
-    )
-    blob = "\n".join(errors)
-    assert "TASK-001" in blob
-    assert "status" in blob  # 3.4 П9: a task holds no status, the key is unexpected
-    assert "depends_on" in blob
-    assert "added" in blob
-    assert "title" in blob

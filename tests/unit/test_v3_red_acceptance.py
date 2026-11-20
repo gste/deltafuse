@@ -148,7 +148,6 @@ def test_f03_spec_rejection_returns_change_to_analyzed(
     (builder.change_dir / "spec-delta.md").write_text(
         "---\n"
         f"change: {builder.change_id}\n"
-        "slices: [SLICE-01]\n"
         "added: []\n"
         "modified: []\n"
         "removed: []\n"

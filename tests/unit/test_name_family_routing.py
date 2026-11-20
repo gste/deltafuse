@@ -31,8 +31,8 @@ REQUEST = """# Request
 
 def _claims(primary_of_cr002: str, related: list[str]) -> dict:
     return {
-        "CR-001": {"summary": "penalty parameter", "primary_capability": "security.ratelimit"},
-        "CR-002": {"summary": "audit the penalty start", "primary_capability": primary_of_cr002,
+        "CR-001": {"primary_capability": "security.ratelimit"},
+        "CR-002": {"primary_capability": primary_of_cr002,
                    "related_capabilities": related},
     }
 
@@ -112,7 +112,7 @@ JVM_SPECS = {
 
 
 def _one_claim(text: str, primary: str = "system.core") -> list[str]:
-    claims = {"CR-001": {"summary": "s", "primary_capability": primary}}
+    claims = {"CR-001": {"primary_capability": primary}}
     return claims, claim_texts(f"- **CR-001** (expectation): {text}\n", claims)
 
 

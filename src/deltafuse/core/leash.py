@@ -212,32 +212,25 @@ def load_baseline(product_root: Path) -> str:
     return "accepted" if raw == "accepted" else "draft"
 
 
-def _task_paths_in_set(product_root: Path, item: WorkItem) -> tuple[list[str], list[str]]:
-    """The task's `allowed_paths` that its Change's standing write set holds, and its `forbidden_paths`
-    (3.4 П2): a path added to the task file after the `decomposed` record opens nothing."""
+def _task_paths_in_set(product_root: Path, item: WorkItem) -> list[str]:
+    """The task's `allowed_paths` that its Change's standing write set holds (3.4 П2): a path added to
+    the task file after the `decomposed` record opens nothing."""
     from deltafuse.core.writeset import covers, standing_of
 
     if not item.task_path or not (product_root / item.task_path).is_file():
-        return [], []
+        return []
     try:
         meta, _ = parse_frontmatter((product_root / item.task_path).read_text(encoding="utf-8"))
     except Exception:
-        return [], []
+        return []
     allowed = [row for row in (meta.get("allowed_paths") or [])
                if isinstance(row, str) and product_path_error(row) is None]  # FW-8
-    forbidden = [row for row in (meta.get("forbidden_paths") or []) if isinstance(row, str)]
     change = product_root / item.path if item.path else None
     if change is not None and (change / "change.yaml").is_file():
         ws = standing_of(change)
         if not ws.get("initial"):
             allowed = [row for row in allowed if row in (ws.get("paths") or []) or covers(ws, row, product_root=product_root)]
-    return allowed, forbidden
-
-
-def _minus_forbidden(globs: list[str], forbidden: list[str]) -> list[str]:
-    if not forbidden:
-        return globs
-    return [row for row in globs if not path_is_listed(row, forbidden)]
+    return allowed
 
 
 def _change_dir(product_root: Path, item: WorkItem) -> Path | None:
@@ -284,7 +277,7 @@ def _envelope_write_globs(item: WorkItem, product_root: Path) -> list[str]:
         route = route or DEFAULT_CHANGE_ROUTE
         if not item.allowed_write:
             writes = list(phase_write_globs(step, route, product_root))
-    allowed_paths, forbidden = _task_paths_in_set(product_root, item)
+    allowed_paths = _task_paths_in_set(product_root, item)
     if step in {"declare", "implement"} and allowed_paths:
         phase = phase_write_globs(step, route, product_root)
         # Declare writes tests plus the product stub its task declared: a
@@ -315,12 +308,8 @@ def _envelope_write_globs(item: WorkItem, product_root: Path) -> list[str]:
         change_side = [glob for glob in phase if change_glob(glob)]
         test_side = [glob for glob in phase if test_glob(glob)]
         product_side = [path for path in allowed_paths if matches_contract_globs(path, product_phase)]
-        # A task's forbidden_paths bound its product and test scope. They never
-        # remove the Change's own files: evidence is written by `deltafuse
-        # evidence`, and a task forbidding `docs/**` made that evidence read as
-        # a write outside the envelope (q0 run 20260921T130115Z).
-        return _unique(change_side + _minus_forbidden(test_side + product_side, forbidden))
-    return _unique(_minus_forbidden(writes, forbidden))
+        return _unique(change_side + test_side + product_side)
+    return _unique(writes)
 
 
 def envelope_read_globs(item: WorkItem, product_root: Path | None = None) -> list[str]:

@@ -18,7 +18,7 @@ def _specify_done(builder: MockChangeBuilder) -> None:
     """Every slice specified (its Specify `done`) and a spec delta written: what the human's verdict
     waits for."""
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\nadded: []\n"
+        f"---\nchange: {builder.change_id}\nadded: []\n"
         "modified: []\nremoved: []\n---\n\n# Spec Delta\nDetails\n",
         encoding="utf-8",
     )

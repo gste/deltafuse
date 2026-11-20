@@ -147,6 +147,9 @@ class F:
     required: bool = True
     until: str | None = None  # the gate until which it is written, when not the kind's own
     stored: str = "frontmatter"  # frontmatter | heading (a task's title is its body's heading)
+    # Where the Core reads a Worker field (`core/<module>.py:<function>`); a field nobody reads is not
+    # asked of the Worker (3.4 П10 step 5, tests/unit/test_model_schemas.py).
+    readers: tuple[str, ...] = ()
 
 
 def _object_schema(fields: tuple[F, ...], *, closed: bool, title: str | None = None,
@@ -251,23 +254,16 @@ CHANGE = Kind(
     fields=(
         F("schema_version", Const(3), "the Change format", owner="core"),
         F("id", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
-        F("title", Text(min_length=1), "one line naming what the Change does"),
-        F("framework", Raw({"type": "object", "additionalProperties": False, "required": ["version", "content_hash"],
-                            "properties": {"version": {"type": "string"}, "content_hash": {
-                                "type": "string", "pattern": "^sha256:[a-fA-F0-9]{64}$"}}}),
-          "the framework the Change was opened under", owner="core"),
+        F("title", Text(min_length=1), "one line naming what the Change does",
+          readers=("core/board.py:_card_from_package",)),
         F("intent", Enum(("feature", "bugfix", "refactor", "maintenance", "documentation", "unknown")),
-          "what the Change is: a feature, a bugfix, ...", required=False, until="intake"),
+          "what the Change is: a feature, a bugfix, ...", required=False, until="intake",
+          readers=("core/gates.py:Ctx",)),
         F("route", Enum(("code", "docs", "ops")), "what the Change writes: code (default), docs or ops",
-          required=False),
-        F("risk", Enum(("low", "medium", "high", "critical", "unknown")), "the Worker's view of the risk",
-          required=False),
-        F("source", Obj((F("request", Text(), "the request file"),
-                         F("intake_refs", _STRINGS, "the intake files the request came from", required=False))),
-          "where the request came from"),
-        F("analysis", Raw({"type": "object", "properties": {"routing": {"type": ["string", "null"]},
-                                                             "summary": {"type": ["string", "null"]}}}),
-          "pointers to the analysis", required=False),
+          required=False, readers=("core/context.py:load_change_route",)),
+        F("source", Obj((F("intake_refs", _STRINGS, "the intake files the request came from", required=False,
+                           readers=("core/queue.py:_consumed_intake_refs", "core/archiver.py:intake_moves")),)),
+          "where the request came from", required=False, readers=("core/queue.py:_consumed_intake_refs",)),
         F("deltas", Raw({"type": "array", "items": {"$ref": "#/$defs/delta"}}), "the deltas index", owner="core"),
         F("slices", Raw({"type": "array", "items": {"type": "object", "required": ["id", "file"], "properties": {
             "id": {"type": "string", "pattern": _SLICE_ID}, "file": {"type": "string"}}}}), "the slices index",
@@ -279,20 +275,16 @@ CHANGE = Kind(
 )
 
 ROUTING = Kind(
-    "routing", "routing.yaml", SINGLE, "analyzed", title="DeltaFuse Claim Routing", closed=False,
-    description=NESTED,
+    "routing", "routing.yaml", SINGLE, "analyzed", title="DeltaFuse Claim Routing",
     fields=(
         F("change", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
-        F("route", Enum(("code", "docs", "ops")), "an echo of change.yaml's route", required=False),
         F("claims", MapOf(CLAIM_ID_PATTERN, Obj((
-            F("summary", Text(), "the claim in a line", required=False),
-            F("primary_capability", Text(min_length=1), "the capability that owns the claim's behaviour"),
+            F("primary_capability", Text(min_length=1), "the capability that owns the claim's behaviour",
+              readers=("core/analyze.py:_routing_claims",)),
             F("related_capabilities", _STRINGS, "capabilities that only use it; they get no slice and stay "
-              "read-only", required=False),
-            F("policies", _STRINGS, "policies the claim touches", required=False),
-            F("confidence", Enum(("low", "medium", "high", "unknown")), "how sure the routing is",
-              required=False),
-        ))), "every claim of the request, routed to the capability that owns it"),
+              "read-only", required=False, readers=("core/ownership.py:routed_capabilities",)),
+        ))), "every claim of the request, routed to the capability that owns it",
+          readers=("core/analyze.py:_routing_claims",)),
     ),
 )
 
@@ -302,16 +294,12 @@ SLICE = Kind(
     fields=(
         F("id", Text(pattern=_SLICE_ID), "the slice's id", owner="core"),
         F("change", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
-        F("title", Text(min_length=1), "one line naming the slice"),
-        F("primary_capability", Text(min_length=1), "the capability whose claims this slice groups"),
-        F("related_capabilities", _STRINGS, "capabilities it only uses", required=False),
-        F("policies", _STRINGS, "policies it touches", required=False),
-        F("spec_refs", _STRINGS, "the specification files it is specified in", required=False),
-        F("claims", ListOf(Text(pattern=CLAIM_ID_PATTERN), min=1), "the claims it groups"),
-        F("depends_on", ListOf(Text(pattern=_SLICE_ID)), "slices it builds on", required=False),
-        F("context_budget", Raw({"type": "object", "properties": {"max_tokens": {"type": "integer"},
-                                                                   "max_files": {"type": "integer"}}}),
-          "the slice's budget", required=False),
+        F("primary_capability", Text(min_length=1), "the capability whose claims this slice groups",
+          readers=("core/analyze.py:load_slice_records",)),
+        F("spec_refs", _STRINGS, "the specification files it is specified in", required=False,
+          readers=("core/analyze.py:load_slice_records",)),
+        F("claims", ListOf(Text(pattern=CLAIM_ID_PATTERN), min=1), "the claims it groups",
+          readers=("core/analyze.py:load_slice_records",)),
     ),
 )
 
@@ -319,54 +307,42 @@ SPEC_DELTA = Kind(
     "spec-delta", "spec-delta.md", SINGLE, "specified", body=True, title="DeltaFuse Specification Delta frontmatter",
     fields=(
         F("change", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
-        F("slices", ListOf(Text(pattern=_SLICE_ID)), "the slices specified", required=False),
-        F("added", _STRINGS, "requirements added: <spec file>#<anchor>"),
-        F("modified", _STRINGS, "requirements modified: <spec file>#<anchor>"),
-        F("removed", _STRINGS, "requirements removed: <spec file>#<anchor>"),
+        F("added", _STRINGS, "requirements added: <spec file>#<anchor>", readers=("core/fsm.py:_spec_delta_ops",)),
+        F("modified", _STRINGS, "requirements modified: <spec file>#<anchor>", readers=("core/fsm.py:_spec_delta_ops",)),
+        F("removed", _STRINGS, "requirements removed: <spec file>#<anchor>", readers=("core/fsm.py:_spec_delta_ops",)),
     ),
 )
 
 TASK = Kind(
-    "task", "tasks/{id}.md", Ids("worker", pattern=_TASK_ID, template="TASK-{n:03d}", prefix="TASK-"), "decomposed", body=True,
-    title="DeltaFuse Task frontmatter",
+    "task", "tasks/{id}.md", Ids("worker", pattern=_TASK_ID, template="TASK-{n:03d}", prefix="TASK-"), "decomposed",
+    body=True, title="DeltaFuse Task frontmatter",
     fields=(
         F("id", Text(pattern=_TASK_ID), "the task's id", owner="core"),
         F("change", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
-        F("slice", Text(pattern=_SLICE_ID), "the slice whose requirements this task delivers"),
-        F("title", Text(min_length=1), "one line of the task's outcome", stored="heading"),
-        F("kind", Enum(("feature", "bugfix", "refactor", "maintenance", "documentation")), "what the task is"),
-        F("depends_on", ListOf(Text(pattern=_TASK_ID)), "tasks that must be implemented first"),
+        F("slice", Text(pattern=_SLICE_ID), "the slice whose requirements this task delivers",
+          readers=("core/analyze.py:_slice_tasks",)),
+        F("title", Text(min_length=1), "one line of the task's outcome", readers=("core/gates.py:_declare_instruction",)),
+        F("depends_on", ListOf(Text(pattern=_TASK_ID)), "tasks that must be implemented first",
+          readers=("core/gates.py:_ordered_tasks",)),
         F("requirement_delta", Enum(("none", "added", "modified", "removed", "mixed")),
-          "how the task changes the requirements it delivers"),
-        F("spec_refs", ListOf(Text(), min=1), "the requirements it delivers: <spec file>#<anchor>"),
-        F("design_ref", Nullable(Text()), "the design it follows", required=False),
-        F("allowed_paths", _STRINGS, "every file it may write: code and its tests"),
-        F("forbidden_paths", _STRINGS, "files it must not write"),
-        F("context_budget", Raw({"type": "object", "required": ["max_tokens", "max_files"],
-                                 "additionalProperties": False, "properties": {
-                                     "max_tokens": {"type": "integer", "minimum": 1},
-                                     "max_files": {"type": "integer", "minimum": 1}}}),
-          "the product's context budget", owner="core"),
+          "how the task changes the requirements it delivers", readers=("core/gates.py:_declared_contradiction",)),
+        F("spec_refs", ListOf(Text(), min=1), "the requirements it delivers: <spec file>#<anchor>",
+          readers=("core/context.py:validate_task_context_budget",)),
+        F("allowed_paths", _STRINGS, "every file it may write: code and its tests",
+          readers=("core/writeset.py:_task_lists",)),
     ),
 )
 
 DECISION = Kind(
-    "decision", "docs/decisions/{id}.md", Ids("core", pattern=r"^DEC-[0-9]{4,}$", template="DEC-{n:04d}", prefix="DEC-"), None,
-    body=True, title="DeltaFuse Decision Record frontmatter",
+    "decision", "docs/decisions/{id}.md", Ids("core", pattern=r"^DEC-[0-9]{4,}$", template="DEC-{n:04d}", prefix="DEC-"),
+    None, body=True, title="DeltaFuse Decision Record frontmatter",
     fields=(
         F("id", Text(pattern=r"^DEC-[0-9]{4,}$"), "the Decision's id", owner="core"),
-        F("title", Text(min_length=1), "one line naming what is decided"),
-        F("kind", Enum(("product", "architecture", "integration", "policy", "operational")), "what it decides"),
+        F("title", Text(min_length=1), "one line naming what is decided",
+          readers=("core/integrity.py:list_proposed_decisions_for_change",)),
         F("status", Enum(("proposed", "accepted", "rejected", "superseded")), "the human's verdict", owner="core"),
-        F("owner", Text(min_length=1), "who decides it"),
-        F("date", Raw({"type": "string", "format": "date"}), "when it was proposed", required=False),
         F("change", Raw({"anyOf": [{"type": "string", "pattern": CHANGE_ID_PATTERN}, {"type": "null"}]}),
           "the Change that proposed it", owner="core", required=False),
-        F("affects", Raw({"type": "object", "required": ["capabilities", "spec_refs"], "properties": {
-            "capabilities": {"type": "array", "items": {"type": "string"}},
-            "spec_refs": {"type": "array", "items": {"type": "string"}}}}), "what it affects"),
-        F("supersedes", Nullable(Text()), "the Decision it replaces", required=False),
-        F("superseded_by", Nullable(Text()), "the Decision that replaced it", required=False),
     ),
 )
 
@@ -686,10 +662,6 @@ def reference_problems(kind: str, change_dir: Path, root: Path, ident: str | Non
             if routed is not None and owner != cap:
                 out.append(Problem(f"/claims/{i}", f"'{cid}' is routed to {owner or 'no capability'}, not {cap}: a slice "
                                                    "groups the claims routed to its primary capability"))
-        slices = _metas(change_dir / "slices")
-        for i, dep in enumerate(meta.get("depends_on") or []):
-            if isinstance(dep, str) and dep not in slices:
-                out.append(Problem(f"/depends_on/{i}", f"'{dep}' is not a slice of this Change; valid: {_valid(slices)}"))
         out += _spec_ref_problems("/spec_refs", meta.get("spec_refs"), change_dir, root)
     elif kind == "task":
         slices = _metas(change_dir / "slices")
@@ -711,26 +683,14 @@ def reference_problems(kind: str, change_dir: Path, root: Path, ident: str | Non
                 out.append(Problem("/depends_on", f"the tasks depend on each other in a cycle: {' -> '.join(cycle)}",
                                    "invalid_payload"))
         out += _spec_ref_problems("/spec_refs", meta.get("spec_refs"), change_dir, root)
-        design = meta.get("design_ref")
-        if isinstance(design, str) and design.split("#", 1)[0].strip():
-            file = design.split("#", 1)[0].strip()
-            if not (root / file).is_file() and not (change_dir / file).is_file():
-                hint = ("; a task without a design has design_ref null (the JSON value, not the string \"null\")"
-                        if file.lower() in {"null", "none", "~", "n/a"} else "")
-                out.append(Problem("/design_ref", f"'{file}' does not exist{hint}"))
         from deltafuse.core.layout import product_path_error
 
-        for name in ("allowed_paths", "forbidden_paths"):
+        for name in ("allowed_paths",):
             for i, raw in enumerate(meta.get(name) or []):
                 problem = product_path_error(raw) if isinstance(raw, str) else "not a path"
                 if problem is not None:
                     out.append(Problem(f"/{name}/{i}", f"{problem}. Name each path relative to the product root, "
                                                        "with '/' and without '..'", "invalid_payload"))
-    elif kind == "spec-delta":
-        slices = _metas(change_dir / "slices")
-        for i, sid in enumerate(meta.get("slices") or []):
-            if isinstance(sid, str) and sid not in slices:
-                out.append(Problem(f"/slices/{i}", f"'{sid}' is not a slice of this Change; valid: {_valid(slices)}"))
     return out
 
 

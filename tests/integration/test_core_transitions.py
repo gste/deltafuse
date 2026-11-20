@@ -232,7 +232,7 @@ def test_a_rejected_spec_returns_to_analyzed_with_a_receipt(tmp_path: Path, repo
     builder = _analyze_ready(tmp_path, repo_root, "CHG-968")
     builder._core_advance("analyzed")
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-968\nslices: [SLICE-01]\n"
+        "---\nchange: CHG-968\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
         encoding="utf-8",
     )

@@ -195,8 +195,7 @@ def test_a_blocking_decision_detached_from_its_change_still_blocks(tmp_path: Pat
     root = _dec_product(tmp_path, repo_root, "CHG-001")
     change = root / "docs" / "changes" / "CHG-001"
     write_artifact(change, "decision", fields={
-        "title": "Store penalties in memory or in Redis", "kind": "architecture",
-        "affects": {"capabilities": ["system.core"], "spec_refs": ["docs/spec/core.md"]}}, body="Use Postgres.\n")
+        "title": "Store penalties in memory or in Redis"}, body="Use Postgres.\n")
     dec = root / "docs" / "decisions" / "DEC-0001.md"
     git(root, "init", "-q")
     git(root, "add", "-A")

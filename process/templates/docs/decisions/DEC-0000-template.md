@@ -1,16 +1,8 @@
 ---
 id: DEC-0000
 title: Decision title
-kind: product
 status: proposed
-owner: human-owner
-date: 1970-01-01
 change: CHG-000-example
-affects:
-  capabilities: []
-  spec_refs: []
-supersedes: null
-superseded_by: null
 ---
 
 # Decision title

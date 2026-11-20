@@ -20,7 +20,6 @@ product, the pin, a damaged journal, the Change closed).
 from __future__ import annotations
 
 import re
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +32,7 @@ CHANGE_ID = model.CHANGE_ID
 # Files `deltafuse new` writes before any record: the Core's, not a hand edit.
 _SCAFFOLDED = ("change.yaml", "request.md")
 # spec-delta.md grows one slice per Specify step: its lists merge and its prose is appended.
-MERGED_LISTS = {"spec-delta": ("slices", "added", "modified", "removed")}
+MERGED_LISTS = {"spec-delta": ("added", "modified", "removed")}
 # Audit 2026-11-16 (df-evidence #11): the Worker raised its own task's budget to 10 million tokens.
 _CORE_FIELD = {
     "context_budget": "context_budget is the Core's: a task's budget is the product's `context` budget, set in "
@@ -186,10 +185,6 @@ def _core_fields(spec: model.Kind, ident: str | None, change_id: str, old: dict[
             out[f.name] = old[f.name]
     if spec.name == "decision":
         out.setdefault("status", "proposed")
-    if spec.name == "task" and "context_budget" not in out:
-        from deltafuse.core.context import product_task_budget
-
-        out["context_budget"] = product_task_budget(root)
     return out
 
 
@@ -303,6 +298,8 @@ def _merge(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, A
             if old is None or old.get(name) != value:
                 problems.append(Problem(f"/{name}", _CORE_FIELD.get(name, f"{name} is the Core's: leave it out"),
                                         "invalid_payload"))
+        elif name in _CORE_FIELD:
+            problems.append(Problem(f"/{name}", _CORE_FIELD[name], "invalid_payload"))
         else:
             problems.append(Problem(f"/{name}", f"'{name}' is not a field of a {spec.name}; its fields: "
                                                 f"{', '.join(worker)}", "invalid_payload"))
@@ -313,10 +310,6 @@ def _merge(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, A
                                          "last write: its bytes carry no Core record. Send every field of the kind "
                                          f"(missing: {', '.join(missing)}) and the Writer writes it whole",
                                     "invalid_payload"))
-    if spec.name == "decision" and old is None:
-        # The human answers a Decision; the Worker only proposes it (decide.py).
-        sent.setdefault("owner", "human")
-        sent.setdefault("date", date.today().isoformat())
     base = {} if (old is None or hand) else {k: v for k, v in old.items() if k in worker}
     if spec.name in MERGED_LISTS and old is not None and not hand:
         for name in MERGED_LISTS[spec.name]:

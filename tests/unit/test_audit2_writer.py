@@ -78,6 +78,6 @@ def test_the_contracts_title_example_works(product_at):
     code, out = write(root, "task", {"identity": "TASK-001", "fields": {"title": "Updated Auth Title"}}, check=False)
     assert code == 0, out
     text = (change / "tasks" / "TASK-001.md").read_text(encoding="utf-8")
-    assert "# TASK-001: Updated Auth Title" in text and "Print the banner. Oracle" in text, text
+    assert "title: Updated Auth Title" in text and "Print the banner. Oracle" in text, text  # 3.4 П10: a field
     code, data = leash(root)
     assert data["violations"] == [], data

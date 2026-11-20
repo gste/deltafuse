@@ -122,7 +122,7 @@ def test_a_rejection_before_any_acceptance_still_only_records_the_verdict(tmp_pa
     builder = MockChangeBuilder(tmp_path, change_id="CHG-732", title="No").step_intake().step_analyze()
     change = builder.change_dir
     (change / "spec-delta.md").write_text(
-        "---\nchange: CHG-732\nstatus: proposed\nslices: [SLICE-01]\nadded: []\nmodified: []\nremoved: []\n---\n\n# D\n",
+        "---\nchange: CHG-732\nstatus: proposed\nadded: []\nmodified: []\nremoved: []\n---\n\n# D\n",
         encoding="utf-8",
     )
     builder._core_advance("analyzed")

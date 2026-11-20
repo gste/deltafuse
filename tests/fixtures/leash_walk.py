@@ -32,10 +32,8 @@ ORACLE = (
     "if Path('src/app.py').is_file() else False, 'no banner'\n"
 )
 TASK_FIELDS = {
-    "slice": "SLICE-01", "title": "Print the banner", "kind": "feature", "depends_on": [],
-    "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "design_ref": None,
-    "allowed_paths": ["src/app.py", "tests/test_banner.py"], "forbidden_paths": [],
-}
+    "slice": "SLICE-01", "title": "Print the banner", "depends_on": [],
+    "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _WALK: Path | None = None
 
@@ -170,11 +168,11 @@ def build(root: Path, snapshots: Path | None = None) -> None:
         "- CR-001 (expectation): the system prints a banner on start.\n", encoding="utf-8")
     cli("done", change)  # Intake closes
     done("intake")
-    write(root, "routing", {"identity": "routing", "fields": {"route": "code", "claims": {
-        "CR-001": {"summary": "Banner on start", "primary_capability": "system.core",
-                   "related_capabilities": [], "policies": [], "confidence": "high"}}}})
+    write(root, "routing", {"identity": "routing", "fields": {"claims": {
+        "CR-001": {"primary_capability": "system.core",
+                   "related_capabilities": []}}}})
     write(root, "slice", {"identity": "SLICE-01", "fields": {
-        "title": "Banner", "primary_capability": "system.core", "claims": ["CR-001"],
+        "primary_capability": "system.core", "claims": ["CR-001"],
         "spec_refs": ["docs/spec/core.md"]}, "body": "Print a banner on start. Unchanged: start-up itself."})
     cli("done", change)  # the analyzed gate
     done("analyzed")
@@ -182,7 +180,7 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     spec.write_text(spec.read_text(encoding="utf-8")
                     + "\n## REQ-02\n\nWHEN the system starts THE SYSTEM SHALL print a banner.\n", encoding="utf-8")
     write(root, "spec-delta", {"identity": "spec-delta", "fields": {
-        "slices": ["SLICE-01"], "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []},
+        "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []},
         "body": "## SLICE-01\n\nAdds REQ-02: a banner on start."})
     cli("done", change)  # SLICE-01 specified; the specification waits for the human
     commit(root, "specify close")

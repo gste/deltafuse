@@ -67,8 +67,7 @@ def test_a_decision_in_the_change_does_not_refuse_red(product_at):
     paths changed since the step began, from the manifests."""
     root, change = product_at("decomposed")
     code, out = write(root, "decision", {"identity": "new", "fields": {
-        "title": "Store the banner in a constant", "kind": "architecture",
-        "affects": {"capabilities": ["system.core"], "spec_refs": ["docs/spec/core.md"]}}, "body": "Why."},
+        "title": "Store the banner in a constant"}, "body": "Why."},
         check=False)
     assert code == 0, out
     put(root, "tests/test_banner.py", ORACLE)

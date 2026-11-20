@@ -50,7 +50,7 @@ def _spec_proposed(root: Path) -> None:
     builder._core_advance("analyzed")
     # Every slice's Specify `done` and a spec delta: the human's verdict is what is left (3.4 П9).
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-304\nslices: [SLICE-01]\nadded: []\nmodified: []\n"
+        "---\nchange: CHG-304\nadded: []\nmodified: []\n"
         "removed: []\n---\n\n# Spec Delta\n",
         encoding="utf-8",
     )

@@ -974,8 +974,7 @@ def _plan_lines(ws: dict[str, Any]) -> str:
         return ", ".join(rows) if rows else "none"
 
     return (f"paths: {named('paths')}; without an owning capability: {named('unowned')}; tests under: "
-            f"{named('tests')}; specification: {named('spec')}"
-            + (f"; forbidden: {named('forbidden')}" if ws.get("forbidden") else ""))
+            f"{named('tests')}; specification: {named('spec')}")
 
 
 def _decomposed_plan(ctx: Ctx) -> Outcome | None:
@@ -1083,7 +1082,9 @@ def _declare_instruction(ctx: Ctx, tid: str) -> str:
 
     reopen = latest_reopen(ctx.path, tid) if ctx.state.task_verdict(tid) is not None else None
     if reopen is None or (ctx.state.task_verdict(tid).get("act") or {}).get("status") != "reopened":
-        return (f"Declare {tid}: write the test that shows the missing behaviour and record Red against the "
+        title = (ctx.tasks.get(tid) or (None, {}))[1].get("title")
+        named = f"{tid} ({title.strip()})" if isinstance(title, str) and title.strip() else tid
+        return (f"Declare {named}: write the test that shows the missing behaviour and record Red against the "
                 "unchanged product")
     note = str(reopen.get("note") or "").strip()
     restored = [str(p) for p in reopen.get("restored") or []]

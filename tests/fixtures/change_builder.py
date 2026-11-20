@@ -129,26 +129,12 @@ class MockChangeBuilder:
         self.claims = list(claims)
         claims_text = "\n".join(f"- {c}: Description for {c}" for c in self.claims)
         (self.change_dir / "request.md").write_text(f"# Request\n{claims_text}\n", encoding="utf-8")
-        lock_file = self.root_dir / ".deltafuse" / "lock.yaml"
-        fw_hash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-        if lock_file.is_file():
-            try:
-                ldata = yaml.safe_load(lock_file.read_text(encoding="utf-8"))
-                fw_hash = ldata.get("framework", {}).get("content_hash", fw_hash)
-            except Exception:
-                pass
-
         change_yaml = {
             "schema_version": 3,
             "id": self.change_id,
             "title": self.title,
-            "framework": {
-                "version": "2.0.0",
-                "content_hash": fw_hash,
-            },
             "intent": intent,
-            "risk": "low",
-            "source": {"request": "request.md", "intake_refs": []},
+            "source": {"intake_refs": []},
             "deltas": [],
             "slices": [],
             "decisions": [],
@@ -166,11 +152,8 @@ class MockChangeBuilder:
         claims = list(getattr(self, "claims", ["CR-001"]))
         routing_claims = {
             cid: {
-                "summary": f"Claim {cid}",
                 "primary_capability": "system.core",
-                "related_capabilities": [],
-                "policies": [],
-                "confidence": "high",
+                "related_capabilities": []
             }
             for cid in claims
         }
@@ -178,8 +161,6 @@ class MockChangeBuilder:
             "change": self.change_id,
             "claims": routing_claims,
         }
-        if self.route != "code":
-            routing["route"] = self.route
         (self.change_dir / "routing.yaml").write_text(yaml.safe_dump(routing), encoding="utf-8")
         (self.change_dir / "analysis.md").write_text("# Analysis\nAnalysis summary.", encoding="utf-8")
         slices_dir = self.change_dir / "slices"
@@ -195,14 +176,9 @@ class MockChangeBuilder:
                 f"---\n"
                 f"id: {sl}\n"
                 f"change: {self.change_id}\n"
-                f"title: Title for {sl}\n"
                 f"primary_capability: system.core\n"
-                f"related_capabilities: []\n"
-                f"policies: []\n"
                 f"spec_refs: [docs/spec/core.md#REQ-01]\n"
                 f"claims: {claims_yaml}\n"
-                f"depends_on: []\n"
-                f"context_budget: {{max_tokens: 16000, max_files: 20}}\n"
                 f"---\n\n# {sl}\nDetails\n"
             )
             (slices_dir / f"{sl}.md").write_text(slice_md, encoding="utf-8")
@@ -222,7 +198,6 @@ class MockChangeBuilder:
         }
         (self.change_dir / "coverage.yaml").write_text(yaml.safe_dump(cov), encoding="utf-8")
         self._update_change_yaml({
-            "analysis": {"routing": "routing.yaml", "summary": "analysis.md"},
             "slices": slice_objs,
         })
         # Intake closes before Analyze; a second analyze pass is not a second intake.
@@ -235,7 +210,6 @@ class MockChangeBuilder:
         spec_delta = (
             f"---\n"
             f"change: {self.change_id}\n"
-            f"slices: [SLICE-01]\n"
             f"added: []\n"
             f"modified: []\n"
             f"removed: []\n"
@@ -292,14 +266,11 @@ class MockChangeBuilder:
                 f"id: {tid}\n"
                 f"change: {self.change_id}\n"
                 f"slice: {slice_id}\n"
-                f"kind: feature\n"
+                f"title: Implement {tid}\n"
                 f"depends_on: {deps_str}\n"
                 f"requirement_delta: added\n"
                 f"spec_refs: [docs/spec/core.md#REQ-01]\n"
-                f"design_ref: null\n"
                 f"allowed_paths: {allowed_str}\n"
-                f"forbidden_paths: [src/secret.py]\n"
-                f"context_budget: {{max_tokens: 16000, max_files: 24}}\n"
                 f"---\n\n# {tid}\nImplementation details\n"
             )
             (tasks_dir / f"{tid}.md").write_text(task_md, encoding="utf-8")

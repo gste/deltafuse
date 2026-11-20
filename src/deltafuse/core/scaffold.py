@@ -56,17 +56,10 @@ def _change_yaml(
         "schema_version": 3,
         "id": change_id,
         "title": title or change_id,
-        "framework": framework_info,
         "route": route,
         "intent": intent,
-        "risk": "low",
         "source": {
-            "request": "request.md",
             "intake_refs": [],
-        },
-        "analysis": {
-            "routing": None,
-            "summary": None,
         },
         "deltas": [],
         "slices": [],

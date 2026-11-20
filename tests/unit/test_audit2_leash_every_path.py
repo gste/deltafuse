@@ -18,8 +18,7 @@ ROOT_FILES = [
     ".github/workflows/deltafuse-leash.yml", "README.md", "CHANGELOG.md", ".gitignore",
     "docs/guide.md", "docs/decisions/notes.md",
 ]
-DECISION = {"title": "Banner text", "kind": "architecture",
-            "affects": {"capabilities": ["system.core"], "spec_refs": ["docs/spec/core.md"]}}
+DECISION = {"title": "Banner text"}
 STILL_EXEMPT = ["docs/intake/source.md", "AGENTS.md", ".deltafuse/tmp/task.json", "docs/archive/intake/source.md"]
 
 

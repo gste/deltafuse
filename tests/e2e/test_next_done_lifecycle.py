@@ -26,7 +26,7 @@ def _cli(capsys, *argv: str) -> tuple[int, dict]:
 
 def _spec_delta(builder: MockChangeBuilder) -> None:
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\nadded: []\nmodified: []\n"
+        f"---\nchange: {builder.change_id}\nadded: []\nmodified: []\n"
         "removed: []\n---\n\n# Spec Delta\nDetails\n",
         encoding="utf-8",
     )

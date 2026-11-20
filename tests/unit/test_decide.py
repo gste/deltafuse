@@ -83,7 +83,7 @@ def test_hand_written_spec_accepted_does_not_close_specified(tmp_path: Path, rep
     builder = MockChangeBuilder(tmp_path, change_id="CHG-075", title="Forge spec").step_intake().step_analyze()
     builder._core_advance("analyzed")
     spec_delta = (
-        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\n"
+        f"---\nchange: {builder.change_id}\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
@@ -106,8 +106,7 @@ def _spec_proposed(tmp_path: Path, repo_root: Path, change_id: str, delta_status
     (builder.change_dir / "spec-delta.md").write_text(
         # 3.4 П9: a spec delta holds no status; any other than `proposed` here is a hand-written one.
         f"---\nchange: {change_id}\n" + ("" if delta_status == "proposed" else f"status: {delta_status}\n")
-        + "slices: [SLICE-01]\n"
-        "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
+        + "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
         encoding="utf-8",
     )
     builder.specify_slices()  # every slice's Specify done: the Human Gate is next (3.4 П9)
@@ -187,7 +186,7 @@ def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path
 
     missing_ops = _analyzed_with_delta(
         tmp_path / "b", repo_root, "CHG-079",
-        "---\nchange: CHG-079\nslices: [SLICE-01]\n---\n\n# Spec\n",
+        "---\nchange: CHG-079\n---\n\n# Spec\n",
     )
     assert _propose(missing_ops) == 1
     out, err = capsys.readouterr()
@@ -202,7 +201,7 @@ def test_proposing_a_self_accepted_spec_delta_is_refused(tmp_path: Path, repo_ro
 
     builder = _analyzed_with_delta(
         tmp_path, repo_root, "CHG-080",
-        "---\nchange: CHG-080\nslices: [SLICE-01]\n"
+        "---\nchange: CHG-080\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
     )
     _propose(builder)
@@ -224,7 +223,7 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
 
     builder = _analyzed_with_delta(
         tmp_path, repo_root, "CHG-083",
-        "---\nchange: CHG-083\nslices: [SLICE-01]\n"
+        "---\nchange: CHG-083\n"
         "modified: []\nremoved: []\n---\n\n# Spec\n",  # 'added' is missing
     )
     assert _change_status(builder) == "analyzed"  # the Worker never proposed

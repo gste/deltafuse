@@ -31,33 +31,9 @@ def _product(tmp_path: Path, *, roots: dict[str, list[str]] | None = None, prima
     return change
 
 
-def _task(change: Path, tid: str, allowed: list[str], forbidden: list[str] = ()) -> None:
-    meta = {"id": tid, "slice": "SLICE-01", "allowed_paths": allowed, "forbidden_paths": list(forbidden)}
+def _task(change: Path, tid: str, allowed: list[str]) -> None:
+    meta = {"id": tid, "slice": "SLICE-01", "allowed_paths": allowed}
     (change / "tasks" / f"{tid}.md").write_text("---\n" + yaml.safe_dump(meta) + "---\n\nTask.\n", encoding="utf-8")
-
-
-def test_literals_and_globs_with_what_a_task_forbids(tmp_path: Path):
-    change = _product(tmp_path)
-    _task(change, "TASK-001", ["src/calc/add.py", "src/calc/**", "pom.xml"], ["src/calc/secret.py", "pom.xml"])
-    ws = writeset.compute(change)
-    assert ws["paths"] == ["src/calc/**", "src/calc/add.py"]  # pom.xml: its own task forbids it
-    assert ws["forbidden"] == ["pom.xml", "src/calc/secret.py"]
-    assert ws["digest"] == writeset.digest_of(ws)
-    root = tmp_path
-    assert writeset.covers(ws, "src/calc/add.py", product_root=root)
-    assert writeset.covers(ws, "src/calc/sub/mul.py", product_root=root)
-    assert not writeset.covers(ws, "src/calc/secret.py", product_root=root)
-    assert not writeset.covers(ws, "src/other.py", product_root=root)
-    assert writeset.covers(ws, f"{CHANGE}/evidence/red/TASK-001.yaml", product_root=root, homes=[CHANGE])
-
-
-def test_a_literal_another_task_names_is_not_forbidden(tmp_path: Path):
-    change = _product(tmp_path)
-    _task(change, "TASK-001", ["src/a.py"], ["src/b.py"])
-    _task(change, "TASK-002", ["src/b.py"])
-    ws = writeset.compute(change)
-    assert ws["forbidden"] == []
-    assert writeset.covers(ws, "src/b.py", product_root=tmp_path)
 
 
 def test_tests_under_a_module_root_are_in_and_its_main_code_is_not(tmp_path: Path):

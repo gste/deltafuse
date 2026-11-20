@@ -18,7 +18,7 @@ def _routing(change_dir: Path, change_id: str, claims: dict[str, str]) -> None:
     payload = {
         "change": change_id,
         "claims": {
-            cid: {"primary_capability": cap, "confidence": "high"}
+            cid: {"primary_capability": cap}
             for cid, cap in claims.items()
         },
     }
@@ -43,7 +43,6 @@ def _slice(
             f"---\n"
             f"id: {slice_id}\n"
             f"change: {change_id}\n"
-            f"title: Title for {slice_id}\n"
             f"primary_capability: {capability}\n"
             f"spec_refs: {refs_yaml}\n"
             f"claims: {claims_yaml}\n"
