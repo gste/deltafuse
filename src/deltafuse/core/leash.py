@@ -210,7 +210,13 @@ def config_guard_errors(product_root: Path, *, base: str, head: str | None) -> l
         )
     # Audit 3 (B-6): what the whole suite is, how long it may run and the task budget decide how
     # the Worker's evidence is judged, as the mode and the roots decide its envelope.
-    for key, before_value, after_value in _human_setting_changes(before, after):
+    changes = _human_setting_changes(before, after)
+    if changes and vouched_path(product_root, CONFIG_REL, head=head,
+                                vouched=vouched_digests(product_root, head=head)):
+        # 3.4 П3 (section 11): `init --force` wrote these bytes - `workflow.tests` in place of the
+        # 3.3 `test_commands` - and its record (by the human) vouches for them.
+        changes = []
+    for key, before_value, after_value in changes:
         errors.append(
             f"leash: '{CONFIG_REL}' changes {key} from {before_value!r} to {after_value!r}; it decides "
             "how the Worker's evidence is judged, is the human's setting, outside every Worker "

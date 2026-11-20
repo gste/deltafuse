@@ -182,22 +182,16 @@ def validate_config(product_root: Path | str) -> list[str]:
                 errors.append(
                     f"config.yaml: workflow.integrity_profile {profile!r} must be one of {sorted(PROFILES)}"
                 )
-            timeout = workflow.get("evidence_timeout")
-            if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0):
-                errors.append(
-                    f"config.yaml: workflow.evidence_timeout {timeout!r} must be a positive number of seconds"
-                )
+            if "test_commands" in workflow or "evidence_timeout" in workflow:
+                # 3.4 П3 hard switch (section 11): removed keys, refused with this product's block.
+                from deltafuse.core.migrate_tests import removed_keys_message
+
+                errors.append(removed_keys_message(workflow, root))
             if "tests" in workflow:
                 # The human's test templates (3.4 П3): the Core builds every test command from them.
                 from deltafuse.core.test_runs import config_errors as tests_config_errors
 
                 errors.extend(tests_config_errors(workflow.get("tests")))
-            commands = workflow.get("test_commands")
-            if commands is not None:
-                if not isinstance(commands, list) or not all(
-                    isinstance(c, str) and c.strip() for c in commands
-                ):
-                    errors.append("config.yaml: workflow.test_commands must be a list of non-empty strings")
             code_roots = workflow.get("code_roots")
             if code_roots is not None:
                 # A file at the product root is a code root too (`pom.xml`): the leash judges every

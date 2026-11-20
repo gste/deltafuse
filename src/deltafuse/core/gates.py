@@ -583,7 +583,14 @@ def _open_tests(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.config import config_section
     from deltafuse.core.test_runs import config_errors, missing_message, templates_of
 
-    raw = config_section(ctx.root, "workflow").get("tests")
+    workflow = config_section(ctx.root, "workflow")
+    raw = workflow.get("tests")
+    if "test_commands" in workflow or "evidence_timeout" in workflow:
+        # 3.4 П3 hard switch: the 3.3 keys are refused with the block for this product.
+        from deltafuse.core.migrate_tests import removed_keys_message
+
+        found = [removed_keys_message(workflow, ctx.root)]
+        return human("blocked", found[0], errors=found)
     if raw is None:
         current = ctx.state.current
         if current is None or gate_index(current) < gate_index("decomposed"):

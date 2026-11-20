@@ -355,6 +355,23 @@ def install(
                     "not carried across on the fly - evidence stamps are never re-signed."
                 )
 
+    # 3.4 П3 hard switch (section 11): `workflow.test_commands` / `evidence_timeout` become
+    # `workflow.tests`. Judged before anything is moved or written: a refusal leaves the product as it was.
+    from deltafuse.core.migrate_tests import rewrite_config_text
+
+    old_config = target_root / ".deltafuse" / "config.yaml"
+    tests_migration: tuple[str, list[str]] | None = None
+    if old_config.is_file():
+        migrated, notes, migrate_errors = rewrite_config_text(old_config.read_text(encoding="utf-8"), target_root)
+        if migrate_errors:
+            raise InstallationError("; ".join(migrate_errors))
+        if notes:
+            if not force:
+                raise InstallationError(
+                    "workflow.test_commands / workflow.evidence_timeout were removed in 3.4; rerun with --force to "
+                    "write workflow.tests in their place")
+            tests_migration = (migrated, notes)
+
     # 3.4 П1 hard switch: the 3.3 shared journals, receipt files and snapshots go to the archive
     # as they are, and the Writer's 3.3 write-ahead log is finished or refused first.
     from deltafuse.core import receipts
@@ -418,6 +435,13 @@ def install(
 
     # Read once: nothing below writes config.yaml before the version/source update.
     config_text = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
+    if config_text is not None and config_existed and tests_migration is not None:
+        # The version markers above touched only `version:` lines; translate the text as it is now.
+        migrated, notes, _ = rewrite_config_text(config_text, target_root)
+        _atomic_write(config_path, migrated)
+        config_text = migrated
+        for note in notes:
+            print(f"deltafuse init: {note}", file=sys.stderr)
     adapter_roots: list[str] = []
     config_dict: dict = {}
     if config_text is not None:
