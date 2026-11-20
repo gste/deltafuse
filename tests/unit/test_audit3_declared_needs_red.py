@@ -25,7 +25,7 @@ def _decomposed(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
 
 def _red(builder: MockChangeBuilder, **overrides) -> Path:
     record = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": builder.change_id,
         "task": "TASK-001",
         "phase": "red",
@@ -33,10 +33,11 @@ def _red(builder: MockChangeBuilder, **overrides) -> Path:
         "command": "pytest tests/test_task-001.py",
         "exit_code": 1,
         "result": "expected-failure",
-        "failure_category": "behavioral-mismatch",
+        "red": "authentic",
         "summary": "failed as expected",
         "changed_paths": ["tests/test_task-001.py"],
         "spec_status": "unchanged",
+        "tests": {"source": "pytest", "failed": ["tests.test_task_001::test_x"]},
         **overrides,
     }
     dest = builder.change_dir / "evidence" / "red" / "TASK-001.yaml"
@@ -61,9 +62,10 @@ def test_no_red_record_no_declared(tmp_path: Path, repo_root: Path):
 def test_a_refused_red_is_not_a_declared_task(tmp_path: Path, repo_root: Path):
     """The record `deltafuse evidence` writes and refuses: a fixture error, not a behavioural failure."""
     builder = _decomposed(tmp_path, repo_root)
-    _red(builder, failure_category="fixture-error")
+    _red(builder, result="blocked", red="test-code", tests={"source": "pytest", "failed": []},
+         refused=["tests.test_task_001::test_x threw AttributeError at tests/test_task_001.py:3"])
     answer = _declare(builder)
-    assert answer.id == "declared.red" and any("not authentic" in e for e in answer.outcome.errors)
+    assert answer.id == "declared.red" and any("not authentic" in e and "test-code" in e for e in answer.outcome.errors)
     _red(builder, result="blocked", exit_code=1)
     answer = _declare(builder)
     assert answer.id == "declared.red" and any("not authentic" in e for e in answer.outcome.errors)
@@ -73,9 +75,9 @@ def test_a_refused_red_is_not_a_declared_task(tmp_path: Path, repo_root: Path):
 def test_a_hand_mended_red_is_not_authentic(tmp_path: Path, repo_root: Path):
     """The nearest bypass: edit the refused record until it reads authentic. The stamp tells."""
     builder = _decomposed(tmp_path, repo_root)
-    dest = _red(builder, failure_category="fixture-error")
+    dest = _red(builder, result="blocked", red="test-code")
     data = yaml.safe_load(dest.read_text(encoding="utf-8"))
-    data["failure_category"] = "behavioral-mismatch"
+    data["result"], data["red"] = "expected-failure", "authentic"
     dest.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     # The stamp tells first: the package check (`open.package`) names the record as not the Core's.
     answer = _declare(builder)
@@ -93,5 +95,5 @@ def test_an_authentic_red_declares(tmp_path: Path, repo_root: Path):
 
 def test_an_already_green_red_the_core_recorded_declares(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root)
-    _red(builder, exit_code=0, result="already-green", failure_category=None)
+    _red(builder, exit_code=0, result="already-green", red="already-green", tests={"source": "pytest", "passed": ["t::x"]})
     assert builder.task_status("TASK-001") == "declared"

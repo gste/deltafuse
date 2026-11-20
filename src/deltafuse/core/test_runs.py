@@ -163,6 +163,33 @@ def configured(product_root: Path | str) -> bool:
     return config_section(product_root, "workflow").get("tests") is not None
 
 
+_GRADLE_BUILD_FILES = ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")
+
+
+def default_templates(product_root: Path | str) -> dict[str, Any]:
+    """The templates `init` writes for a new product, by the build it has: `pom.xml` - Maven (with
+    `failIfNoSpecifiedTests=false`, which a multi-module build needs), a Gradle build - Gradle, else
+    pytest. The human edits them; they are a human setting."""
+    root = Path(product_root)
+    check = "python {script}"
+    if (root / "pom.xml").is_file():
+        return {"kind": "maven", "suite": "mvn -B test",
+                "select": "mvn -B test -Dsurefire.failIfNoSpecifiedTests=false -Dtest={tests}", "check": check}
+    if any((root / name).is_file() for name in _GRADLE_BUILD_FILES):
+        gradle = "./gradlew" if (root / "gradlew").is_file() else "gradle"
+        return {"kind": "gradle", "suite": f"{gradle} test --rerun", "select": f"{gradle} test --rerun {{tests}}",
+                "check": check}
+    return {"kind": "pytest", "suite": "python -m pytest", "select": "python -m pytest {tests}", "check": check}
+
+
+def default_templates_yaml(product_root: Path | str, indent: str = "  ") -> str:
+    """`default_templates` as the `tests:` block of the config's `workflow:` section."""
+    lines = [f"{indent}tests:"]
+    for key, value in default_templates(product_root).items():
+        lines.append(f"{indent}  {key}: {value}" if key == "kind" else f"{indent}  {key}: \"{value}\"")
+    return "\n".join(lines) + "\n"
+
+
 def missing_message(route: str = "code") -> str:
     if route in ("docs", "ops"):
         return ("the product declares no check template: the human adds `workflow.tests.check` (for example "
@@ -622,8 +649,8 @@ def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templ
         refused.append(timeout_message(timeout, templates, change_dir))
     elif not got.reported:
         refused.append(f"the suite left no JUnit report; it exited {got.exit_code}: {got.log[-300:] or 'no output'}")
-    elif not got.cases:
-        refused.append("the suite's report names no test: a suite that ran nothing is not evidence")
+    # A suite of no test is a product without tests yet: nothing unexpected. That the Change's own tests
+    # ran and passed is `implemented.suite`'s check of the frozen tests (`frozen_test_errors`).
     unexpected = sorted(t for t in not_ok if t not in expected)
     tree = manifest.record_tree(root, change_dir, sections=manifest.EVIDENCE_SECTIONS)
     payload: dict[str, Any] = {

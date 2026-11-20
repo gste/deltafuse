@@ -90,8 +90,7 @@ def test_a_late_task_does_not_become_the_ready_envelope_either(product_at, monke
     """With TASK-001 implemented `next`'s next Worker step is the new pending task's Declare."""
     root, change = product_at("declared")
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", sys.executable, "tests/test_banner.py")
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     commit(root, "task 1 implemented")
     _late_task_through_the_writer(root, monkeypatch)
     commit(root, "late task")  # --no-verify: the task file is at HEAD now, and still not declared in time
@@ -109,11 +108,10 @@ def test_decompose_declare_and_implement_in_one_uncommitted_diff_stay_inside(pro
     cli("done", change)  # Decompose closes
     put(root, "tests/test_banner.py", ORACLE)
     run = [sys.executable, "tests/test_banner.py"]
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *run)
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
     cli("done", change)  # the declared gate
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *run)
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     cli("done", change)  # the implemented gate
     code, data = leash(root)
     assert code == 0 and data["violations"] == [], data

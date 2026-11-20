@@ -93,6 +93,8 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
             "docs/changes/*/tasks/**",
             "docs/changes/*/coverage.yaml",
             "docs/changes/*/change.yaml",
+            # 3.4 П3: the whole suite the Core runs itself in `done` (the baseline at `decomposed`)
+            "docs/changes/*/evidence/suite/**",
         ],
     },
     "declare": {
@@ -104,6 +106,7 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
         "allowed_write": [
             "tests/**",
             "docs/changes/*/evidence/red/**",
+            "docs/changes/*/evidence/suite/**",
             "docs/changes/*/coverage.yaml",
             "docs/changes/*/change.yaml",
         ],
@@ -118,7 +121,7 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
             "src/**",
             "tests/**",
             "docs/changes/*/evidence/green/**",
-            "docs/changes/*/evidence/regression/**",
+            "docs/changes/*/evidence/suite/**",
             "docs/changes/*/coverage.yaml",
             "docs/changes/*/change.yaml",
             "docs/changes/*/tasks/*",
@@ -133,6 +136,7 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
         "allowed_write": [
             "docs/changes/*/verification.md",
             "docs/changes/*/evidence/verification/**",
+            "docs/changes/*/evidence/suite/**",
             "docs/changes/*/coverage.yaml",
             "docs/changes/*/change.yaml",
             "docs/changes/*/tasks/*",
@@ -149,6 +153,8 @@ DEFAULT_CODE_WRITE_GLOBS = DEFAULT_CODE_ROOTS
 _CODE_ROOT_PHASES = frozenset({"declare", "implement", "verify"})
 _ROUTE_TARGET_EVIDENCE = [
     "docs/changes/*/evidence/red/**",
+    # 3.4 П3 (owner's decision 7): a docs/ops task's check file, which the Core runs by `workflow.tests.check`.
+    "docs/changes/*/checks/**",
     "docs/changes/*/coverage.yaml",
     "docs/changes/*/change.yaml",
     "docs/changes/*/tasks/*",

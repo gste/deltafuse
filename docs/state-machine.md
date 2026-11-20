@@ -87,8 +87,6 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | id | owner | unit | fact |
 |---|---|---|---|
 | `implemented.green` | worker | task | an authentic Green per task |
-| `implemented.regression` | worker | task | a regression per task (route code) |
-| `implemented.current` | worker | task | Green and regression on the current tree |
 | `implemented.paths` | worker | - | Implement's paths |
 | `implemented.spec` | worker | - | the accepted specification stands |
 | `implemented.suite` | core | - | the suite on the current tree passes; every frozen test passed |
@@ -98,7 +96,6 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 
 | id | owner | unit | fact |
 |---|---|---|---|
-| `converged.run` | worker | - | a full verification run |
 | `converged.suite` | core | - | the suite on the gate's tree passes |
 | `converged.outcome` | worker | - | verification.md records `converged` |
 | `converged.claims` | worker | - | every claim has its tasks' evidence |

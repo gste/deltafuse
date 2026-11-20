@@ -42,7 +42,6 @@ def _red(tmp_path: Path, builder: MockChangeBuilder):
     test.write_text("def test_blank():\n    assert 1 == 2\n", encoding="utf-8")
     return run_evidence(
         builder.change_dir, phase="red", task="TASK-001",
-        argv=[sys.executable, "-m", "pytest", "tests/test_task-001.py"],
     )
 
 
@@ -90,11 +89,15 @@ def test_a_forbidden_path_in_red_is_named_when_recorded_not_a_step_later(tmp_pat
     )
     (tmp_path / "tests").mkdir(exist_ok=True)
     (tmp_path / "tests" / "fixtures_shared.py").write_text("SHARED = 1\n", encoding="utf-8")
+    from tests.fixtures.git import git
+
+    git(tmp_path, "init", "-q")  # the record's changed_paths are the Core's git dirty set (3.4 П2 moves it)
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    (tmp_path / "tests" / "fixtures_shared.py").write_text("SHARED = 2\n", encoding="utf-8")
     (tmp_path / "tests" / "test_task-001.py").write_text("def test_x():\n    assert 1 == 2\n", encoding="utf-8")
     outcome = run_evidence(
         builder.change_dir, phase="red", task="TASK-001",
-        argv=[sys.executable, "-m", "pytest", "tests/test_task-001.py"],
-        changed_paths=["tests/test_task-001.py", "tests/fixtures_shared.py"],
     )
     assert not outcome.authentic
     assert any("forbidden_paths" in e for e in outcome.errors), outcome.errors

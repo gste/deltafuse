@@ -1,4 +1,4 @@
-"""Run a product command and write Change evidence YAML (kernel, no LLM)."""
+"""Run the product's tests as the Core builds them and write Change evidence YAML (kernel, no LLM)."""
 
 from __future__ import annotations
 
@@ -12,12 +12,11 @@ import os
 import shlex
 import shutil
 import subprocess
-import time
+
 from typing import Any
 
 import yaml
 
-from deltafuse.core.config import load_evidence_timeout
 from deltafuse.core.context import load_change_route, posix_relpath
 from deltafuse.core.fsm import (
     CONTRACT_GATES,
@@ -26,43 +25,11 @@ from deltafuse.core.fsm import (
     find_repo_root,
     green_record_errors,
 )
-from deltafuse.core.hasher import compute_red_oracle_digest
-from deltafuse.core.oracle import freeze_red_oracle, isolation_plan
-from deltafuse.core.red_cause import environment_error, own_code_error
-from deltafuse.core.runners import report_less_runner_error, runner_is_authorized
-from deltafuse.core.test_reports import (
-    FAILED,
-    NOT_RUN,
-    PASSED,
-    SKIPPED,
-    green_covers_red,
-    no_test_error,
-    read_report,
-    red_is_authentic,
-    restricted,
-    suite_errors,
-    runner_family,
-    task_test_files,
-    task_test_ids,
-    wants_junit_flag,
-    worker_junit_path,
-)
+from deltafuse.core.oracle import freeze_red_oracle
 from deltafuse.core.leash import git_dirty_paths, is_exempt_path, LeashError
 
-AUTHENTIC_RED_CATEGORY = "behavioral-mismatch"
-OWN_CODE_RED_CATEGORY = "test-own-error"
-# The run failed, but not on the task's own tests (audit 2026-11-16, df-evidence #1).
-NOT_THE_TASKS_RED_CATEGORY = "not-the-tasks-tests"
-# Nothing named the task's tests: no declared test file, no file or class on the command line.
-UNNAMED_RED_CATEGORY = "tests-not-named"
-# The task's tests fail on their environment (audit 2026-11-16, df-evidence #7).
-ENVIRONMENT_RED_CATEGORY = "environment-error"
 RECORDED_BY = "deltafuse-evidence"
 STAMP_KEYS = frozenset({"recorded_by", "recorded_sha256"})
-_SYNTAX_MARKERS = ("SyntaxError", "IndentationError", "TabError")
-_IMPORT_MARKERS = ("ImportError", "ModuleNotFoundError")
-
-
 class EvidenceRunError(Exception):
     """Usage or package error before a command is classified."""
 
@@ -73,58 +40,6 @@ class EvidenceOutcome:
     dest: Path
     authentic: bool
     errors: list[str] = field(default_factory=list)
-
-
-def classify_failure(log: str, exit_code: int) -> str | None:
-    """Map command output to evidence failure_category. None if the command passed."""
-    if exit_code == 0:
-        return None
-    if any(marker in log for marker in _SYNTAX_MARKERS):
-        return "syntax-error"
-    if any(marker in log for marker in _IMPORT_MARKERS):
-        return "import-error"
-    if "AssertionError" in log or "assert " in log or "Failed:" in log:
-        return AUTHENTIC_RED_CATEGORY
-    return "fixture-error"
-
-
-def _missing_import_hint(log: str) -> str:
-    """A test that imports what does not exist yet at module level never gets to run.
-
-    gemma-4-31b M02 (2026-09-26) wrote `from ratelimit.stats import StatsStore` at the top
-    of a Red test, was told nine times that the test "could not run", and answered by
-    creating the module in Declare - 25 refusals by the leash for editing product code.
-    """
-    if not any(marker in log for marker in _IMPORT_MARKERS):
-        return ""
-    return (
-        ". A name the test imports at the top of its module does not exist yet, so the file "
-        "cannot even be loaded, and a test that cannot load is not Red. Import it inside "
-        "the test function instead: the test then runs and fails there. Do not create the "
-        "module in this phase - product code is written in Implement"
-    )
-
-
-def _why_not_behavioral(log: str) -> str:
-    """The line the classifier read, so a refusal can be acted on.
-
-    52 of the 89 evidence refusals in the runs of 2026-09-23 were this one,
-    and the record kept only the verdict: the log of a refused attempt is
-    never stored, so neither the Worker nor a later reader could tell an
-    erroring test from a passing one. The Core saw the output; it can say
-    what it saw.
-    """
-    lines = [line.strip() for line in (log or "").splitlines() if line.strip()]
-    if not lines:
-        return "the command printed nothing to read"
-    culprit = next(
-        (line for line in reversed(lines) if "Error" in line or "error" in line),
-        lines[-1],
-    )
-    return (
-        "no AssertionError in the output, so the test did not fail on a value; "
-        f"last error line: {culprit[:160]}"
-    )
 
 
 def _posix_paths(paths: list[str]) -> list[str]:
@@ -193,10 +108,6 @@ def resolve_runner(argv: list[str], repo_root: Path) -> list[str]:
             "Pass the test command without them; nothing was run or recorded"
         )
     return [found, *argv[1:]]
-
-
-def _runner_not_found(program: str, ex: OSError) -> str:
-    return f"runner `{program}` not found on PATH ({ex})"
 
 
 def decode_output(raw: object) -> str:
@@ -320,49 +231,6 @@ def _red_failed_tests(change_path: Path, task: str | None) -> list[str]:
     tests = _load_record(change_path / "evidence" / "red" / f"{task}.yaml").get("tests")
     failed = tests.get("failed") if isinstance(tests, dict) else None
     return [str(name) for name in failed or [] if str(name).strip()]
-
-
-def _isolated_oracle_run(
-    change_path: Path, task: str | None, argv: list[str], repo_root: Path, timeout: int
-) -> dict[str, Any] | None:
-    """Run the frozen Red tests alone and say which of them did not pass.
-
-    The Worker's own command decides what else runs next to the oracle, so it
-    cannot be the only evidence that the product passes it (core/oracle.py,
-    `isolation_plan`). The run is Green's pytest command with its test
-    selection replaced by the frozen tests and `-p` dropped; PYTEST_ADDOPTS and
-    PYTEST_PLUGINS, which load code the same way, are cleared.
-    """
-    if not task:
-        return None
-    frozen = _load_record(change_path / "evidence" / "red" / f"{task}.yaml").get("red_oracle_tests")
-    if not isinstance(frozen, dict) or frozen.get("version") is None:
-        return None
-    plan = isolation_plan(argv, frozen, _red_failed_tests(change_path, task), repo_root)
-    if plan is None:
-        return None
-    iso_argv, expected = plan
-    junit_path: Path | None = None
-    run_argv = list(iso_argv)
-    if wants_junit_flag(iso_argv):
-        report_dir = repo_root / ".deltafuse" / "tmp"
-        report_dir.mkdir(parents=True, exist_ok=True)
-        junit_path = report_dir / f"junit-green-isolated-{task}.xml"
-        junit_path.unlink(missing_ok=True)
-        run_argv.append(f"--junitxml={junit_path}")
-    env = {k: v for k, v in os.environ.items() if k not in {"PYTEST_ADDOPTS", "PYTEST_PLUGINS"}}
-    started_at = time.time()
-    try:
-        exit_code = _launch(resolve_runner(run_argv, repo_root), cwd=repo_root, timeout=timeout, env=env)[0]
-    except FileNotFoundError:
-        exit_code = 127
-    report = read_report(iso_argv, repo_root, junit_path=junit_path, newer_than=started_at)
-    not_passing = green_covers_red(expected, report) if report is not None else list(expected)
-    return {
-        "command": _sanitize_command(iso_argv),
-        "exit_code": exit_code,
-        "not_passing": not_passing,
-    }
 
 
 def _lock_pin(product_root: Path) -> str:
@@ -752,6 +620,12 @@ def _core_red(change_path: Path, task: str, repo_root: Path, templates: Any, rou
         raise EvidenceRunError(
             "Red is taken in Declare, after the decomposed gate is recorded: the task's tests are the ones written "
             "since then. Nothing was run or recorded")
+    from deltafuse.core.context import path_is_listed
+
+    # The task's own: those of its allowed_paths, when it names its test files there (several tasks
+    # declare into one tree before any Implement, FE-1); else every test written since `decomposed`.
+    allowed = _task_allowed_paths(change_path, task)
+    files = [rel for rel in files if path_is_listed(rel, allowed)] or files
     kind = str(templates.kind)
     targets = test_runs.file_targets(repo_root, kind, files)
     if not targets:
@@ -770,6 +644,10 @@ def _core_red(change_path: Path, task: str, repo_root: Path, templates: Any, rou
     refused = [case for case in mine.values() if case.red in junit.REFUSED]
     reds = [case for case in mine.values() if case.red in junit.RED_OK]
     passed = [case for case in mine.values() if case.red == "passed"]
+    # Tests of these files that failed and another task's Red holds (FE-1): not this task's Red, and its
+    # own passing tests beside them do not make it already-green either.
+    held = {tid: taken[tid] for tid, case in run.cases.items()
+            if tid in taken and case.red not in ("passed", "skipped") and test_runs.in_files(tid, files, kind, repo_root)}
     errors: list[str] = []
     if run.timed_out:
         result, word = "blocked", "timeout"
@@ -779,13 +657,15 @@ def _core_red(change_path: Path, task: str, repo_root: Path, templates: Any, rou
         errors.append(
             "the run left no JUnit report, so no test can be judged (the build may have failed before the tests "
             f"ran); the run exited {run.exit_code}: {run.log[-300:] or 'no output'}")
-    elif not mine:
+    elif not mine or (held and not reds and not refused):
         result, word = "blocked", "absent"
-        held = sorted({taken[t] for t in run.cases if t in taken})
+        owners = sorted(set(held.values()))
         errors.append(
-            f"the runner's report names no test of {task}'s test files ({', '.join(files[:5])})"
-            + (f": the failing tests there are {', '.join(held)}'s Red - write this task's own failing test"
-               if held else ""))
+            f"the runner's report names no failing test of {task}'s own in its test files ({', '.join(files[:5])})"
+            + (f": {', '.join(sorted(held)[:5])} failed in {', '.join(owners)}'s Red, so "
+               + ("it is" if len(held) == 1 else "they are") + f" {owners[0]}'s - write this task's own failing test"
+               + f"; if {owners[0]}'s record took this task's test by mistake, name each task's test file in its "
+               "allowed_paths and record both Reds again" if held else ""))
     elif refused:
         result = "blocked"
         word = max((c.red for c in refused), key=lambda w: junit._RANK[w])
@@ -966,27 +846,22 @@ def run_evidence(
     phase: str,
     task: str | None = None,
     argv: list[str] | None = None,
-    changed_paths: list[str] | None = None,
-    timeout: int | None = None,
 ) -> EvidenceOutcome:
-    """Execute *argv* at the product root and write evidence/<phase>/<task|run>.yaml.
+    """Run the task's tests (Red, Green) or the whole suite, as the Core builds the command from the
+    human's `workflow.tests` (3.4 П3), and write the record. A command from the Worker (*argv*) is
+    refused: nothing runs.
 
-    Without *argv* (3.4 П3) the Core builds the command itself from `workflow.tests`.
-
-    The run is judged by the human's settings as committed (`workflow.test_commands`,
-    `workflow.evidence_timeout`, `workflow.code_roots`, `context.*`; audit 3, B-6), not by an
-    uncommitted edit of `.deltafuse/config.yaml`.
+    The run is judged by the human's settings as committed (`workflow.tests`, `workflow.code_roots`,
+    `context.*`; audit 3, B-6), not by an uncommitted edit of `.deltafuse/config.yaml`.
     """
     from deltafuse.core.config import human_settings_as_committed
 
     try:
         root = find_repo_root(Path(change_dir).resolve())
-    except Exception:  # noqa: BLE001 - _run_evidence reports a missing Change itself
+    except Exception:  # noqa: BLE001 - _run_core_evidence reports a missing Change itself
         root = None
     with human_settings_as_committed(root) if root is not None else contextlib.nullcontext():
-        return _run_evidence(
-            change_dir, phase=phase, task=task, argv=argv, changed_paths=changed_paths, timeout=timeout
-        )
+        return _run_evidence(change_dir, phase=phase, task=task, argv=argv)
 
 
 def _run_evidence(
@@ -994,317 +869,12 @@ def _run_evidence(
     *,
     phase: str,
     task: str | None = None,
-    argv: list[str],
-    changed_paths: list[str] | None = None,
-    timeout: int | None = None,
+    argv: list[str] | None = None,
 ) -> EvidenceOutcome:
-    if not argv:
-        # 3.4 П3: no command from the Worker - the Core builds it from the human's `workflow.tests`.
-        return _run_core_evidence(change_dir, phase=phase, task=task)
-    if phase not in {"red", "green", "regression", "verification"}:
-        raise EvidenceRunError(f"Unsupported evidence phase '{phase}'")
-    if not argv:
-        raise EvidenceRunError("Command argv is required after '--'")
-    if str(argv[0]).startswith("-"):
-        # gemma-334-probe M01: `-- --changed-path X -- pytest` ran `--changed-path`
-        # as a program, recorded exit 127 as a `fixture-error`, and the Worker
-        # spent its attempts editing product code to change a category that
-        # was its own typo.
+    if argv:
+        # 3.4 П3: the Worker writes no test command; the Core builds every run from `workflow.tests`.
         raise EvidenceRunError(
-            f"'{argv[0]}' is an option of `deltafuse evidence`, not a command: options go "
-            "before '--', and only the test command after it "
-            "(`deltafuse evidence <change-dir> --phase red --task <id> [--changed-path P] -- pytest tests/...`); "
-            "nothing was run or recorded"
-        )
-
-    if phase == "verification":
-        if task is not None and task != "null" and task != "":
-            raise EvidenceRunError(f"Verification phase requires task=None, got '{task}'")
-        task = None
-    else:
-        if not task:
-            raise EvidenceRunError(f"Evidence phase '{phase}' requires task ID (e.g. TASK-001)")
-
-    change_path = Path(change_dir).resolve()
-    if not change_path.is_dir():
-        raise EvidenceRunError(f"Change package directory not found: {change_path}")
-
-    if phase == "red":
-        _refuse_red_after_declare(change_path, str(task))
-    if phase == "green":
-        _refuse_green_for_a_closed_task(change_path, str(task))
-
-    repo_root = find_repo_root(change_path)
-    if timeout is None:
-        timeout = load_evidence_timeout(repo_root)
-    if phase == "red":
-        _refuse_red_over_a_siblings_oracle(change_path, str(task), repo_root)
-    change_id = _load_change_id(change_path)
-    route, route_errs = load_change_route(change_path)
-    rel_paths = _posix_paths(changed_paths or [])
-    if not rel_paths:
-        # The Core computes the changed set from git anyway and refused a list
-        # that missed any of it; with no list it records its own (roadmap item
-        # 4: box B -> box A). A list the Worker gives is still checked.
-        # Verification too: it recorded none and then refused itself for not
-        # listing the dirty set (audit 2026-11-16, df-gates #10).
-        rel_paths = _posix_paths(_core_computed_changed_paths(repo_root, change_path))
-
-    _as_text = decode_output
-
-    timed_out = False
-    # pytest writes a machine-readable report only when asked; the Core asks,
-    # so the Worker's choice of `--tb=` stops deciding how its evidence reads.
-    report_dir = repo_root / ".deltafuse" / "tmp"
-    junit_path: Path | None = None
-    run_argv = list(argv)
-    if wants_junit_flag(argv):
-        report_dir.mkdir(parents=True, exist_ok=True)
-        junit_path = report_dir / f"junit-{phase}-{task or 'run'}.xml"
-        junit_path.unlink(missing_ok=True)
-        run_argv = [*argv, f"--junitxml={junit_path}"]
-    elif runner_family(argv) == "pytest" and worker_junit_path(argv):
-        # The Worker named the report itself: read that one, if this run wrote it.
-        junit_path = repo_root / str(worker_junit_path(argv))
-    launch_argv = resolve_runner(run_argv, repo_root)
-    started_at = time.time()
-    try:
-        exit_code, out, err, timed_out = _launch(launch_argv, cwd=repo_root, timeout=timeout)
-        log = (_as_text(out) + _as_text(err)).strip()
-        if timed_out and not log:
-            log = f"command timed out after {timeout}s"
-    except FileNotFoundError as ex:
-        exit_code = 127
-        log = _runner_not_found(str(argv[0]), ex)
-
-    report = read_report(argv, repo_root, junit_path=junit_path, newer_than=started_at)
-    category = classify_failure(log, exit_code)
-    # Red is judged on the task's own tests, not on the whole report (`task_test_ids`).
-    task_report = report
-    red_why: str | None = None  # why the runner's report does not make this an authentic Red
-    taken: dict[str, str] = {}
-    if phase == "red" and report is not None:
-        taken = sibling_red_tests(change_path, str(task))
-        named, named_by = task_test_ids(report, rel_paths, argv, repo_root, taken=taken)
-        task_report = restricted(report, named or [])
-        if named is None:
-            category = UNNAMED_RED_CATEGORY
-            red_why = (
-                "Red does not say which tests are the task's: no test file is among its changed_paths "
-                "and the command names no test file or class (`pytest tests/test_x.py`, "
-                "`mvn test -Dtest=CalcTest`), so a failure (or a pass) anywhere in the suite would "
-                "read as this task's Red. Name the task's tests and record Red again"
-            )
-    if phase == "red" and exit_code != 0 and report is not None and red_why is None:
-        # The gate reads this field, and the Core has just judged Red by the
-        # runner's own report. The two must not disagree: in the runs of
-        # 2026-09-25/26, 23 of 44 Red records whose report said "the tests ran
-        # and failed" were still recorded `fixture-error` (the log had no
-        # `assert `), and the `declared` gate refused them.
-        ok, why = red_is_authentic(task_report)
-        others = [t for t in report.ids(FAILED) + report.ids(NOT_RUN) if t not in task_report.outcomes]
-        if ok:
-            category = AUTHENTIC_RED_CATEGORY
-        elif not task_report.ids(FAILED) and not task_report.ids(NOT_RUN) and others:
-            # Audit 2026-11-16 (df-evidence #1): the run failed, but on tests that are not the
-            # task's, while the task's own tests passed or did not run.
-            category = NOT_THE_TASKS_RED_CATEGORY
-            red_why = (
-                f"the task's own tests - {named_by} - did not fail "
-                f"({'passed: ' + ', '.join(task_report.ids(PASSED)[:5]) if task_report.ids(PASSED) else 'none of them ran'}); "
-                f"the run failed on other tests ({', '.join(others[:5])}), and a failure of a test "
-                "that is not the task's is not its Red"
-            )
-            held = {t: taken[t] for t in others if t in taken}
-            if held:
-                owners = sorted(set(held.values()))
-                first = owners[0]
-                red_why += (
-                    f". {', '.join(list(held)[:5])} failed in {first}'s Red, so "
-                    + ("it is" if len(held) == 1 else "they are")
-                    + f" {first}'s Red test" + ("" if len(held) == 1 else "s")
-                    + f": write this task's own failing test. If the test is this task's and {first}'s "
-                    f"record took it by mistake, record {first}'s Red again naming only its own tests "
-                    f"(`deltafuse evidence <change-dir> --phase red --task {first} -- <command naming "
-                    f"{first}'s test file>`), then record this Red"
-                )
-        else:
-            red_why = f"{why}{_missing_import_hint(log)}"
-            if category == AUTHENTIC_RED_CATEGORY:
-                # The log mentioned an assertion but nothing ran, or a test could not
-                # run: not a behavioural failure however the log reads.
-                category = "fixture-error"
-    own_code = None
-    if phase == "red" and exit_code != 0 and report is not None and category == AUTHENTIC_RED_CATEGORY:
-        # The gate reads the category, so a test no product code can pass is not
-        # recorded as a behavioural failure (ref-m02-339, core/red_cause.py).
-        own_code = own_code_error(task_report, repo_root)
-        if own_code:
-            category = OWN_CODE_RED_CATEGORY
-        else:
-            # Audit 2026-11-16 (df-evidence #7): a missing data file or package is not Red.
-            own_code = environment_error(task_report, repo_root, _task_allowed_paths(change_path, str(task)))
-            if own_code:
-                category = ENVIRONMENT_RED_CATEGORY
-    summary = (log[-800:] if log else ("timed out" if timed_out else "no output"))
-
-    if timed_out:
-        result = "blocked"
-    elif phase == "red":
-        result = "already-green" if exit_code == 0 else "expected-failure"
-    else:
-        result = "passed" if exit_code == 0 else "failed"
-    if result == "already-green" and task_report is not None and not task_report.ids(PASSED):
-        # Audit 2026-11-16 (df-evidence #10): every test of the task skipped (or xfailed), or
-        # none of them ran, and the run still exited 0. Nothing passed, so nothing shows the
-        # behaviour is already there - and an already-green Red lets the task be superseded,
-        # leaving no test of it at all.
-        result = "blocked"
-        skipped = task_report.ids(SKIPPED)
-        red_why = red_why or (
-            "none of the task's tests passed or failed - "
-            + (f"they were skipped or expected to fail (xfail): {', '.join(skipped[:5])}" if skipped
-               else "the runner's report names none of them")
-            + "; a Red that ran nothing shows neither that the behaviour is missing nor that it is "
-            "already there. Make the task's tests run, and record Red again"
-        )
-
-    payload: dict[str, Any] = {
-        "schema_version": 3,
-        "change": change_id,
-        "task": task,
-        "phase": phase,
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "command": _sanitize_command(argv),
-        "exit_code": exit_code,
-        "result": result,
-        "failure_category": category,
-        "summary": summary,
-        "changed_paths": rel_paths,
-        "spec_status": "unchanged",
-    }
-    if report is not None:
-        payload["tests"] = {
-            "source": report.source,
-            # A Red record's failures are its oracle: the task's own tests, not every test
-            # that failed in the run (another task's, or one broken before the Change).
-            "failed": (task_report if phase == "red" else report).ids(FAILED),
-            "passed": report.ids(PASSED),
-            "not_run": (task_report if phase == "red" else report).ids(NOT_RUN),
-            "skipped": report.ids(SKIPPED),
-        }
-    isolation = None
-    if phase == "green" and route == "code" and exit_code == 0 and not timed_out:
-        isolation = _isolated_oracle_run(change_path, task, argv, repo_root, timeout)
-        if isolation is not None:
-            payload["oracle_isolation"] = isolation
-    # The manifests of the code and the specification, stored in the Change (core/manifest.py,
-    # 3.4 П1), under the stamp: П3 reads Green against Red and the regression key from them.
-    from deltafuse.core import manifest
-
-    payload["tree"] = manifest.record_tree(repo_root, change_path, sections=manifest.EVIDENCE_SECTIONS)
-    if phase in {"green", "regression", "verification"}:
-        payload["base_revision"] = manifest.base_revision_of(payload["tree"])
-    if phase == "red":
-        # Freezes the declared oracle at the moment Red is taken: the
-        # implemented gate recomputes it and refuses a Green recorded over a
-        # test rewritten during Implement. With the runner's report the Core
-        # knows which tests are the oracle and freezes those; without one it
-        # can only freeze the declared files whole, as 3.3.5 first did.
-        red_failed = task_report.ids(FAILED) if task_report is not None else []
-        if red_failed:
-            # The files the failed tests live in, also when Declare did not write them: a Red
-            # over a committed test froze nothing, and Implement weakened that test (audit
-            # 2026-11-16, df-evidence #2).
-            frozen = freeze_red_oracle(
-                repo_root, rel_paths, red_failed,
-                test_files=task_test_files(report, rel_paths, argv, repo_root),
-            )
-            if frozen:
-                payload["red_oracle_tests"] = frozen
-        else:
-            oracle = compute_red_oracle_digest(repo_root, rel_paths)
-            if oracle:
-                payload["red_oracle"] = oracle
-
-    if phase == "verification":
-        # q4 decision D, phase 1: the code the Change touched against the
-        # capabilities routing named. Recorded, not judged (T9 in the bench).
-        from deltafuse.core.ownership import under_routing
-
-        payload["ownership"] = under_routing(repo_root, change_path)
-        dest = change_path / "evidence" / "verification" / "run.yaml"
-    else:
-        dest = change_path / "evidence" / phase / f"{task}.yaml"
-
-    payload = write_stamped_evidence(dest, payload, repo_root)
-
-    errors = list(route_errs)
-    runner_ok = runner_is_authorized(argv, route=route, product_root=repo_root)
-    if not runner_ok:
-        errors.append(
-            f"evidence: command {argv[:3]} is not an authorized runner for route '{route}'; "
-            "record it with the product's test runner; the human declares another runner in "
-            "workflow.test_commands of .deltafuse/config.yaml, which the Worker does not edit (DF3-006/B-04)"
-        )
-    report_less = report_less_runner_error(argv, route=route, product_root=repo_root)
-    if report_less:
-        errors.append(f"evidence: {report_less}")
-    computed = _core_computed_changed_paths(repo_root, change_path)
-    if computed:
-        worker_paths = set(rel_paths)
-        missing = sorted(p for p in computed if p not in worker_paths)
-        if missing:
-            errors.append(
-                "evidence: changed_paths must include the Core-computed dirty set; "
-                f"missing {missing}"
-            )
-    errors.extend(_contract_errors_now(change_path, phase, dest, route))
-    if phase == "red" and route == "code" and result == "blocked" and red_why:
-        errors.append(f"Red is not authentic: {red_why}")
-    if phase == "red" and route == "code" and result == "expected-failure":
-        if report is not None:
-            # The runner's own report, read through its ecosystem's meaning of
-            # `<error>`: pytest says the test never ran, Surefire says it ran
-            # and threw. The rule is written in neutral words for that reason.
-            if red_why:
-                errors.append(f"Red is not authentic: {red_why}")
-            elif own_code:
-                errors.append(own_code)
-        elif category != AUTHENTIC_RED_CATEGORY:
-            # No machine-readable report from this runner: the old heuristic,
-            # marked as such in the record so a weaker verdict is visible.
-            errors.append(
-                f"Red failure_category is '{category}', not '{AUTHENTIC_RED_CATEGORY}': "
-                f"{_why_not_behavioral(log)}"
-            )
-    if phase == "green":
-        # The implemented gate's own judgement of this Green, now rather than two steps later:
-        # the Worker that just rewrote the oracle, or recorded Green over an already-green or
-        # missing Red, hears it while it can still act.
-        red_file = change_path / "evidence" / "red" / f"{task}.yaml"
-        errors.extend(
-            f"evidence: {e}"
-            for e in green_record_errors(red_file, dest, repo_root, route=route, label=f"this Green ({task})")
-        )
-    if phase != "red" and result != "passed":
-        errors.append(f"{phase} command exited {exit_code}, expected 0")
-    if phase in {"green", "regression", "verification"} and route == "code" and result == "passed":
-        errors.extend(no_test_error(phase, argv, payload.get("tests"), log))  # the full log, not the summary
-    if phase in {"regression", "verification"} and route == "code":
-        # Every test of the whole suite, whatever the exit code (audit 2026-11-16, df-evidence #4).
-        errors.extend(suite_errors(phase, argv, payload.get("tests"), repo_root))
-    if timed_out:
-        errors.append(f"command timed out after {timeout}s")
-
-    # Authentic means nothing above refused the record: every way a run can fail to be
-    # evidence appends its reason to `errors` (a refusal with no explanation would leave
-    # the Worker guessing - F4), so the verdict is the empty list, not a second rulebook.
-    authentic = not errors
-
-    return EvidenceOutcome(
-        payload=payload,
-        dest=dest,
-        authentic=authentic,
-        errors=errors,
-    )
+            "the Core builds the test command from the human's `workflow.tests` (kind, suite, select): "
+            "`deltafuse evidence <change-dir> --phase red|green --task <id>`, or `--phase suite`, with nothing "
+            "after it. Nothing was run or recorded")
+    return _run_core_evidence(change_dir, phase=phase, task=task)

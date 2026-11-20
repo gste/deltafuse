@@ -88,7 +88,6 @@ def test_the_archive_after_converged_passes_the_hook_and_the_ci_range(product_at
     base = git(root, "rev-parse", "HEAD").stdout.strip()
     first = git(root, "rev-list", "--max-parents=0", "HEAD").stdout.strip()
     put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
-    cli("evidence", change, "--phase", "verification", "--", *RUN)
     code, out = cli("done", change, check=False)  # the converged gate, then the archive (3.4 П9)
     assert code == 0, out
     assert not change.exists()
@@ -109,15 +108,16 @@ def test_the_archive_after_converged_passes_the_hook_and_the_ci_range(product_at
 def test_evidence_goes_stale_only_on_real_changes(product_at):
     root, change = product_at("declared")
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *RUN)
-    from deltafuse.core.gates import check_gate
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
+    # 3.4 П3: no Green goes stale; the whole suite is keyed by the code manifest (`tree.code`), so a
+    # "real change" is one that asks for a new suite run, and nothing else does.
+    from deltafuse.core.test_runs import current_code_digest
+
+    base = current_code_digest(root)
 
     def gate() -> tuple[int, str]:
-        errors = check_gate(change, "implemented")
-        return (1 if errors else 0), "\n".join(errors)
-
-    assert gate()[0] == 0
+        now = current_code_digest(root)
+        return (0 if now == base else 1), now
 
     # Not changes of the hashed tree: a file outside the code roots, caches, line endings.
     readme = root / "README.md"
@@ -134,15 +134,14 @@ def test_evidence_goes_stale_only_on_real_changes(product_at):
     else:
         readme.write_bytes(kept)
 
-    # Real changes: product code, a test, the specification.
-    for rel, text in (("src/existing.py", "X = 2\n"), ("tests/test_other.py", "def test_x():\n    pass\n"),
-                      ("docs/spec/core.md", None)):
+    # Real changes: product code, a test.
+    for rel, text in (("src/existing.py", "X = 2\n"), ("tests/test_other.py", "def test_x():\n    pass\n")):
         path = root / rel
         before = path.read_bytes() if path.is_file() else None
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes((before or b"") + b"\n<!-- moved -->\n" if text is None else text.encode())
         code, out = gate()
-        assert code != 0 and "predates later changes" in out, (rel, out)
+        assert code != 0, (rel, out)
         if before is None:
             path.unlink()
         else:
@@ -197,7 +196,7 @@ def test_a_task_committed_with_crlf_still_passes_the_declare_commit(product_at):
     task.write_bytes(task.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     commit(root, "a checkout that rewrote line endings")
     put(root, "tests/test_banner.py", ORACLE)
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *RUN)
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
     _clean(root)
     code, out = cli("done", change, check=False)
     assert code == 0, out

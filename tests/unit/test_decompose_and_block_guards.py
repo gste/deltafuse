@@ -58,8 +58,6 @@ def test_blocked_is_refused_while_the_frozen_oracle_is_changed(tmp_path: Path, r
     test_file.write_text("def test_feature():\n    assert 1 == 2\n", encoding="utf-8")
     red = run_evidence(
         builder.change_dir, phase="red", task="TASK-001",
-        argv=[sys.executable, "-m", "pytest", "tests/test_task-001.py"],
-        changed_paths=["tests/test_task-001.py"],
     )
     assert red.payload["result"] == "expected-failure"
 

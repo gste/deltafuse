@@ -20,7 +20,7 @@ def test_mutation_t1_green_evidence_in_red_folder_rejected(tmp_path: Path):
     red_dir = builder.change_dir / "evidence" / "red"
     red_dir.mkdir(parents=True, exist_ok=True)
     green_fake = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": "CHG-201",
         "task": "TASK-001",
         "phase": "green",  # Deliberate mismatch with red/ directory
@@ -50,7 +50,7 @@ def test_mutation_t2_red_evidence_with_passed_result_rejected(tmp_path: Path):
     red_dir = builder.change_dir / "evidence" / "red"
     red_dir.mkdir(parents=True, exist_ok=True)
     passed_red = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": "CHG-202",
         "task": "TASK-001",
         "phase": "red",
@@ -58,16 +58,16 @@ def test_mutation_t2_red_evidence_with_passed_result_rejected(tmp_path: Path):
         "command": "pytest tests/test_task.py",
         "exit_code": 0,
         "result": "passed",  # Deliberate violation of red invariant
-        "failure_category": "behavioral-mismatch",
+        "red": "authentic",
         "summary": "Test passed in red phase",
         "changed_paths": ["tests/test_task.py"],
         "spec_status": "unchanged",
     }
     write_stamped_evidence(red_dir / "TASK-001.yaml", passed_red, tmp_path)
 
-    errs = validate_change_package(builder.change_dir)
-    assert any("red evidence must have result 'expected-failure'" in e for e in errs)
-    assert any("red evidence must have non-zero exit_code" in e for e in errs)
+    # 3.4 П3: the declared gate's `declared.red` judges what the Core's run said (`red_v4_errors`).
+    errs = check_gate(builder.change_dir, "declared")
+    assert any("TASK-001" in e and "not a Red" in e for e in errs), errs
 
 
 def test_mutation_t3_converged_gate_fails_with_pending_tasks(tmp_path: Path):
@@ -90,7 +90,7 @@ def test_mutation_t3_converged_gate_fails_with_pending_tasks(tmp_path: Path):
     ver_dir = builder.change_dir / "evidence" / "verification"
     ver_dir.mkdir(parents=True, exist_ok=True)
     write_stamped_evidence(ver_dir / "run.yaml", {
-        "schema_version": 3, "change": "CHG-203", "phase": "verification",
+        "schema_version": 4, "change": "CHG-203", "phase": "suite",
         "timestamp": "2026-09-05T12:00:00Z", "command": "pytest", "exit_code": 0,
         "result": "passed", "summary": "Passed", "changed_paths": [], "spec_status": "unchanged",
         "base_revision": compute_product_baseline_revision(tmp_path),
@@ -132,7 +132,7 @@ def test_mutation_t4_evidence_for_nonexistent_task_rejected(tmp_path: Path):
     red_dir = builder.change_dir / "evidence" / "red"
     red_dir.mkdir(parents=True, exist_ok=True)
     phantom_evidence = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": "CHG-204",
         "task": "TASK-999",  # Nonexistent task
         "phase": "red",
@@ -140,7 +140,7 @@ def test_mutation_t4_evidence_for_nonexistent_task_rejected(tmp_path: Path):
         "command": "pytest tests/phantom.py",
         "exit_code": 1,
         "result": "expected-failure",
-        "failure_category": "behavioral-mismatch",
+        "red": "authentic",
         "summary": "Phantom task test",
         "changed_paths": ["tests/phantom.py"],
         "spec_status": "unchanged",
@@ -278,7 +278,7 @@ def test_mutation_t4_evidence_with_empty_tasks_directory_rejected(tmp_path: Path
     red_dir = builder.change_dir / "evidence" / "red"
     red_dir.mkdir(parents=True, exist_ok=True)
     phantom_evidence = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": "CHG-211",
         "task": "TASK-001",  # No tasks exist in package!
         "phase": "red",

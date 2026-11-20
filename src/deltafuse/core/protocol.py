@@ -452,7 +452,7 @@ def ready_items(product_root: Path, only: Path | None = None) -> tuple[list[Any]
 # --- done ----------------------------------------------------------------------------------------
 
 # What a Worker may answer with `done --blocked`: the oracle of a task it cannot make pass.
-BLOCKABLE = frozenset({"implemented.green", "implemented.regression", "implemented.current"})
+BLOCKABLE = frozenset({"implemented.green"})
 
 
 class Refused(Exception):
@@ -472,7 +472,7 @@ def _gate_act(ctx: gates.Ctx, gate: str) -> dict[str, Any]:
         act["intent"] = intent if isinstance(intent, str) else None
     if gate == "specified" and ctx.specify_skipped:
         act["skipped"] = True
-    if gate == "converged" and gates.proof_by_templates(ctx):
+    if gate == "converged":
         # q4 decision D, phase 1 (it was in the verification record, 3.4 П3): the code the Change touched
         # against the capabilities routing named. Recorded, not judged.
         from deltafuse.core.ownership import under_routing
@@ -644,7 +644,8 @@ def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, An
                     if answer is not None and answer.requirement.bit and answer.outcome is not None \
                             and answer.outcome.state == "missing":
                         recorded.append(_record_bit(ctx, answer))
-                    recorded += [f"gate {g}" for g in record_gates(change_dir, notes=notes)]
+                    recorded += [g if g.startswith("run ") else f"gate {g}"
+                                 for g in record_gates(change_dir, notes=notes)]
                     if gates.fold(change_dir).current is None:
                         recorded += _finish_close(change_dir, gates.fold(change_dir))
             except Refused as ex:

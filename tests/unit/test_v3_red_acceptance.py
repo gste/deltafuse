@@ -232,17 +232,12 @@ def test_b04_synthetic_green_command_is_not_authentic_evidence(
         .step_through_decompose()
         .step_declare()
     )
-    from deltafuse.core.evidence import run_evidence
+    from deltafuse.core.evidence import EvidenceRunError, run_evidence
 
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="green",
-        task="TASK-001",
-        argv=[sys.executable, "-c", "print('green')"],
-        changed_paths=["src/feature.py"],
-    )
-    assert outcome.errors, "synthetic command must not produce authentic green"
-    assert not outcome.authentic
+    # 3.4 П3: the Core builds every test command itself; the Worker's is refused before anything runs.
+    with pytest.raises(EvidenceRunError, match="workflow.tests"):
+        run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=[sys.executable, "-c", "print('green')"])
+    assert not (builder.change_dir / "evidence" / "green" / "TASK-001.yaml").exists()
 
 
 # ---------------------------------------------------------------- SEC-02 (P0)

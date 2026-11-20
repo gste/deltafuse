@@ -106,7 +106,6 @@ def test_the_step_that_converged_inside_the_range_is_still_judged_by_its_envelop
     import sys
 
     put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
-    cli("evidence", change, "--phase", "verification", "--", sys.executable, "tests/test_banner.py")
     cli("done", change)  # the converged gate; the Change goes to the archive
     code, data = leash(root)
     assert code == 0 and data["violations"] == [], data

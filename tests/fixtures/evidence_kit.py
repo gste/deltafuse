@@ -27,6 +27,19 @@ def pytest_argv(*targets: str) -> list[str]:
     return [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *targets]
 
 
+def pytest_templates(*suite_args: str) -> dict:
+    """`workflow.tests` for a pytest product, with this interpreter (3.4 П3)."""
+    py = Path(sys.executable).as_posix()
+    return {"kind": "pytest", "suite": " ".join([py, "-m", "pytest", *suite_args]), "select": f"{py} -m pytest {{tests}}",
+            "check": f"{py} {{script}}"}
+
+
+def maven_templates() -> dict:
+    """`workflow.tests` for an offline Maven product (3.4 П3)."""
+    return {"kind": "maven", "suite": "mvn -o -B -q test",
+            "select": "mvn -o -B -q test -Dsurefire.failIfNoSpecifiedTests=false -Dtest={tests}"}
+
+
 def product(
     root: Path,
     repo_root: Path,
@@ -37,6 +50,7 @@ def product(
     workflow: dict | None = None,
 ) -> MockChangeBuilder:
     install(target_dir=root, framework_root=repo_root)
+    workflow = {"tests": pytest_templates("tests"), **(workflow or {})}
     if workflow:
         cfg_path = root / ".deltafuse" / "config.yaml"
         cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}

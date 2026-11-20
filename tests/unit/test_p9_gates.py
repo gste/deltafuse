@@ -147,7 +147,8 @@ def test_every_task_declared_closes_declare(tmp_path: Path, repo_root: Path):
     assert gates.gate_errors(builder.change_dir, "declared") == []
 
 
-def test_stale_evidence_comes_after_every_task_is_green(tmp_path: Path, repo_root: Path):
+def test_a_later_change_asks_for_the_suite_on_the_new_tree_not_for_green_again(tmp_path: Path, repo_root: Path):
+    """3.4 П3 (owner's decision 5): no Green goes stale; the suite record is the tree's."""
     root = _product(tmp_path, repo_root)
     builder = MockChangeBuilder(root).step_through_decompose().step_declare().step_implement()
     (root / "src").mkdir(exist_ok=True)
@@ -157,8 +158,8 @@ def test_stale_evidence_comes_after_every_task_is_green(tmp_path: Path, repo_roo
         "CHG-001",
     ))
     answer = gates.first_unmet(ctx, "implemented")
-    assert answer is not None and answer.id == "implemented.current" and answer.outcome.unit == "TASK-001"
-    assert answer.outcome.state == "missing"
+    assert answer is not None and answer.id == "implemented.suite" and answer.owner == "core"
+    assert answer.outcome.state == "missing" and answer.outcome.act is not None
 
 
 def test_an_already_green_task_with_no_delta_is_superseded_by_the_fact(tmp_path: Path, repo_root: Path):

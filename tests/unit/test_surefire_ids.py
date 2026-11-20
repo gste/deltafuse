@@ -13,15 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from deltafuse.core import test_reports as reports
+from deltafuse.core import junit, test_reports as reports
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
 from tests.fixtures.evidence_kit import (
     CALC_DONE,
-    MAVEN_TIMEOUT,
+    maven_templates,
     maven_turn,  # noqa: F401 - a fixture
     maven_module,
-    mvn,
     mvn_available,
     product,
     write,
@@ -46,26 +45,32 @@ TEST_REL = "src/test/java/demo/CalcTest.java"
 
 
 def _report(root: Path, xml: str = SUREFIRE_XML, name: str = "demo.CalcTest", where: str = "target/surefire-reports"):
-    write(root / where / f"TEST-{name}.xml", xml)
-    return reports.read_report(["mvn", "test"], root)
+    """The cases of one Surefire report as the Core reads them (core/junit.py, 3.4 П3)."""
+    path = root / where / f"TEST-{name}.xml"
+    write(path, xml)
+    return junit.read_files([path], kind="maven", root=root)
+
+
+def _failed(cases) -> list[str]:
+    return sorted(tid for tid, case in cases.items() if case.red not in ("passed", "skipped"))
+
+
+def _passed(cases) -> list[str]:
+    return sorted(tid for tid, case in cases.items() if case.red == "passed")
 
 
 def test_a_display_named_class_is_read_by_its_class_and_method(tmp_path: Path):
-    report = _report(tmp_path)
-    assert report.ids(reports.FAILED) == [
-        "demo.CalcTest$Inner::nested", "demo.CalcTest::adds", "demo.CalcTest::deep", "demo.CalcTest::params(int)[1]",
-    ]
-    assert report.ids(reports.PASSED) == ["demo.CalcTest::named", "demo.CalcTest::nested2", "demo.CalcTest::params(int)[2]"]
+    cases = _report(tmp_path)
+    # a parametrized method is its method, the worst call standing (`params(int)[1]` failed)
+    assert _failed(cases) == ["demo.CalcTest$Inner::nested", "demo.CalcTest::adds", "demo.CalcTest::deep",
+                              "demo.CalcTest::params"]
+    assert _passed(cases) == ["demo.CalcTest::named", "demo.CalcTest::nested2"]
 
 
-def test_every_test_of_a_display_named_class_is_the_declared_files_and_the_selected_classes(tmp_path: Path):
+def test_every_test_of_a_display_named_class_is_a_test_of_its_file(tmp_path: Path):
     write(tmp_path / TEST_REL, "package demo;\nclass CalcTest {}\n")
-    report = _report(tmp_path)
-    declared, _ = reports.task_test_ids(report, [TEST_REL], ["mvn", "test"], tmp_path)
-    assert declared == sorted(report.outcomes)
-    selected, _ = reports.task_test_ids(report, [], ["mvn", "test", "-Dtest=CalcTest"], tmp_path)
-    assert selected == sorted(report.outcomes)
-    assert reports.task_test_files(report, [], ["mvn", "test", "-Dtest=CalcTest"], tmp_path) == [TEST_REL]
+    cases = _report(tmp_path)
+    assert all(reports.test_in_files(tid, [TEST_REL], "jvm", tmp_path) for tid in cases)
 
 
 def test_two_display_named_classes_with_one_method_name_do_not_hide_a_failure(tmp_path: Path):
@@ -75,7 +80,7 @@ def test_two_display_named_classes_with_one_method_name_do_not_hide_a_failure(tm
     for first, second in ((failed, ""), ("", failed)):
         xml = ('<testsuite name="demo.CalcTest">' + case.format(c="first inner", body=first)
                + case.format(c="second inner", body=second) + "</testsuite>")
-        assert _report(tmp_path, xml).outcomes == {"demo.CalcTest::same": reports.FAILED}
+        assert {tid: c.red for tid, c in _report(tmp_path, xml).items()} == {"demo.CalcTest::same": "assertion"}
 
 
 def test_a_real_class_reported_inside_another_suite_keeps_its_name(tmp_path: Path):
@@ -83,26 +88,24 @@ def test_a_real_class_reported_inside_another_suite_keeps_its_name(tmp_path: Pat
     write(tmp_path / "src/test/java/demo/OtherTest.java", "package demo;\npublic class OtherTest {}\n")
     xml = ('<testsuite name="demo.AllTests"><testcase name="adds" classname="demo.OtherTest"/>'
            '<testcase name="x" classname="Other"/></testsuite>')
-    assert sorted(_report(tmp_path, xml, name="demo.AllTests").outcomes) == ["demo.AllTests::x", "demo.OtherTest::adds"]
+    assert sorted(_report(tmp_path, xml, name="demo.AllTests")) == ["demo.AllTests::x", "demo.OtherTest::adds"]
 
 
 def test_a_class_level_failure_under_a_display_name_is_still_a_class_that_never_ran(tmp_path: Path):
     xml = ('<testsuite name="demo.CalcTest"><testcase name="" classname="Calculator works">'
            '<error message="boom" type="java.lang.IllegalStateException">x</error></testcase></testsuite>')
-    assert _report(tmp_path, xml).outcomes == {"demo.CalcTest::": reports.NOT_RUN}
+    assert {tid: c.red for tid, c in _report(tmp_path, xml).items()} == {"demo.CalcTest::": "not-run"}
 
 
 def test_the_class_of_a_test_file_is_what_the_file_says_not_where_it_is(tmp_path: Path):
     """The neighbouring hard-coded path: the package was derived from `src/test/<lang>/`."""
     rel = "app/java/tests/CalcTest.java"  # a test source directory of the product's own choosing
     write(tmp_path / rel, "// header\npackage demo.calc;\n\nimport org.junit.jupiter.api.Test;\nclass CalcTest {}\n")
-    report = reports.TestReport("surefire", {"demo.calc.CalcTest::adds": reports.FAILED, "demo.OtherTest::x": reports.FAILED})
-    ids, _ = reports.task_test_ids(report, [rel], ["mvn", "test"], tmp_path)
-    assert ids == ["demo.calc.CalcTest::adds"]
+    assert reports.test_in_files("demo.calc.CalcTest::adds", [rel], "jvm", tmp_path)
+    assert not reports.test_in_files("demo.OtherTest::x", [rel], "jvm", tmp_path)
     kt = "src/test/kotlin/demo/CalcTests.kt"
     write(tmp_path / kt, "package demo\n\nclass CalcTest {\n}\n\nclass OtherTest\n")  # Kotlin: file name != class
-    ids, _ = reports.task_test_ids(report, [kt], ["gradle", "test"], tmp_path)
-    assert ids == ["demo.OtherTest::x"]
+    assert reports.test_in_files("demo.OtherTest::x", [kt], "jvm", tmp_path)
 
 
 # --- real Maven ---------------------------------------------------------------------------------
@@ -128,30 +131,27 @@ CODE_REL = "src/main/java/demo/Calc.java"
 
 def _display_named_product(tmp_path: Path, repo_root: Path):
     maven_module(tmp_path)
-    write(tmp_path / TEST_REL, DISPLAY_NAMED)
-    return product(tmp_path, repo_root, allowed=[CODE_REL, TEST_REL])
+    write(tmp_path / TEST_REL, DISPLAY_NAMED)  # written in Declare: after the decomposed gate below
+    (tmp_path / TEST_REL).rename(tmp_path / "CalcTest.java.later")
+    builder = product(tmp_path, repo_root, allowed=[CODE_REL, TEST_REL], workflow={"tests": maven_templates()})
+    (tmp_path / "CalcTest.java.later").rename(tmp_path / TEST_REL)
+    return builder
 
 
 @needs_maven
-@pytest.mark.parametrize("changed", [[TEST_REL, CODE_REL], [CODE_REL]], ids=["declared-file", "selected-class"])
-def test_the_honest_cycle_of_a_display_named_junit5_class(tmp_path: Path, repo_root: Path, changed, maven_turn):
+def test_the_honest_cycle_of_a_display_named_junit5_class(tmp_path: Path, repo_root: Path, maven_turn):
+    from deltafuse.core import gates
+
     builder = _display_named_product(tmp_path, repo_root)
-    argv = mvn("test", "-Dtest=CalcTest*")
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=argv, changed_paths=changed,
-                       timeout=MAVEN_TIMEOUT)
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert red.authentic, red.errors
     failed = red.payload["tests"]["failed"]
     assert "demo.CalcTest::adds" in failed and "demo.CalcTest$Inner::nested" in failed and "demo.CalcTest::deep" in failed
-    assert len(failed) == 6, failed
+    assert len(failed) == 5, failed  # `params` is one method, its calls merged
     assert [f["path"] for f in red.payload["red_oracle_tests"]["files"]] == [TEST_REL]
     assert check_gate(builder.change_dir, "declared") == []
     builder._core_advance("declared")
     write(tmp_path / CODE_REL, CALC_DONE)
-    paths = [TEST_REL, CODE_REL]
-    green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=argv, changed_paths=paths,
-                         timeout=MAVEN_TIMEOUT)
+    green = run_evidence(builder.change_dir, phase="green", task="TASK-001")
     assert green.authentic, green.errors
-    reg = run_evidence(builder.change_dir, phase="regression", task="TASK-001", argv=mvn("test"), changed_paths=paths,
-                       timeout=MAVEN_TIMEOUT)
-    assert reg.authentic, reg.errors
-    assert check_gate(builder.change_dir, "implemented") == []
+    assert gates._implemented_green(gates.Ctx(builder.change_dir)) is None

@@ -67,7 +67,7 @@ def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(pr
 
     # Declare again: the oracle, Red, the gate.
     put(root, "tests/test_banner.py", ORACLE.replace("BANNER", "GREETING").replace("no banner", "no greeting"))
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *RUN)
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
     # 3.4 П9: the reopen voided `declared`; with the Red back the gate holds, and `done` records it.
     from deltafuse.core.gates import Ctx, first_unmet, fold
 
@@ -80,11 +80,11 @@ def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(pr
     put(root, "src/app.py", "GREETING = 'hello'\n")
     code, payload = leash(root)
     assert code == 0 and not payload.get("violations"), payload.get("violations") or payload
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *RUN)
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     # The step's writes are inside the Implement envelope, and the gate holds again.
     _clean(root)
-    assert first_unmet(Ctx(change)) is None
+    left = first_unmet(Ctx(change))  # only the Core's own: the whole suite on this tree, run by `done`
+    assert left is None or (left.id == "implemented.suite" and left.outcome.act is not None), left
     cli("done", change)
     assert fold(change).last_gate == "implemented"
     _hooked(root, "implemented again")
@@ -127,8 +127,7 @@ def test_a_rejected_accepted_specification_is_specified_again_under_enforce(prod
     # Implement again.
     put(root, "src/app.py", "BANNER = 'hello, greeting'\n")
     _clean(root)
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *RUN)
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     code, out = cli("done", change, check=False)
     assert code == 0, out
     from deltafuse.core.gates import fold
@@ -154,11 +153,10 @@ def test_a_rejection_not_committed_before_the_next_step_is_no_dead_end(product_a
     and no later commit or verdict got out; only closing the Change did."""
     root, change = product_at("declared")
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *RUN)
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     _hooked(root, "green and regression recorded")
     # Recorded again and not committed: what `decide` archives is not what the last commit holds.
-    cli("evidence", change, "--phase", "green", "--task", "TASK-001", "--", *RUN)
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     cli("decide", change, "--spec", "--status", "rejected")
     cli("done", change)  # the slice specified again (3.4 П9)
     _clean(root)

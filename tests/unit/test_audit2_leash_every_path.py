@@ -88,7 +88,7 @@ def test_a_change_writes_a_root_file_the_human_put_in_the_code_roots(product_at)
     cli("done", change)  # Decompose closes
     assert commit(root, "decompose", verify=True).returncode == 0
     put(root, "tests/test_banner.py", ORACLE)
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", sys.executable, "tests/test_banner.py")
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
     cli("done", change)  # the declared gate
     assert commit(root, "declare", verify=True).returncode == 0
     put(root, "pom.xml", "<project/>\n")

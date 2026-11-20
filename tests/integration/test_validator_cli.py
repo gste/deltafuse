@@ -49,22 +49,9 @@ def test_cli_evidence_red_already_green(tmp_path: Path, repo_root: Path, capsys)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-027", title="CLI evidence").step_through_decompose()
     tests_dir = tmp_path / "tests"
     tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_task-001.py").write_text("assert True\n", encoding="utf-8")
-    ret = main(
-        [
-            "evidence",
-            str(builder.change_dir),
-            "--phase",
-            "red",
-            "--task",
-            "TASK-001",
-            "--changed-path",
-            "tests/test_task-001.py",
-            "--",
-            sys.executable,
-            "tests/test_task-001.py",
-        ]
-    )
+    (tests_dir / "test_task_001.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+    # 3.4 П3: no command - the Core runs the task's test file with `workflow.tests.select`.
+    ret = main(["evidence", str(builder.change_dir), "--phase", "red", "--task", "TASK-001"])
     out, err = capsys.readouterr()
     assert ret == 0, err
     assert "Evidence is authentic" in out
@@ -91,5 +78,5 @@ def test_cli_evidence_requires_command(tmp_path: Path, repo_root: Path, capsys):
     )
     _, err = capsys.readouterr()
     assert ret == 2
-    # 3.4 П3: without a command the Core builds one from `workflow.tests`, which this product lacks.
-    assert "workflow.tests" in err and "nothing was run" in err
+    # 3.4 П3: the Core builds the run itself; at Intake there is no test of the task to run yet.
+    assert "after the decomposed gate" in err and "Nothing was run" in err

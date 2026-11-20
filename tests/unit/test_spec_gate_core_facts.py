@@ -114,8 +114,8 @@ def test_a_specification_edit_after_decompose_stops_every_later_gate(tmp_path: P
     """The other bypass: skip Specify honestly, then write the requirement during Implement."""
     builder = _analyzed(tmp_path, repo_root, intent="bugfix", cid="CHG-703")
     _tasks_without_advance(builder)
-    data, _ = done(builder.change_dir)  # `specified` recorded skipped, then `decomposed`
-    assert data["recorded"] == ["gate specified", "gate decomposed"], data
+    data, _ = done(builder.change_dir)  # `specified` recorded skipped, the baseline suite, then `decomposed`
+    assert data["recorded"] == ["gate specified", "run decomposed.baseline", "gate decomposed"], data
     assert (fold(builder.change_dir).held["specified"]["act"] or {}).get("skipped") is True
     builder.step_declare()
     assert not any("docs/spec" in e for e in check_gate(builder.change_dir, "declared"))

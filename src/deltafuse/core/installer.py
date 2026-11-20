@@ -480,6 +480,16 @@ def install(
             if updated != config_content:
                 config_content = updated
                 dirty = True
+        if not config_existed:
+            # 3.4 П3: the Core builds every test run from the human's templates; a new product gets the
+            # templates of the build it has (`pom.xml` - Maven, a Gradle build - Gradle, else pytest).
+            from deltafuse.core.test_runs import default_templates_yaml
+
+            block = "workflow:\n" + default_templates_yaml(target_root).rstrip("\n")
+            updated = re.sub(r"(?m)^workflow:[ \t]*$", lambda _m: block, config_content, count=1)
+            if updated != config_content:
+                config_content = updated
+                dirty = True
         if dirty:
             config_path.write_text(config_content, encoding="utf-8")
 

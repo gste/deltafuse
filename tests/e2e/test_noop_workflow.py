@@ -34,7 +34,7 @@ def test_noop_not_reproduced_lifecycle(tmp_path: Path, repo_root: Path):
     red_dir = builder.change_dir / "evidence" / "red"
     red_dir.mkdir(parents=True, exist_ok=True)
     ev_not_rep = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": "CHG-101",
         "task": "TASK-001",
         "phase": "red",

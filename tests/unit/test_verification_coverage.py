@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from deltafuse.core.fsm import change_test_ids, verification_coverage_errors
+from deltafuse.core.fsm import change_test_ids
 
 
 def _task(change: Path, tid: str, delta: str = "added") -> None:
@@ -23,7 +23,7 @@ def _task(change: Path, tid: str, delta: str = "added") -> None:
 def _record(change: Path, phase: str, name: str, result: str | None = None, **tests: list[str]) -> None:
     path = change / "evidence" / phase / f"{name}.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
-    data: dict = {"tests": {"source": "junitxml", **tests}}
+    data: dict = {"tests": {"source": "pytest", **tests}}
     if result:
         data["result"] = result
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
@@ -49,33 +49,6 @@ def _change(tmp_path: Path) -> Path:
 def test_the_tests_a_change_names(tmp_path):
     assert change_test_ids(_change(tmp_path)) == {
         "tests.test_stats::test_counts",
-        "tests.test_limiter::test_old",
         "tests.test_net::test_in_process",
-    }
+    }  # 3.4 П3: a regression record names nothing - the suite record on the final tree is checked against these
 
-
-def test_a_verification_that_left_a_named_test_out_is_refused(tmp_path):
-    change = _change(tmp_path)
-    _record(change, "verification", "run", passed=["tests.test_limiter::test_old", "tests.test_net::test_in_process"])
-    errors = verification_coverage_errors(change)
-    assert len(errors) == 1 and "tests.test_stats::test_counts" in errors[0]
-    assert "1 of the 3 tests" in errors[0]
-
-
-def test_a_full_verification_passes_and_a_cancelled_task_is_not_owed(tmp_path):
-    change = _change(tmp_path)
-    _record(
-        change,
-        "verification",
-        "run",
-        passed=["tests.test_stats::test_counts", "tests.test_limiter::test_old", "tests.test_net::test_in_process", "tests.test_more::test_y"],
-    )
-    assert verification_coverage_errors(change) == []
-
-
-def test_a_verification_without_a_runner_report_is_refused(tmp_path):
-    change = _change(tmp_path)
-    run = change / "evidence" / "verification" / "run.yaml"
-    run.parent.mkdir(parents=True, exist_ok=True)
-    run.write_text("exit_code: 0\n", encoding="utf-8")
-    assert "no runner report" in verification_coverage_errors(change)[0]

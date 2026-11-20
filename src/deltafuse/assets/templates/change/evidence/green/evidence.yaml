@@ -1,13 +1,21 @@
-schema_version: 3
+schema_version: 4
 change: CHG-000-example
 task: TASK-001
 phase: green
 timestamp: 1970-01-01T00:00:00Z
-command: <sanitized command>
+command: <the select template the Core filled with the frozen tests>
 exit_code: 0
 result: passed
-failure_category: null
-summary: <target and scoped regressions passed>
+summary: <the frozen Red tests passed on their own>
 changed_paths: []
 spec_status: unchanged
+test_files: []
+product_changed: []
+tests:
+  source: pytest
+  failed: []
+  passed: []
+  not_run: []
+  skipped: []
+  cases: []
 base_revision: sha256:0000000000000000000000000000000000000000000000000000000000000000

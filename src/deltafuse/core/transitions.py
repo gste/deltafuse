@@ -166,7 +166,7 @@ def green_attempt_error(change_path: Path, product_root: Path, task_id: str) -> 
     where = Path(change_path).as_posix()
     retry = (
         f"implement the product change and record Green with `deltafuse evidence {where} --phase green "
-        f"--task {task_id} -- <test command>`; block only if that run shows the declared oracle itself "
+        f"--task {task_id}`; block only if that run shows the declared oracle itself "
         "is wrong - the Core keeps the failed Green record for the human"
     )
     red = _evidence_record(change_path, "red", task_id)

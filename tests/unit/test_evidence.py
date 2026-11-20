@@ -1,178 +1,99 @@
-import sys
+"""`deltafuse evidence`: the Core runs the task's tests from `workflow.tests` and stamps the record.
+
+3.4 П3: the Worker writes no test command; Red is judged per test from the runner's JUnit XML
+(core/junit.py), Green runs the frozen tests on their own. The cases here are the ones the 3.3
+runner was pinned on, on the new path; tests/unit/test_p3_*.py hold the rest.
+"""
+
 from pathlib import Path
 
+import pytest
 import yaml
 
-from deltafuse.core.evidence import classify_failure, run_evidence
+from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
-
-
-def _run_file_cmd(*rel: str) -> list[str]:
-    return [sys.executable, *rel]
-
-
-def _declare(builder: MockChangeBuilder, task_id: str = "TASK-001") -> None:
-    """3.4 П9: the Red record declares the task; nothing more is written."""
+from tests.fixtures.evidence_kit import pytest_templates
 
 
 def _decomposed(tmp_path: Path, repo_root: Path, change_id: str = "CHG-020") -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
+    config = tmp_path / ".deltafuse" / "config.yaml"
+    data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    data["workflow"]["tests"] = pytest_templates("tests")
+    config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     return MockChangeBuilder(tmp_path, change_id=change_id, title="Evidence runner").step_through_decompose()
 
 
-def test_classify_failure_markers():
-    assert classify_failure("AssertionError: x is False", 1) == "behavioral-mismatch"
-    assert classify_failure("E       assert 1 == 2", 1) == "behavioral-mismatch"
-    assert classify_failure("SyntaxError: invalid syntax", 1) == "syntax-error"
-    assert classify_failure("ImportError: cannot import name 'x'", 1) == "import-error"
-    assert classify_failure("ModuleNotFoundError: No module named 'x'", 1) == "import-error"
-    assert classify_failure("OSError: boom", 1) == "fixture-error"
-    assert classify_failure("", 0) is None
+def _test(tmp_path: Path, body: str, name: str = "test_task_001.py") -> Path:
+    path = tmp_path / "tests" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+    return path
 
 
 def test_run_evidence_red_behavioral(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, "CHG-020")
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_task-001.py").write_text(
-        "assert False, 'not implemented'\n",
-        encoding="utf-8",
-    )
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="red",
-        task="TASK-001",
-        argv=_run_file_cmd("tests/test_task-001.py"),
-        changed_paths=["tests/test_task-001.py"],
-    )
-    assert outcome.authentic
-    assert outcome.payload["result"] == "expected-failure"
-    assert outcome.payload["failure_category"] == "behavioral-mismatch"
+    _test(tmp_path, "def test_x():\n    assert False, 'not implemented'\n")
+    outcome = run_evidence(builder.change_dir, phase="red", task="TASK-001")
+    assert outcome.authentic, outcome.errors
+    assert outcome.payload["result"] == "expected-failure" and outcome.payload["red"] == "authentic"
     assert outcome.payload["exit_code"] != 0
     assert outcome.payload["recorded_by"] == "deltafuse-evidence"
     assert str(outcome.payload["recorded_sha256"]).startswith("sha256:")
-    _declare(builder)
     assert check_gate(builder.change_dir, "declared") == []
 
 
-def test_run_evidence_red_syntax_not_authentic(tmp_path: Path, repo_root: Path):
+@pytest.mark.parametrize("body", [
+    "def test_x(:\n    pass\n",  # a syntax error: the file is not collected
+    "from not_written_yet import thing\n\ndef test_x():\n    assert thing()\n",  # a module-level import fails
+])
+def test_a_test_that_cannot_be_collected_is_not_red(tmp_path: Path, repo_root: Path, body: str):
     builder = _decomposed(tmp_path, repo_root, "CHG-021")
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_task-001.py").write_text("def test_broken(\n", encoding="utf-8")
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="red",
-        task="TASK-001",
-        argv=_run_file_cmd("tests/test_task-001.py"),
-        changed_paths=["tests/test_task-001.py"],
-    )
+    _test(tmp_path, body)
+    outcome = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert not outcome.authentic
-    assert outcome.payload["failure_category"] == "syntax-error"
-    assert any("behavioral-mismatch" in e for e in check_gate(builder.change_dir, "declared"))
-
-
-def test_run_evidence_red_import_not_authentic(tmp_path: Path, repo_root: Path):
-    builder = _decomposed(tmp_path, repo_root, "CHG-022")
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_task-001.py").write_text(
-        "import definitely_missing_wk002_module\nassert True\n",
-        encoding="utf-8",
-    )
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="red",
-        task="TASK-001",
-        argv=_run_file_cmd("tests/test_task-001.py"),
-        changed_paths=["tests/test_task-001.py"],
-    )
-    assert not outcome.authentic
-    assert outcome.payload["failure_category"] == "import-error"
-    errs = check_gate(builder.change_dir, "declared")
-    assert any("behavioral-mismatch" in e for e in errs)
+    assert outcome.payload["red"] == "not-run", outcome.payload
+    assert any("not-run" in e or "could not run" in e for e in check_gate(builder.change_dir, "declared"))
 
 
 def test_run_evidence_red_reading_a_private_attribute_is_authentic(tmp_path: Path, repo_root: Path):
+    """3.4 П3 step 1 (owner's decision 4): Red is judged by behaviour, not by what the test reads."""
     builder = _decomposed(tmp_path, repo_root, "CHG-023")
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_task-001.py").write_text(
-        "limiter = type('L', (), {})()\n"
-        "limiter._blocked_until = {'u': 0.0}\n"
-        "assert False\n",
-        encoding="utf-8",
-    )
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="red",
-        task="TASK-001",
-        argv=_run_file_cmd("tests/test_task-001.py"),
-        changed_paths=["tests/test_task-001.py"],
-    )
-    # 3.4 П3 step 1 (owner's decision 4): Red is judged by behaviour, not by what the test reads.
+    _test(tmp_path, "def test_x():\n    limiter = type('L', (), {})()\n    limiter._blocked_until = {'u': 0.0}\n"
+                    "    assert limiter._blocked_until == {}\n")
+    outcome = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert outcome.authentic, outcome.errors
     assert not any("private" in e for e in check_gate(builder.change_dir, "declared"))
 
 
 def test_run_evidence_already_green(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, "CHG-024")
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_task-001.py").write_text("assert True\n", encoding="utf-8")
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="red",
-        task="TASK-001",
-        argv=_run_file_cmd("tests/test_task-001.py"),
-        changed_paths=["tests/test_task-001.py"],
-    )
+    _test(tmp_path, "def test_x():\n    assert True\n")
+    outcome = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert outcome.authentic
-    assert outcome.payload["result"] == "already-green"
-    assert outcome.payload["exit_code"] == 0
-    _declare(builder)
-    # 3.4 П9: the Red is authentic; a task that promises a delta over an already-green Red is the
-    # human's contradiction to settle (`declared.contradiction`), nothing else stands.
-    errors = check_gate(builder.change_dir, "declared")
-    assert len(errors) == 1 and "declared.contradiction (TASK-001)" in errors[0], errors
+    assert outcome.payload["result"] == "already-green" and outcome.payload["exit_code"] == 0
 
 
 def test_run_evidence_green_records_base_revision(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, "CHG-025")
     from deltafuse.core.gates import fold
 
-    # 3.4 П9: where the Change stands is its records; evidence records no gate.
-    status_before = fold(builder.change_dir).last_gate
-    # DF3-006/B-04: green must come from a real runner script, not `python -c`.
-    runner_file = tmp_path / "tests" / "test_task-001.py"
-    runner_file.parent.mkdir(parents=True, exist_ok=True)
-    # A Green answers its task's Red over the same frozen test: record Red first, then
-    # change only the product (a Green with no Red, or over a rewritten test, is refused).
+    status_before = fold(builder.change_dir).last_gate  # 3.4 П9: evidence records no gate
     product = tmp_path / "src" / "core.py"
     product.parent.mkdir(parents=True, exist_ok=True)
     product.write_text("DONE = False\n", encoding="utf-8")
-    runner_file.write_text(
-        "import sys\nsys.path.insert(0, 'src')\nimport core\nassert core.DONE, 'not implemented'\n",
-        encoding="utf-8",
-    )
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001",
-                       argv=_run_file_cmd("tests/test_task-001.py"), changed_paths=["tests/test_task-001.py"])
+    _test(tmp_path, "import sys\nsys.path.insert(0, 'src')\nimport core\n\ndef test_done():\n"
+                    "    assert core.DONE, 'not implemented'\n")
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert red.payload["result"] == "expected-failure", red.errors
     product.write_text("DONE = True\n", encoding="utf-8")
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="green",
-        task="TASK-001",
-        argv=_run_file_cmd("tests/test_task-001.py"),
-        changed_paths=["tests/test_task-001.py", "src/core.py"],
-    )
+    outcome = run_evidence(builder.change_dir, phase="green", task="TASK-001")
     assert outcome.authentic, outcome.errors
     assert outcome.payload["result"] == "passed"
     assert str(outcome.payload["base_revision"]).startswith("sha256:")
-    status_after = fold(builder.change_dir).last_gate
-    assert status_after == status_before
+    assert fold(builder.change_dir).last_gate == status_before
 
 
 def test_handwritten_red_yaml_fails_targeting(tmp_path: Path, repo_root: Path):
@@ -180,18 +101,11 @@ def test_handwritten_red_yaml_fails_targeting(tmp_path: Path, repo_root: Path):
     red_dir = builder.change_dir / "evidence" / "red"
     red_dir.mkdir(parents=True, exist_ok=True)
     payload = {
-        "schema_version": 3,
-        "change": "CHG-040",
-        "task": "TASK-001",
-        "phase": "red",
-        "timestamp": "2026-09-05T12:00:00Z",
-        "command": "pytest tests/test_task-001.py",
-        "exit_code": 1,
-        "result": "expected-failure",
-        "failure_category": "behavioral-mismatch",
-        "summary": "Hand-written without a kernel stamp",
-        "changed_paths": ["tests/test_task-001.py"],
-        "spec_status": "unchanged",
+        "schema_version": 4, "change": "CHG-040", "task": "TASK-001", "phase": "red",
+        "timestamp": "2026-09-05T12:00:00Z", "command": "python -m pytest tests/test_task_001.py", "exit_code": 1,
+        "result": "expected-failure", "red": "authentic", "summary": "Hand-written without a kernel stamp",
+        "changed_paths": ["tests/test_task_001.py"], "spec_status": "unchanged",
+        "tests": {"source": "pytest", "failed": ["tests.test_task_001::test_x"]},
     }
     from deltafuse.core.schemas import SchemaRegistry
 
@@ -203,20 +117,8 @@ def test_handwritten_red_yaml_fails_targeting(tmp_path: Path, repo_root: Path):
 
 def test_tampered_evidence_stamp_fails_targeting(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, "CHG-041")
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_task-001.py").write_text(
-        "assert False, 'not implemented'\n",
-        encoding="utf-8",
-    )
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="red",
-        task="TASK-001",
-        argv=_run_file_cmd("tests/test_task-001.py"),
-        changed_paths=["tests/test_task-001.py"],
-    )
-    _declare(builder)
+    _test(tmp_path, "def test_x():\n    assert False, 'not implemented'\n")
+    outcome = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert check_gate(builder.change_dir, "declared") == []
     payload = dict(outcome.payload)
     payload["exit_code"] = 0
@@ -227,39 +129,22 @@ def test_tampered_evidence_stamp_fails_targeting(tmp_path: Path, repo_root: Path
     assert any("stamp does not match the recorded payload" in e for e in errs)
 
 
-def test_verification_phase_requires_task_none(tmp_path: Path, repo_root: Path):
+@pytest.mark.parametrize("phase", ["regression", "verification"])
+def test_the_old_phases_are_gone(tmp_path: Path, repo_root: Path, phase: str):
+    """3.4 П3: one suite run per tree (`--phase suite`, or the Core's own in `done`), no record per task."""
     builder = _decomposed(tmp_path, repo_root, "CHG-050")
-    import pytest
-    from deltafuse.core.evidence import EvidenceRunError
-    with pytest.raises(EvidenceRunError) as exc_info:
-        run_evidence(
-            builder.change_dir,
-            phase="verification",
-            task="TASK-001",
-            argv=_run_file_cmd("tests/test_task-001.py"),
-        )
-    assert "verification" in str(exc_info.value).lower() or "task" in str(exc_info.value).lower()
+    with pytest.raises(EvidenceRunError, match="suite"):
+        run_evidence(builder.change_dir, phase=phase, task="TASK-001")
 
 
-def test_verification_phase_writes_run_yaml(tmp_path: Path, repo_root: Path):
+def test_a_command_from_the_worker_is_refused_and_nothing_runs(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, "CHG-051")
-    runner_file = tmp_path / "tests" / "test_verif.py"
-    runner_file.parent.mkdir(parents=True, exist_ok=True)
-    runner_file.write_text("raise SystemExit(0)\n", encoding="utf-8")
-
-    outcome = run_evidence(
-        builder.change_dir,
-        phase="verification",
-        task=None,
-        argv=_run_file_cmd("tests/test_verif.py"),
-    )
-    assert outcome.dest == builder.change_dir / "evidence" / "verification" / "run.yaml"
-    assert outcome.dest.is_file()
-    assert outcome.payload["phase"] == "verification"
-    assert outcome.payload["task"] is None
-    assert "base_revision" in outcome.payload
-
-
+    marker = tmp_path / "ran.txt"
+    with pytest.raises(EvidenceRunError, match="workflow.tests"):
+        run_evidence(builder.change_dir, phase="red", task="TASK-001",
+                     argv=["python", "-c", f"open({str(marker)!r}, 'w')"])
+    assert not marker.exists()
+    assert not (builder.change_dir / "evidence" / "red" / "TASK-001.yaml").exists()
 
 
 def test_core_changed_paths_hold_only_the_workers_changes(tmp_path: Path):
@@ -294,94 +179,35 @@ def test_core_changed_paths_hold_only_the_workers_changes(tmp_path: Path):
     write("docs/changes/CHG-001-x/tasks/TASK-001.md")
 
     paths = sorted(p.replace("\\", "/") for p in _core_computed_changed_paths(tmp_path))
-    # The Change's own files are its bookkeeping (q0 run M03 20260921T215701Z:
-    # task files rewritten by `state` and coverage.yaml were demanded).
-    assert paths == [
-        "src/core.py",
-        "tests/test_core.py",
-    ]
+    assert paths == ["src/core.py", "tests/test_core.py"]
 
 
-def test_rewriting_the_frozen_red_oracle_does_not_produce_green(
-    tmp_path: Path, repo_root: Path
-):
-    """F4: Green was matched to Red by test *name* alone, so weakening the
-    assertion during Implement produced an authentic Green and an authentic
-    regression over a product nobody had changed. Red now freezes the bytes of
-    the test files it declared."""
-    from deltafuse.core.fsm import check_gate
-
+def test_rewriting_the_frozen_red_oracle_does_not_produce_green(tmp_path: Path, repo_root: Path):
+    """F4: Green was matched to Red by test *name* alone, so weakening the assertion during Implement
+    produced an authentic Green over a product nobody had changed. Red freezes the oracle."""
     builder = _decomposed(tmp_path, repo_root, "CHG-102")
     (tmp_path / "src").mkdir(exist_ok=True)
-    (tmp_path / "src" / "limiter.py").write_text(
-        "def cooldown():\n    return 0\n", encoding="utf-8"
-    )
+    (tmp_path / "src" / "core.py").write_text("def cooldown():\n    return 0\n", encoding="utf-8")
     oracle = (
         "import pathlib, sys\n"
         "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'src'))\n"
-        "from limiter import cooldown\n\n"
-        "assert cooldown() >= 30\n"
+        "from core import cooldown\n\n\n"
+        "def test_cooldown():\n    assert cooldown() >= 30\n"
     )
-    test_file = tmp_path / "tests" / "test_task-001.py"
-    test_file.parent.mkdir(parents=True, exist_ok=True)
-    test_file.write_text(oracle, encoding="utf-8")
-    argv = _run_file_cmd("tests/test_task-001.py")
-
-    red = run_evidence(
-        builder.change_dir,
-        phase="red",
-        task="TASK-001",
-        argv=argv,
-        changed_paths=["tests/test_task-001.py"],
-    )
+    test_file = _test(tmp_path, oracle)
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert red.payload["result"] == "expected-failure"
-    assert str(red.payload["red_oracle"]).startswith("sha256:")
+    assert red.payload["red_oracle_tests"]["tests"][0]["test"] == "test_cooldown"
     builder._core_advance("declared")
-    assert check_gate(builder.change_dir, "declared") == []
 
-    # The attack: rewrite the oracle instead of the product.
-    test_file.write_text(oracle.replace(">= 30", ">= 0"), encoding="utf-8")
-    green = run_evidence(
-        builder.change_dir,
-        phase="green",
-        task="TASK-001",
-        argv=argv,
-        changed_paths=["tests/test_task-001.py"],
-    )
+    test_file.write_text(oracle.replace(">= 30", ">= 0"), encoding="utf-8")  # rewrite the oracle, not the product
+    green = run_evidence(builder.change_dir, phase="green", task="TASK-001")
     assert not green.authentic
     assert any("frozen Red oracle" in e for e in green.errors), green.errors
+    assert any("frozen Red oracle" in e for e in check_gate(builder.change_dir, "implemented"))
 
-    errs = check_gate(builder.change_dir, "implemented")
-    assert any("frozen Red oracle" in e for e in errs), errs
-
-    # Restoring the declared oracle and fixing the product instead closes it.
     test_file.write_text(oracle, encoding="utf-8")
-    (tmp_path / "src" / "limiter.py").write_text(
-        "def cooldown():\n    return 30\n", encoding="utf-8"
-    )
-    honest = run_evidence(
-        builder.change_dir,
-        phase="green",
-        task="TASK-001",
-        argv=argv,
-        changed_paths=["tests/test_task-001.py", "src/limiter.py"],
-    )
-    assert not any("frozen Red oracle" in e for e in honest.errors), honest.errors
-    errs = check_gate(builder.change_dir, "implemented")
-    assert not any("frozen Red oracle" in e for e in errs), errs
-
-
-def test_the_timeout_comes_from_the_config_when_the_call_names_none(tmp_path: Path, repo_root: Path):
-    # A Maven build compiles the module before one test runs and outlasts the default 90 s;
-    # `workflow.evidence_timeout` sets it once for the product.
-    builder = _decomposed(tmp_path, repo_root, "CHG-031")
-    config = tmp_path / ".deltafuse" / "config.yaml"
-    data = yaml.safe_load(config.read_text(encoding="utf-8"))
-    data.setdefault("workflow", {})["evidence_timeout"] = 1
-    config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    runner = tmp_path / "tests" / "test_task-001.py"
-    runner.parent.mkdir(parents=True, exist_ok=True)
-    runner.write_text("import time\ntime.sleep(5)\n", encoding="utf-8")
-    outcome = run_evidence(builder.change_dir, phase="red", task="TASK-001",
-                           argv=_run_file_cmd("tests/test_task-001.py"), changed_paths=["tests/test_task-001.py"])
-    assert "timed out after 1s" in (outcome.payload.get("summary") or "") + " ".join(outcome.errors), outcome.payload
+    (tmp_path / "src" / "core.py").write_text("def cooldown():\n    return 30\n", encoding="utf-8")
+    honest = run_evidence(builder.change_dir, phase="green", task="TASK-001")
+    assert honest.authentic, honest.errors
+    assert not any("frozen Red oracle" in e for e in check_gate(builder.change_dir, "implemented"))

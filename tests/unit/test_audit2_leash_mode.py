@@ -13,14 +13,13 @@ from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
 def _to_implement_with_a_stray_commit(root, change) -> None:
     put(root, "tests/test_banner.py", ORACLE)
     run = [sys.executable, "tests/test_banner.py"]
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *run)
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
     cli("done", change)  # the declared gate
     assert commit(root, "declare", verify=True).returncode == 0
     put(root, "src/app.py", "BANNER = 'hello'\n")
     put(root, "src/existing.py", "X = 'outside TASK-001 allowed_paths'\n")
     commit(root, "stray")  # --no-verify
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *run, check=False)
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001", check=False)
 
 
 def test_control_done_refuses_a_stray_commit_under_enforce(product_at):

@@ -421,18 +421,10 @@ def _task_state(ctx: Ctx, task: str) -> str:
 
 
 def _implemented(ctx: Ctx, task: str) -> bool:
-    if proof_by_templates(ctx):
-        # 3.4 П3: no freshness of Green per task - the final suite run shows nothing broke (decision 5).
-        record = ctx.record("green", task)
-        return record is not None and record.get("schema_version") == 4 and record.get("result") == "passed"
-    phases = ("green", "regression") if ctx.route == "code" else ("green",)
-    for phase in phases:
-        record = ctx.record(phase, task)
-        if record is None or record.get("result") != "passed" or record.get("exit_code") != 0:
-            return False
-        if record.get("base_revision") != ctx.current_revision:
-            return False
-    return True
+    """3.4 П3: a Green the Core ran passed; no freshness per task - the final suite run shows nothing
+    broke (owner's decision 5)."""
+    record = ctx.record("green", task)
+    return record is not None and record.get("schema_version") == 4 and record.get("result") == "passed"
 
 
 def _red_errors(ctx: Ctx, task: str) -> list[str]:
@@ -495,21 +487,7 @@ def _write(ctx: Ctx, kind: str) -> str:
 
 def _evidence(ctx: Ctx, phase: str, task: str | None = None) -> str:
     flag = f" --task {task}" if task else ""
-    if ctx.cached("templates", lambda: _templates_declared(ctx)):
-        return f"deltafuse evidence {ctx.rel} --phase {phase}{flag}"  # 3.4 П3: the Core builds the command
-    return f"deltafuse evidence {ctx.rel} --phase {phase}{flag} -- <test command>"
-
-
-def _templates_declared(ctx: Ctx) -> bool:
-    from deltafuse.core.test_runs import configured
-
-    return configured(ctx.root)
-
-
-def proof_by_templates(ctx: Ctx) -> bool:
-    """The product declares `workflow.tests`: the Core runs its tests (3.4 П3), and the suite rows of the
-    table replace the per-task regression, the freshness of Green and the verification run."""
-    return bool(ctx.cached("templates", lambda: _templates_declared(ctx)))
+    return f"deltafuse evidence {ctx.rel} --phase {phase}{flag}"  # 3.4 П3: the Core builds the command
 
 
 def _runner(ctx: Ctx) -> Any:
@@ -607,7 +585,11 @@ def _open_tests(ctx: Ctx) -> Outcome | None:
 
     raw = config_section(ctx.root, "workflow").get("tests")
     if raw is None:
-        return None
+        current = ctx.state.current
+        if current is None or gate_index(current) < gate_index("decomposed"):
+            return None  # nothing runs a test before the baseline at `decomposed`
+        found = [missing_message(ctx.route)]
+        return human("blocked", "the product declares no test templates: " + found[0], errors=found)
     found = config_errors(raw)
     templates = templates_of(raw)
     if not found and templates is not None:
@@ -962,7 +944,7 @@ def _decomposed_baseline(ctx: Ctx) -> Outcome | None:
     "before" of a `preserves` task, the Change's timeouts, and a suite red before the Change stops it."""
     from deltafuse.core.test_runs import suite_failures
 
-    if not proof_by_templates(ctx) or ctx.route != "code" or _runner(ctx) is None:
+    if ctx.route != "code" or _runner(ctx) is None:
         return None
     record, waiting = _suite_outcome(
         ctx, role="baseline",
@@ -1063,31 +1045,12 @@ def _declared_paths(ctx: Ctx) -> Outcome | None:
 # --- implemented -------------------------------------------------------------------------------
 
 
-def _run_errors(ctx: Ctx, record: dict[str, Any], phase: str, label: str) -> list[str]:
-    from deltafuse.core.fsm import _ran_no_test, _runner_errors
-    from deltafuse.core.test_reports import suite_errors
-
-    if record.get("schema_version") == 4:
-        return []  # 3.4 П3: the Core ran it from the templates; green_record_errors judges the run
-    found: list[str] = [f"{label}: {e}" for e in _runner_errors(record, ctx.route, ctx.root)]
-    if record.get("result") != "passed":
-        found.append(f"{label}: {phase} evidence must have result 'passed' (got '{record.get('result')}')")
-    if record.get("exit_code") != 0:
-        found.append(f"{label}: {phase} evidence must have exit_code 0 (got {record.get('exit_code')})")
-    if ctx.route == "code":
-        found += _ran_no_test(record, f"{label}: {phase}")
-        if phase in ("regression", "verification"):
-            found += [f"{label}: {e}" for e in suite_errors(phase, record.get("command"), record.get("tests"), ctx.root)]
-    return found
-
-
 def _implement_tasks(ctx: Ctx) -> list[str]:
     return [tid for tid in ctx.tasks if ctx.task_state(tid) not in ("cancelled", "superseded", "blocked")]
 
 
 def _implement_do(ctx: Ctx, tid: str) -> list[str]:
-    phases = ("green", "regression") if ctx.route == "code" and not proof_by_templates(ctx) else ("green",)
-    return [*(_evidence(ctx, phase, tid) for phase in phases), _done(ctx)]
+    return [_evidence(ctx, "green", tid), _done(ctx)]
 
 
 def _implemented_green(ctx: Ctx) -> Outcome | None:
@@ -1100,13 +1063,10 @@ def _implemented_green(ctx: Ctx) -> Outcome | None:
     for tid in _implement_tasks(ctx):
         record = ctx.record("green", tid)
         instruction = f"Implement {tid}: change the product until the tests Red froze pass, and record Green"
-        if ctx.route == "code" and not proof_by_templates(ctx):
-            instruction += " and the full regression"
         if record is None:
             return missing(instruction, unit=tid, do=_implement_do(ctx, tid), task_path=ctx.task_rel(tid))
         label = f"green evidence '{tid}.yaml'"
-        found = _run_errors(ctx, record, "green", label)
-        found += [f"Gate implemented: {e}" for e in green_record_errors(
+        found = [f"Gate implemented: {e}" for e in green_record_errors(
             ctx.path / "evidence" / "red" / f"{tid}.yaml", ctx.path / "evidence" / "green" / f"{tid}.yaml",
             ctx.root, route=ctx.route, label=label)]
         if found:
@@ -1114,45 +1074,10 @@ def _implemented_green(ctx: Ctx) -> Outcome | None:
     return None
 
 
-def _implemented_regression(ctx: Ctx) -> Outcome | None:
-    if ctx.route != "code" or proof_by_templates(ctx):
-        return None  # 3.4 П3: one suite run per manifest (`implemented.suite`), not one per task
-    for tid in _implement_tasks(ctx):
-        record = ctx.record("regression", tid)
-        do = [_evidence(ctx, "regression", tid), _done(ctx)]
-        instruction = f"Record the full regression of {tid}"
-        if record is None:
-            return missing(instruction, unit=tid, do=do, task_path=ctx.task_rel(tid))
-        found = _run_errors(ctx, record, "regression", f"regression evidence '{tid}.yaml'")
-        if found:
-            return errors_of(found, instruction, unit=tid, do=do, task_path=ctx.task_rel(tid))
-    return None
-
-
-def _implemented_current(ctx: Ctx) -> Outcome | None:
-    if proof_by_templates(ctx):
-        return None  # 3.4 П3, owner's decision 5: no freshness of Green per task
-    phases = ("green", "regression") if ctx.route == "code" else ("green",)
-    for tid in _implement_tasks(ctx):
-        stale = [
-            phase for phase in phases
-            if ctx.record(phase, tid) is not None and ctx.record(phase, tid).get("base_revision") != ctx.current_revision
-        ]
-        if stale:
-            return missing(
-                f"The {' and '.join(stale)} evidence of {tid} predates later changes to the product or the "
-                "specification: record it again on the current tree",
-                unit=tid, do=[*(_evidence(ctx, phase, tid) for phase in stale), _done(ctx)],
-                task_path=ctx.task_rel(tid),
-            )
-    return None
-
-
 def _implemented_paths(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import _validate_evidence_changed_paths_contract
 
     found = _validate_evidence_changed_paths_contract(ctx.path, "green", route=ctx.route)
-    found += _validate_evidence_changed_paths_contract(ctx.path, "regression", route=ctx.route)
     return errors_of(found, "keep Implement's writes inside the tasks' paths")
 
 
@@ -1176,7 +1101,7 @@ def frozen_test_errors(ctx: Ctx, record: dict[str, Any]) -> list[str]:
 def _suite_requirement(ctx: Ctx, gate: str) -> Outcome | None:
     from deltafuse.core.test_runs import suite_failures
 
-    if not proof_by_templates(ctx) or ctx.route != "code" or _runner(ctx) is None:
+    if ctx.route != "code" or _runner(ctx) is None:
         return None
     record, waiting = _suite_outcome(
         ctx, role="run",
@@ -1204,42 +1129,6 @@ def _converged_suite(ctx: Ctx) -> Outcome | None:
 
 
 # --- converged ---------------------------------------------------------------------------------
-
-
-def _converged_run(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import verification_coverage_errors, verification_verdict
-
-    if proof_by_templates(ctx):
-        return None  # 3.4 П3: `converged.suite` - the suite record of the gate's manifest
-    if verification_verdict(ctx.path) not in (None, "converged") and (ctx.path / "verification.md").is_file():
-        return None  # Verify recorded a gap or not-reproduced: `converged.outcome` halts for the human
-    record = ctx.record("verification")
-    do = [_evidence(ctx, "verification").replace(" -- <test command>", " -- <full test command>"), _done(ctx)]
-    if record is None:
-        return missing("Verify: run the whole suite and record it", do=do)
-    found: list[str] = []
-    if record.get("exit_code") != 0:
-        found.append(f"verification evidence must have exit_code 0 (got {record.get('exit_code')})")
-    if ctx.route == "code":
-        from deltafuse.core.fsm import _ran_no_test, _runner_errors
-        from deltafuse.core.test_reports import suite_errors
-
-        found += [f"evidence/verification/run.yaml: {e}" for e in _runner_errors(record, ctx.route, ctx.root)]
-        found += _ran_no_test(record, "evidence/verification/run.yaml: verification")
-        found += [f"evidence/verification/run.yaml: {e}"
-                  for e in suite_errors("verification", record.get("command"), record.get("tests"), ctx.root)]
-        found += verification_coverage_errors(ctx.path)
-    phases = ("green", "regression") if ctx.route == "code" else ("green",)
-    stale = ["evidence/verification/run.yaml"] if record.get("base_revision") != ctx.current_revision else []
-    stale += [
-        f"evidence/{phase}/{tid}.yaml" for tid in _implement_tasks(ctx) for phase in phases
-        if ctx.record(phase, tid) is not None and ctx.record(phase, tid).get("base_revision") != ctx.current_revision
-    ]
-    found += [
-        f"{rel}: stale evidence: it was recorded on another tree than the current one; a later change moved the "
-        "tree - restore it, or record it again on the current tree" for rel in stale
-    ]
-    return errors_of(found, "record verification again", do=do)
 
 
 def _converged_outcome(ctx: Ctx) -> Outcome | None:
@@ -1366,10 +1255,6 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
     ),
     "implemented": (
         _r("implemented.green", "implemented", "worker", "task", "an authentic Green per task", _implemented_green),
-        _r("implemented.regression", "implemented", "worker", "task", "a regression per task (route code)",
-           _implemented_regression),
-        _r("implemented.current", "implemented", "worker", "task", "Green and regression on the current tree",
-           _implemented_current),
         _r("implemented.paths", "implemented", "worker", None, "Implement's paths", _implemented_paths),
         _r("implemented.spec", "implemented", "worker", None, "the accepted specification stands",
            _spec_requirement("implemented")),
@@ -1379,7 +1264,6 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
            _core_requirement),
     ),
     "converged": (
-        _r("converged.run", "converged", "worker", None, "a full verification run", _converged_run),
         _r("converged.suite", "converged", "core", None, "the suite on the gate's tree passes", _converged_suite),
         _r("converged.outcome", "converged", "worker", None, "verification.md records `converged`",
            _converged_outcome),
@@ -1487,6 +1371,8 @@ def check_gate(change_dir: Path | str, gate: str, *, human: bool = True) -> list
             continue
         if not human and answer.owner == "human":
             continue
+        if answer.owner == "core" and answer.outcome is not None and answer.outcome.act is not None:
+            continue  # 3.4 П3: the Core does it itself (the whole suite) in the `done` that records the gate
         outcome = answer.outcome
         assert outcome is not None
         unit = f" ({outcome.unit})" if outcome.unit else ""

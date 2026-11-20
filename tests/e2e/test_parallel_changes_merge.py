@@ -22,7 +22,9 @@ from deltafuse.core import receipts
 from deltafuse.core.installer import install
 from tests.fixtures.leash_walk import REPO_ROOT, cli, commit, env, git, leash, put, set_workflow, write
 
-RUN = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+# The human's test templates: the Core runs the tests itself (3.4 П3).
+TESTS = {"kind": "pytest", "suite": f"{Path(sys.executable).as_posix()} -m pytest tests -q",
+         "select": f"{Path(sys.executable).as_posix()} -m pytest {{tests}}"}
 CATALOG = {"schema_version": 3, "domains": {"system": {"summary": "Core system", "capabilities": {
     name: {"summary": f"Part {name}", "spec": [f"docs/spec/{name}.md"], "code_roots": ["src"]}
     for name in ("alpha", "beta", "gamma")}}}}
@@ -33,12 +35,13 @@ def _base(root: Path) -> str:
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "core.autocrlf", "false")
     install(target_dir=root, framework_root=REPO_ROOT)
-    set_workflow(root, leash="enforce")
+    set_workflow(root, leash="enforce", tests=TESTS)
     install(target_dir=root, framework_root=REPO_ROOT)  # the enforce hook
     for name in ("alpha", "beta", "gamma"):
         put(root, f"docs/spec/{name}.md", f"# {name}\n\n## REQ-01\n\nThe system MUST have {name}.\n")
     put(root, "docs/spec/_capabilities.yaml", yaml.safe_dump(CATALOG, sort_keys=False))
     put(root, "src/existing.py", "X = 1\n")
+    put(root, "tests/test_existing.py", "def test_existing():\n    assert True\n")
     gitignore = root / ".gitignore"
     gitignore.write_text(gitignore.read_text(encoding="utf-8") + "__pycache__/\n*.pyc\n.pytest_cache/\n",
                          encoding="utf-8", newline="\n")
@@ -93,7 +96,7 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None) -> Path:
     put(root, f"tests/test_{part}.py",
         f"from pathlib import Path\n\n\ndef test_{part}():\n"
         f"    assert Path('src/{part}.py').is_file() and 'OFFER' in Path('src/{part}.py').read_text()\n")
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *RUN, f"tests/test_{part}.py")
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
     cli("done", change)  # the declared gate
     step("declared")
     return change
@@ -102,12 +105,10 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None) -> Path:
 def _to_archive(root: Path, change: Path, part: str, *, label=None) -> Path:
     step = label or (lambda stage: None)
     put(root, f"src/{part}.py", f"OFFER = '{part}'\n")
-    cli("evidence", change, "--phase", "green", "--task", "TASK-001", "--", *RUN, f"tests/test_{part}.py")
-    cli("evidence", change, "--phase", "regression", "--task", "TASK-001", "--", *RUN, "tests")
-    cli("done", change)  # the implemented gate
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
+    cli("done", change)  # the implemented gate: the Core runs the whole suite in it
     step("implemented")
     put(root, f"{change.relative_to(root).as_posix()}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
-    cli("evidence", change, "--phase", "verification", "--", *RUN, "tests")
     cli("done", change)  # the converged gate: the Change goes to the archive (3.4 П9)
     return next((root / "docs" / "archive" / "changes").glob(f"*-{change.name}"))
 
@@ -210,7 +211,7 @@ def test_active_changes_merge_mid_implement_and_both_go_on(tmp_path: Path):
     for change_id, part in (("CHG-002", "alpha"), ("CHG-003", "beta")):
         put(root, f"src/{part}.py", f"OFFER = '{part}'\n")
         change = root / "docs" / "changes" / change_id
-        cli("evidence", change, "--phase", "green", "--task", "TASK-001", "--", *RUN, f"tests/test_{part}.py")
+        cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     _chains_intact(root)
     from deltafuse.core.gates import fold
 

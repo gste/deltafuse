@@ -65,6 +65,14 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
             "core": {"summary": "Core capability", "spec": ["docs/spec/core.md"], "code_roots": ["src"]},
         }}},
     }, sort_keys=False), encoding="utf-8")
+    from tests.fixtures.evidence_kit import pytest_templates
+
+    config = root / ".deltafuse" / "config.yaml"
+    data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    data["workflow"]["tests"] = pytest_templates("tests")  # the Core runs the tests itself (3.4 П3)
+    config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    (root / "tests").mkdir(exist_ok=True)
+    (root / "tests" / "test_start.py").write_text("def test_start():\n    assert True\n", encoding="utf-8")
     git(root, "init", "-q")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "baseline")
@@ -129,14 +137,13 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     oracle = root / "tests" / "test_banner.py"
     oracle.parent.mkdir(parents=True, exist_ok=True)
     oracle.write_text(
-        "from pathlib import Path\n"
-        "assert 'BANNER' in Path('src/app.py').read_text(encoding='utf-8') if Path('src/app.py').is_file() else False, 'no banner'\n",
+        "from pathlib import Path\n\n\ndef test_banner():\n"
+        "    assert 'BANNER' in Path('src/app.py').read_text(encoding='utf-8') if Path('src/app.py').is_file() else False, 'no banner'\n",
         encoding="utf-8",
     )
-    run = [sys.executable, "tests/test_banner.py"]
-    _cli(capsys, "evidence", str(change), "--phase", "red", "--task", "TASK-001", "--", *run)
+    _cli(capsys, "evidence", str(change), "--phase", "red", "--task", "TASK-001")
     red = yaml.safe_load((change / "evidence" / "red" / "TASK-001.yaml").read_text(encoding="utf-8"))
-    assert red["changed_paths"] == ["tests/test_banner.py"]
+    assert red["test_files"] == ["tests/test_banner.py"] and red["red"] == "authentic"
     _cli(capsys, "done", str(change))
     _step_done(root, capsys, "declare")
 
@@ -144,9 +151,8 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     assert _selected(root)["skill"] == "implement"
     (root / "src").mkdir(exist_ok=True)
     (root / "src" / "app.py").write_text("BANNER = 'hello'\n", encoding="utf-8")
-    for phase in ("green", "regression"):
-        _cli(capsys, "evidence", str(change), "--phase", phase, "--task", "TASK-001", "--", *run)
-    _cli(capsys, "done", str(change))
+    _cli(capsys, "evidence", str(change), "--phase", "green", "--task", "TASK-001")
+    _cli(capsys, "done", str(change))  # the Core runs the whole suite on this tree, then records the gate
     _step_done(root, capsys, "implement")
 
     # Verify: the report, the Change-level run; coverage is the Core's.
@@ -154,12 +160,14 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     (change / "verification.md").write_text(
         "# Change Verification\n\n- Outcome: `converged`\n", encoding="utf-8"
     )
-    _cli(capsys, "evidence", str(change), "--phase", "verification", "--", *run)
-    ownership = yaml.safe_load((change / "evidence" / "verification" / "run.yaml").read_text(encoding="utf-8"))["ownership"]
-    assert ownership["measurable"] is True and ownership["unrouted"] == {}, ownership
     _cli(capsys, "done", str(change))  # the converged gate, then the archive (3.4 П9)
     assert not change.exists()
     [archived] = (root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")
+    from deltafuse.core.receipts import records
+
+    [converged] = [r for r in records(archived) if r["kind"] == "gate" and r["act"]["gate"] == "converged"]
+    ownership = converged["act"]["ownership"]  # 3.4 П3: it was in the verification record
+    assert ownership["measurable"] is True and ownership["unrouted"] == {}, ownership
     claim = yaml.safe_load((archived / "coverage.yaml").read_text(encoding="utf-8"))["claims"]["CR-001"]
     assert claim["evidence"]["green"] == "evidence/green/TASK-001.yaml"
     _step_done(root, capsys, "verify")

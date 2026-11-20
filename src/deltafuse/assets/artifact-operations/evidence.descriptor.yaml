@@ -13,11 +13,24 @@ core_owned_fields:
   - command
   - exit_code
   - result
-  - failure_category
+  - red
+  - refused
+  - test_files
+  - tests
+  - product_changed
+  - role
+  - tests_digest
+  - duration_s
+  - timeout
+  - expected
+  - unexpected
   - summary
   - changed_paths
   - spec_status
   - base_revision
+  - tree
+  - red_oracle_tests
+  - red_oracle
   - recorded_by
   - recorded_sha256
 initial_defaults: {}

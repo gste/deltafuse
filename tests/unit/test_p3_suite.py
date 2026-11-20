@@ -62,7 +62,7 @@ def test_two_tasks_run_the_whole_suite_twice(tmp_path: Path, repo_root: Path):
     _implement(tmp_path, change, "TASK-001", "return a + b")
     _implement(tmp_path, change, "TASK-002", "return a - b")
     ctx = gates.Ctx(change)
-    assert gates._implemented_regression(ctx) is None and gates._implemented_current(ctx) is None
+    assert "implemented.regression" not in [r.id for r in gates.requirements("implemented")]  # step 7
     _act(gates._implemented_suite(ctx))
     assert gates._implemented_suite(gates.Ctx(change)) is None
     assert gates._converged_suite(gates.Ctx(change)) is None  # the same tree: no new run

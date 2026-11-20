@@ -132,7 +132,7 @@ def test_the_cli_takes_no_command(tmp_path: Path, repo_root: Path):
 
 
 def test_a_product_without_templates_is_told_what_the_human_adds(tmp_path: Path, repo_root: Path):
-    builder = product(tmp_path, repo_root)
+    builder = product(tmp_path, repo_root, workflow={"tests": None})
     with pytest.raises(EvidenceRunError, match="workflow.tests"):
         _red(builder.change_dir)
 

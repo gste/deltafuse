@@ -142,48 +142,57 @@ def test_coverage_schema_validation(registry: SchemaRegistry):
     assert registry.validate("coverage", with_unknown) == []
 
 def test_evidence_schema_validation(registry: SchemaRegistry):
+    """Schema 4 (3.4 П3): what the Core's own run of the tests says."""
     valid_evidence = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": "CHG-001",
         "task": "TASK-001",
         "phase": "red",
         "timestamp": "2026-09-04T12:00:00Z",
-        "command": "pytest tests/test_auth.py",
+        "command": "python -m pytest tests/test_auth.py",
         "exit_code": 1,
         "result": "expected-failure",
-        "failure_category": "behavioral-mismatch",
+        "red": "authentic",
         "summary": "Test failed with AssertionError as expected",
         "changed_paths": ["tests/test_auth.py"],
-        "spec_status": "unchanged"
+        "spec_status": "unchanged",
+        "tests": {"source": "pytest", "failed": ["tests.test_auth::test_x"],
+                  "cases": [{"id": "tests.test_auth::test_x", "red": "assertion"}]},
     }
     assert registry.validate("evidence", valid_evidence) == []
+    assert registry.validate("evidence", {**valid_evidence, "failure_category": "behavioral-mismatch"})
+    assert registry.validate("evidence", {**valid_evidence, "schema_version": 3})
 
     already_green = dict(valid_evidence)
     already_green["exit_code"] = 0
     already_green["result"] = "already-green"
+    already_green["red"] = "already-green"
     already_green["summary"] = "Public oracle already passes"
     assert registry.validate("evidence", already_green) == []
 
-    # Regression phase requires task
-    valid_regression = {
-        "schema_version": 3,
+    # A suite run takes no task and needs its tree's revision
+    valid_suite = {
+        "schema_version": 4,
         "change": "CHG-001",
-        "task": "TASK-001",
-        "phase": "regression",
+        "task": None,
+        "phase": "suite",
         "timestamp": "2026-09-04T12:00:00Z",
-        "command": "pytest tests/",
+        "command": "python -m pytest",
         "exit_code": 0,
         "result": "passed",
-        "summary": "Regression suite passed",
-        "changed_paths": ["src/auth.py"],
+        "role": "baseline",
+        "summary": "Suite passed",
         "spec_status": "unchanged",
+        "expected": [],
+        "unexpected": [],
         "base_revision": "sha256:" + ("0" * 64),
     }
-    assert registry.validate("evidence", valid_regression) == []
+    assert registry.validate("evidence", valid_suite) == []
 
-    missing_revision = dict(valid_regression)
+    missing_revision = dict(valid_suite)
     del missing_revision["base_revision"]
     assert len(registry.validate("evidence", missing_revision)) > 0
+    assert registry.validate("evidence", {**valid_suite, "phase": "regression", "task": "TASK-001"})
 
 def test_decision_schema_validation(registry: SchemaRegistry):
     valid_decision = {

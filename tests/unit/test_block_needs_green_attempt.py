@@ -31,7 +31,7 @@ def _declared(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     test_file.parent.mkdir(parents=True, exist_ok=True)
     test_file.write_text("def test_feature():\n    assert 1 == 2\n", encoding="utf-8")
     red = run_evidence(
-        builder.change_dir, phase="red", task="TASK-001", argv=PYTEST, changed_paths=["tests/test_task-001.py"]
+        builder.change_dir, phase="red", task="TASK-001"
     )
     assert red.payload["result"] == "expected-failure"
     builder._core_advance("declared")
@@ -57,7 +57,7 @@ def test_blocking_before_any_green_is_refused_and_names_the_green_step(tmp_path:
 
 def test_a_failed_green_the_core_recorded_lets_the_worker_block(tmp_path: Path, repo_root: Path):
     builder = _declared(tmp_path, repo_root)
-    green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=PYTEST)
+    green = run_evidence(builder.change_dir, phase="green", task="TASK-001")
     assert green.payload["result"] == "failed" and not green.authentic
     data, code = _block(builder)
     assert code == 0 and data["recorded"] == ["blocked TASK-001"]
@@ -75,7 +75,7 @@ def test_a_hand_written_or_older_green_does_not_count(tmp_path: Path, repo_root:
     assert code == 1 and data["recorded"] == [] and not _blocked(builder)
 
     # A Green the Core stamped, but older than the Red it would answer.
-    run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=PYTEST)
+    run_evidence(builder.change_dir, phase="green", task="TASK-001")
     red_file = builder.change_dir / "evidence" / "red" / "TASK-001.yaml"
     red = yaml.safe_load(red_file.read_text(encoding="utf-8"))
     green = yaml.safe_load(green_file.read_text(encoding="utf-8"))

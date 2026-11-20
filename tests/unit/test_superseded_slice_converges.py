@@ -44,22 +44,19 @@ def _two_slices(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
 
 
 def _implement_task_2(b: MockChangeBuilder, tmp_path: Path) -> None:
-    red2 = run_evidence(b.change_dir, phase="red", task="TASK-002", argv=pytest_argv("tests/test_limiter.py"),
-                        changed_paths=["tests/test_limiter.py"])
+    red2 = run_evidence(b.change_dir, phase="red", task="TASK-002")
     assert red2.authentic, red2.errors
     assert check_gate(b.change_dir, "declared") == []
     b._core_advance("declared")
     write(tmp_path / "src/limiter.py", "def cooldown():\n    return 30\n\n\ndef burst():\n    return 5\n")
-    green = run_evidence(b.change_dir, phase="green", task="TASK-002", argv=pytest_argv("tests/test_limiter.py"), changed_paths=PATHS)
-    reg = run_evidence(b.change_dir, phase="regression", task="TASK-002", argv=pytest_argv(), changed_paths=PATHS)
-    assert green.authentic and reg.authentic, (green.errors, reg.errors)
+    green = run_evidence(b.change_dir, phase="green", task="TASK-002")
+    assert green.authentic, green.errors
     assert check_gate(b.change_dir, "implemented") == []
     b._core_advance("implemented")
 
 
 def _supersede_task_1(b: MockChangeBuilder) -> None:
-    red1 = run_evidence(b.change_dir, phase="red", task="TASK-001", argv=pytest_argv("tests/test_met.py"),
-                        changed_paths=["tests/test_met.py"])
+    red1 = run_evidence(b.change_dir, phase="red", task="TASK-001")
     assert red1.payload["result"] == "already-green"
     # 3.4 П9: superseded by that fact - an already-green Red on a task that changes no requirement.
     from deltafuse.core.gates import Ctx
@@ -71,7 +68,7 @@ def test_a_slice_whose_only_task_is_superseded_converges(tmp_path: Path, repo_ro
     b = _two_slices(tmp_path, repo_root)
     _supersede_task_1(b)
     _implement_task_2(b, tmp_path)
-    ver = run_evidence(b.change_dir, phase="verification", argv=pytest_argv(), changed_paths=PATHS)
+    ver = run_evidence(b.change_dir, phase="suite")  # 3.4 П3: the whole suite on the tree, the gate's record
     assert ver.authentic, ver.errors
     write(b.change_dir / "verification.md", "# Verification\n\n- Outcome: `converged`\n")
     assert coverage_claim_errors(b.change_dir, "code") == []
@@ -89,8 +86,8 @@ def test_the_superseded_tasks_test_must_still_pass_in_verification(tmp_path: Pat
     _implement_task_2(b, tmp_path)
     # Implement broke the behaviour the superseded task's test pins.
     write(tmp_path / "src/limiter.py", "def cooldown():\n    return 30\n\n\ndef burst():\n    return 4\n")
-    ver = run_evidence(b.change_dir, phase="verification", argv=pytest_argv(), changed_paths=PATHS)
-    assert not ver.authentic
+    ver = run_evidence(b.change_dir, phase="suite")
+    assert not ver.authentic and ver.payload["unexpected"] == ["tests.test_met::test_burst"]
     write(b.change_dir / "verification.md", "# Verification\n\n- Outcome: `converged`\n")
     assert check_gate(b.change_dir, "converged")
 

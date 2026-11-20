@@ -38,7 +38,6 @@ from deltafuse.core.integrity import (
 from deltafuse.core import manifest as manifest_module
 from deltafuse.core.receipts import TERMINAL_STATUSES
 from deltafuse.core.schemas import SchemaRegistry
-from deltafuse.core.test_reports import no_test_error, no_test_ran, suite_errors
 
 def find_repo_root(start_path: Path) -> Path:
     """Finds repository root by searching upward for .deltafuse or docs directory."""
@@ -387,11 +386,6 @@ def _validate_package(
                 stamp_err = evidence_stamp_error(ev_data, repo_root)
                 if stamp_err:
                     errors.append(f"{rel_ev}: {stamp_err}")
-                # Audit 2026-11-16 (df-gates #2, df-evidence #6): the record is written even when
-                # `deltafuse evidence` refused its command, so the gate asks again whether the
-                # runner was authorized and whether it is one that reports the tests it ran.
-                if judge_runs:
-                    errors.extend(f"{rel_ev}: {e}" for e in _runner_errors(ev_data, route, repo_root))
 
                 rel_path = ev_file.relative_to(evidence_dir)
                 parent_phase_dir = rel_path.parts[0] if len(rel_path.parts) > 1 else None
@@ -412,107 +406,34 @@ def _validate_package(
                 if ev_task:
                     if ev_task not in existing_task_ids:
                         errors.append(f"{rel_ev}: references nonexistent task '{ev_task}'")
-                elif phase in {"red", "green", "regression"}:
+                elif phase in {"red", "green"}:
                     errors.append(f"{rel_ev}: missing required 'task' field for phase '{phase}'")
 
                 # Phase directory alignment (T1)
-                if parent_phase_dir in {"red", "green", "regression", "verification"}:
+                if parent_phase_dir in {"red", "green", "suite"}:
                     if phase != parent_phase_dir:
                         errors.append(
                             f"{rel_ev}: phase mismatch (file in '{parent_phase_dir}/' has phase '{phase}')"
                         )
 
-                if not judge_runs:
-                    continue
-                # Phase-specific result & exit_code rules (T2)
-                if phase == "red":
-                    errors.extend(f"{rel_ev}: {e}" for e in _red_record_rules(ev_data, route, repo_root))
-                elif phase in {"green", "regression"}:
-                    if result != "passed":
-                        errors.append(
-                            f"{rel_ev}: {phase} evidence must have result 'passed' (got '{result}')"
-                        )
-                    if exit_code != 0:
-                        errors.append(
-                            f"{rel_ev}: {phase} evidence must have exit_code 0 (got {exit_code})"
-                        )
-                elif phase == "verification":
-                    if exit_code != 0:
-                        errors.append(
-                            f"{rel_ev}: verification evidence must have exit_code 0 (got {exit_code})"
-                        )
-                if phase in {"green", "regression", "verification"} and route == "code":
-                    # The record is written even when `deltafuse evidence` refused it,
-                    # so the gate asks again whether the run ran any test.
-                    errors.extend(_ran_no_test(ev_data, f"{rel_ev}: {phase}"))
-                if phase in {"regression", "verification"} and route == "code":
-                    # Audit 2026-11-16 (df-evidence #4): a failing test with exit 0 (`-fn`, an
-                    # exitstatus hook) or a run narrowed to part of the suite is no regression.
-                    errors.extend(
-                        f"{rel_ev}: {e}"
-                        for e in suite_errors(phase, ev_data.get("command"), ev_data.get("tests"), repo_root)
-                    )
-
-                if phase in {"green", "regression", "verification"}:
-                    recorded = ev_data.get("base_revision")
-                    if current is None:
-                        current = manifest_module.base_revision(repo_root)
-                    if not recorded:
-                        errors.append(
-                            f"{rel_ev}: missing base_revision; Green/regression/verification "
-                            f"must stamp the content hash of {product_layout(repo_root).describe()}"
-                        )
-                    elif recorded != current:
-                        rerun = (
-                            f"deltafuse evidence <change> --phase {phase} --task {ev_file.stem}"
-                            if phase != "verification"
-                            else "deltafuse evidence <change> --phase verification"
-                        )
-                        errors.append(
-                            f"{rel_ev}: stale evidence: base_revision '{recorded}' does not "
-                            f"match the current tree '{current}' of {product_layout(repo_root).describe()}; "
-                            f"a later change moved the tree - re-run it on the current tree: {rerun}"
-                        )
+                # 3.4 П3: what a run proves - Red per test, Green on the frozen tests, the suite per tree - is
+                # judged by the gates' requirements (`declared.red`, `implemented.*`), not here.
             except Exception as ex:
                 errors.append(f"{rel_ev} parsing error: {ex}")
 
     return errors, loaded_route
 
 
-def _red_record_rules(ev_data: dict[str, Any], route: str, repo_root: Path) -> list[str]:
-    """What makes a Red record's own content evidence: its result, exit code and category."""
-    errors: list[str] = []
-    result = ev_data.get("result")
-    exit_code = ev_data.get("exit_code")
-    if result not in {"expected-failure", "not-reproduced", "already-green"}:
-        errors.append(
-            "red evidence must have result "
-            f"'expected-failure', 'not-reproduced', or 'already-green' (got '{result}')"
-        )
-    if result == "already-green":
-        if exit_code != 0:
-            errors.append(f"already-green evidence must have exit_code 0 (got {exit_code})")
-    elif exit_code == 0 and result != "not-reproduced":
-        errors.append("red evidence must have non-zero exit_code (got 0)")
-    if result == "expected-failure" and route == "code":
-        category = ev_data.get("failure_category")
-        if category != "behavioral-mismatch":
-            errors.append(
-                "red expected-failure must have failure_category 'behavioral-mismatch' "
-                f"(got '{category}')" + _red_category_hint(ev_data)
-            )
-    return errors
-
-
-def red_v4_errors(record: dict[str, Any]) -> list[str]:
+def red_v4_errors(record: dict[str, Any], route: str = "code") -> list[str]:
     """A schema-4 Red (3.4 П3, section 2.4): the Core ran the task's tests and judged each one. Authentic
     when its verdict is `authentic` (at least one test failed on an assertion or in the product, none was
     refused) or `already-green`; the refusal reasons the run recorded are said again."""
     result, word = record.get("result"), record.get("red")
-    if result == "already-green" and word == "already-green":
-        return []
-    if result == "expected-failure" and word == "authentic" and _record_test_list(record, "failed"):
-        return []
+    if result in ("already-green", "not-reproduced"):
+        return []  # an observation the gates read on their own (`declared.contradiction`, the close)
+    if result == "expected-failure" and word == "authentic" and (
+            _record_test_list(record, "failed") or route in ("docs", "ops")):
+        return []  # a docs/ops check file reports no test: its exit code is the verdict
     why = [str(e) for e in record.get("refused") or []]
     return [f"the Core's run of the task's tests was not a Red (`{word}`)" + (": " + "; ".join(why) if why else "")]
 
@@ -533,8 +454,8 @@ def declared_red_errors(change_path: Path, task_id: str, repo_root: Path) -> lis
     red_file = Path(change_path) / rel
     record = _load_mapping(red_file)
     record_red = (
-        f"record Red with `deltafuse evidence {Path(change_path).as_posix()} --phase red --task {task_id} "
-        "-- <test command>` until the Core calls it authentic, then `deltafuse done <change-dir>`"
+        f"record Red with `deltafuse evidence {Path(change_path).as_posix()} --phase red --task {task_id}` "
+        "until the Core calls it authentic, then `deltafuse done <change-dir>`"
     )
     if record is None:
         return [f"task {task_id} cannot be declared: it has no Red record ({rel}); {record_red}"]
@@ -545,36 +466,16 @@ def declared_red_errors(change_path: Path, task_id: str, repo_root: Path) -> lis
         errors.append(stamp)
     if record.get("phase") != "red" or record.get("task") != task_id:
         errors.append(f"the record is not a Red of {task_id}")
-    if record.get("schema_version") == 4:
-        errors.extend(red_v4_errors(record))
+    if record.get("schema_version") != 4:
+        errors.append("the record was not written by this Core's own run of the task's tests (schema 4, 3.4 П3)")
     else:
-        errors.extend(_runner_errors(record, route, repo_root))
-        errors.extend(_red_record_rules(record, route, repo_root))
+        errors.extend(red_v4_errors(record, route))
     errors.extend(
         _validate_evidence_changed_paths_contract(change_path, "red", route=route, only_file=red_file.name)
     )
     if not errors:
         return []
     return [f"task {task_id} cannot be declared: its Red record is not authentic - {'; '.join(errors)}; {record_red}"]
-
-
-def _runner_errors(record: dict[str, Any], route: str, repo_root: Path) -> list[str]:
-    """Why a record's command could not have been evidence: an unauthorized runner, or a bare
-    interpreter on a product whose tests run under a runner that reports them."""
-    from deltafuse.core.runners import report_less_runner_error, runner_is_authorized
-    from deltafuse.core.test_reports import _command_argv
-
-    argv = _command_argv(record.get("command"))
-    errors: list[str] = []
-    if not runner_is_authorized(argv, route=route, product_root=repo_root):
-        errors.append(
-            f"command {argv[:3]} is not an authorized runner for route '{route}', so the record is "
-            "not evidence; record it again with the product's test runner (workflow.test_commands)"
-        )
-    report_less = report_less_runner_error(argv, route=route, product_root=repo_root)
-    if report_less:
-        errors.append(report_less)
-    return errors
 
 
 def _load_mapping(path: Path) -> dict[str, Any] | None:
@@ -838,91 +739,10 @@ def frozen_oracle_errors(red_file: Path, repo_root: Path, label: str) -> list[st
     ]
 
 
-def isolation_errors(red_file: Path, green_file: Path, label: str) -> list[str]:
-    """The frozen tests must pass on their own, not only inside the Worker's run.
-
-    The freeze holds the oracle's source fixed, but a new test in the same file
-    can still change what it sees at run time - patch the product module, fill
-    a cache - and a command-line option can load a plugin that does. So Green
-    also runs the frozen tests alone (evidence `oracle_isolation`), and a Green
-    whose runner reported tests but carries no isolated run was not recorded
-    by this Core, or skipped it.
-    """
-    from deltafuse.core.oracle import frozen_test_ids
-
-    red = _load_record(red_file)
-    green = _load_record(green_file)
-    frozen = red.get("red_oracle_tests")
-    if not isinstance(frozen, dict) or frozen.get("version") is None:
-        return []
-    if not frozen_test_ids(frozen, _record_test_list(red, "failed")):
-        return []
-    isolation = green.get("oracle_isolation")
-    if not isinstance(isolation, dict):
-        if isinstance(green.get("tests"), dict) and green.get("exit_code") == 0:
-            return [
-                f"{label} has no isolated run of the frozen Red tests: record Green again with "
-                "`deltafuse evidence --phase green`, which runs them on their own"
-            ]
-        return []
-    not_passing = [str(t) for t in isolation.get("not_passing") or []]
-    if not not_passing:
-        return []
-    if not _record_tests(green, "passed") & set(not_passing):
-        # Green's own run did not pass them either (it ran other tests), so
-        # nothing "helped" them - they simply do not pass yet.
-        return [
-            f"the frozen Red tests behind {label} do not pass: {not_passing[:5]} - neither "
-            "Green's own run nor the run of those tests alone passed them. Make the product "
-            "pass the tests Red recorded, and record Green over them"
-        ]
-    return [
-        f"the frozen Red tests behind {label} do not pass on their own: {not_passing[:5]}. "
-        "They passed in the full run only because something else in it made them pass - a "
-        "test that patches the product or leaves state behind, or an option on the command "
-        "line. Make the product pass them by itself"
-    ]
-
-
-def green_coverage_errors(red_file: Path, green_file: Path, label: str) -> list[str]:
-    """Green must have passed the tests Red saw fail - checked here, not only when recorded.
-
-    `green_covers_red` ran when the Green evidence was written, and the record
-    is written even when that check fails, so a Green over a different test
-    closed this gate. The isolated run covers Reds frozen per test; a JVM Red
-    (frozen per file, no isolated run) had nothing else.
-    """
-    red = _load_record(red_file)
-    green = _load_mapping(green_file)
-    if green is None or red.get("result") != "expected-failure":
-        return []
-    failed = _record_test_list(red, "failed")
-    if not failed:
-        return []
-    if no_test_ran(*_run_of(green)):
-        return []  # the evidence check names it, and why: this run ran no test
-    if not isinstance(green.get("tests"), dict):
-        return [
-            f"{label} has no runner report, so it does not show the tests Red recorded as failing "
-            f"now passing ({failed[:5]}); record Green with the runner Red used"
-        ]
-    passed = _record_tests(green, "passed")
-    missing = [t for t in failed if t not in passed]
-    if not missing:
-        return []
-    return [
-        f"{label} did not pass the tests Red recorded as failing: {missing[:5]}. Run the "
-        "Red tests in Green and make the product pass them"
-    ]
-
-
 def change_test_ids(change_path: Path) -> set[str]:
-    """The tests a Change's own records name: what its verification must pass.
-
-    Red's failing tests of every task not cancelled, the already-passing tests of a
-    superseded task (its test stays as regression), and every regression run's passing
-    tests.
-    """
+    """The tests a Change's own records name: what its final suite run must pass (3.4 П3,
+    `implemented.suite`). Red's failing tests of every task not cancelled, and the already-passing
+    tests of a superseded task (its test stays in the suite)."""
     from deltafuse.core.gates import closed_tasks
 
     closed = closed_tasks(change_path)
@@ -935,77 +755,37 @@ def change_test_ids(change_path: Path) -> set[str]:
         ids |= _record_tests(red, "failed")
         if closed.get(tid) == "superseded":
             ids |= _record_tests(red, "passed")
-        ids |= _record_tests(_load_record(change_path / "evidence" / "regression" / f"{tid}.yaml"), "passed")
     return ids
 
 
-def verification_coverage_errors(change_path: Path) -> list[str]:
-    """Verification must run and pass every test the Change's records name.
-
-    Gemma 31B shakedown cls-g31p2-m02 (2026-10-04): with `tests/test_stats.py` still
-    failing, the Worker left that file out of the verification command, the run exited 0,
-    and the converged gate closed. The gate checked only that a run existed and passed.
-    """
-    expected = change_test_ids(change_path)
-    if not expected:
-        return []
-    run = _load_record(change_path / "evidence" / "verification" / "run.yaml")
-    if not run:
-        return []  # a missing or unreadable run is reported on its own
-    if run.get("exit_code") == 0 and no_test_ran(*_run_of(run)):
-        return []  # the evidence check names it, and why: this run ran no test
-    if not isinstance(run.get("tests"), dict):
-        return [
-            "Gate converged: the verification run has no runner report, so it does not show "
-            f"which tests it ran; the Change's records name {len(expected)} (for example "
-            f"{sorted(expected)[:3]}). Record verification with the runner the tasks used"
-        ]
-    passed = _record_tests(run, "passed")
-    missing = sorted(expected - passed)
-    if not missing:
-        return []
-    return [
-        f"Gate converged: the verification run did not pass {len(missing)} of the "
-        f"{len(expected)} tests this Change's Red and regression records name: {missing[:5]}. "
-        "Verification runs the whole suite; make those tests pass and record verification again"
-    ]
-
-
-def _run_of(record: dict[str, Any]) -> tuple[object, object, str]:
-    """A record's run as `no_test_ran` reads it: command, runner report, summary."""
-    return record.get("command"), record.get("tests"), str(record.get("summary") or "")
-
-
-def _ran_no_test(record: dict[str, Any], label: str) -> list[str]:
-    """`no_test_error` for a passing record."""
-    return no_test_error(label, *_run_of(record)) if record.get("exit_code") == 0 else []
-
-
 def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[str, Any]]:
-    """Per task, what its Red, Green and regression records say, as the Core judges them.
+    """Per task, what its Red and Green records say, as the Core judges them; `regression` says what the
+    suite run on the current tree says (one run per tree since 3.4 П3).
 
     Reference run ref-m03-347 (2026-10-07): told by the verify skill that the Core had already
     checked the evidence, the reference still opened every Red/Green/regression record to see for
     itself - 25 files in one call. The Core writes what it knows into coverage.yaml instead, with
     the same checks the implemented gate makes, so Verify reads one file.
     """
+    from deltafuse.core import test_runs
     from deltafuse.core.gates import task_states
 
-    current = manifest_module.base_revision(repo_root)
     evidence = change_path / "evidence"
     code_route = load_change_route(change_path)[0] == "code"
     states = task_states(change_path)
+    templates = test_runs.load(repo_root)
+    suite = test_runs.suite_record(change_path, repo_root, templates) if templates and templates.runs_tests else None
+    suite_says = ("none on the current tree" if suite is None else
+                  f"{suite.get('result')} on the current tree ({len(suite.get('unexpected') or [])} unexpected)")
     summary: dict[str, dict[str, Any]] = {}
     for tid, meta in sorted(_task_frontmatter_by_id(change_path).items()):
         row: dict[str, Any] = {"status": states.get(tid, "pending")}
         problems: list[str] = []
         red_file = evidence / "red" / f"{tid}.yaml"
         green_file = evidence / "green" / f"{tid}.yaml"
-        reg_file = evidence / "regression" / f"{tid}.yaml"
         red = _load_record(red_file)
         row["red"] = (
-            f"{red.get('result')} ({red.get('failure_category') or '-'}), "
-            f"{len(_record_tests(red, 'failed'))} failing test(s)"
+            f"{red.get('result')} ({red.get('red') or '-'}), {len(_record_tests(red, 'failed'))} failing test(s)"
             if red else "none"
         )
         if row["status"] in ("cancelled", "superseded"):
@@ -1014,22 +794,10 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
             green = _load_record(green_file)
             row["green"] = str(green.get("result")) if green else "none"
             if green:
-                label = f"green of {tid}"
-                problems += _ran_no_test(green, label)
                 problems += green_record_errors(
-                    red_file, green_file, repo_root, route="code" if code_route else "", label=label
+                    red_file, green_file, repo_root, route="code" if code_route else "", label=f"green of {tid}"
                 )
-                if green.get("schema_version") != 4 and green.get("base_revision") and green.get(
-                        "base_revision") != current:
-                    problems.append(f"{label} predates later changes to docs/spec/** or src/**")
-            reg = _load_record(reg_file)
-            row["regression"] = "none"
-            if reg:
-                fresh = reg.get("base_revision") == current
-                row["regression"] = f"{reg.get('result')}, {'current tree' if fresh else 'STALE'}"
-                problems += _ran_no_test(reg, f"regression of {tid}")
-                if not fresh:
-                    problems.append(f"regression of {tid} predates later changes to docs/spec/** or src/**")
+            row["regression"] = suite_says if code_route else "not owed (route has no suite)"
         row["problems"] = problems
         summary[tid] = row
     return summary
@@ -1048,20 +816,11 @@ def green_record_errors(
     if not red_file.is_file():
         return [f"{label} has no matching Red evidence"]
     green = _load_mapping(green_file) or {}
-    if green.get("schema_version") == 4:
-        return (
-            _already_green_red_errors(red_file, label)
-            + frozen_oracle_errors(red_file, repo_root, label)
-            + green_v4_errors(red_file, green, repo_root, route=route, label=label)
-        )
-    if route != "code":
-        return []
-    return (
-        _already_green_red_errors(red_file, label)
-        + frozen_oracle_errors(red_file, repo_root, label)
-        + green_coverage_errors(red_file, green_file, label)
-        + isolation_errors(red_file, green_file, label)
-    )
+    if green.get("schema_version") != 4:
+        return [f"{label} was not written by this Core's own run of the frozen tests (schema 4, 3.4 П3): record "
+                "Green again"]
+    return frozen_oracle_errors(red_file, repo_root, label) + green_v4_errors(
+        red_file, green, repo_root, route=route, label=label)
 
 
 def green_v4_errors(red_file: Path, green: dict[str, Any], repo_root: Path, *, route: str, label: str) -> list[str]:
@@ -1095,31 +854,10 @@ def green_v4_errors(red_file: Path, green: dict[str, Any], repo_root: Path, *, r
     return errors
 
 
-def _already_green_red_errors(red_file: Path, label: str) -> list[str]:
-    """An already-green Red proves no delta, so it cannot carry `implemented`.
-
-    Green is checked against the Red record's own `tests.failed`
-    (green_covers_red), which is empty when the oracle already passed on
-    unchanged product code: the implemented gate closed on a product nobody had
-    modified, and nothing downstream could tell. Declare may still record the
-    observation - it is a legal Declare outcome, and a stopping one.
-    """
-    if _load_record(red_file).get("result") != "already-green":
-        return []
-    return [
-        f"{label} answers an already-green Red - the "
-        "declared oracle passed on unchanged product code, so there is no failure for this "
-        "Green to have removed and nothing here proves a delta. Declare a Red that fails for "
-        "the expected public reason, or, if the requirement is genuinely already met, close "
-        "the Change on the no-op path (terminal status 'not-reproduced') instead of Implement"
-    ]
-
-
 # Evidence phase -> (the phase whose write contract its changed_paths must keep, its gate).
 CONTRACT_GATES = {
     "red": ("declare", "declared"),
     "green": ("implement", "implemented"),
-    "regression": ("implement", "implemented"),
 }
 
 
@@ -1296,52 +1034,6 @@ _RED_WRITES_HINT = (
 )
 
 
-def _red_category_hint(ev_data: dict) -> str:
-    """Why a Red record is not a behavioural failure, and what is not the fix.
-
-    Gemma read only the category and edited product code to make a test fail on
-    an assertion (gemma-334-probe M01), when the record's own summary said its
-    command had never run.
-    """
-    if ev_data.get("failure_category") == "test-own-error":
-        # ref-m02-339: `set & tuple` in the test body itself (core/red_cause.py).
-        return (
-            ". A test failed on an error in its own code that no product code can change, "
-            "so it would never pass; `deltafuse evidence` named the test and the line. Fix "
-            "the test so it fails only because the behaviour is missing, and record Red again"
-        )
-    if ev_data.get("failure_category") == "not-the-tasks-tests":
-        # Audit 2026-11-16 (df-evidence #1).
-        return (
-            ". The run failed, but not on this task's own tests (the test files it declared, or "
-            "those its command names): they passed or did not run. A failure of another test is "
-            "not this task's Red - write or name the test that shows the missing behaviour"
-        )
-    if ev_data.get("failure_category") == "environment-error":
-        # Audit 2026-11-16 (df-evidence #7).
-        return (
-            ". A test failed on its environment - a test data file that does not exist, or a "
-            "package that is not installed - which no product change turns green; "
-            "`deltafuse evidence` named the test and the cause. Fix the test's environment, "
-            "and record Red again"
-        )
-    if ev_data.get("failure_category") == "tests-not-named":
-        return (
-            ". The record does not say which tests are this task's: declare the test file "
-            "(it is in changed_paths once written) or name it on the command line, and record "
-            "Red again"
-        )
-    summary = str(ev_data.get("summary") or "").strip().splitlines()
-    last = summary[-1].strip()[:160] if summary else ""
-    said = f"; the record says: {last}" if last else ""
-    return (
-        f"{said}. The test did not run to a failure: fix the test or the command and "
-        "record Red again. Do not edit product code in this phase - a test that calls an "
-        "API which does not exist yet fails with AttributeError or TypeError, and that "
-        "is a legitimate Red"
-    )
-
-
 def _uncharacterized_draft_errors(change_path: Path, repo_root: Path) -> list[str]:
     """q6 5(b), D7: once the baseline is accepted, a Change does not start on inherited code
     nobody has characterized.
@@ -1455,8 +1147,7 @@ def coverage_claim_errors(
                 "implements or tests it; Decompose gives that slice a task (a `tasks-missing` gap)"
             )
         evidence = claim.get("evidence") if isinstance(claim.get("evidence"), dict) else {}
-        required: tuple[str, ...] = ("green", "regression") if route == "code" and not _proof_by_templates(
-            change_path) else ("green",)
+        required: tuple[str, ...] = ("green",)  # 3.4 П3: one suite run per tree, not a regression per task
         if own and all(closed.get(t) == "superseded" for t in own):
             # Audit 2026-11-17 (FE-7): every task of the claim found its requirement already met
             # (an `already-green` Red) and was superseded. A superseded task has no Green - the
@@ -1494,14 +1185,6 @@ def coverage_claim_errors(
                     "edit it by hand"
                 )
     return errors
-
-
-def _proof_by_templates(change_path: Path) -> bool:
-    """3.4 П3: the product declares `workflow.tests`, so one suite run per manifest replaces the per-task
-    regression and the freshness of Green."""
-    from deltafuse.core.test_runs import configured
-
-    return configured(product_root_of(change_path))
 
 
 def _derived_coverage(change_path: Path) -> dict[str, Any] | None:

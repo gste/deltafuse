@@ -41,8 +41,6 @@ def _red(tmp_path: Path, builder: MockChangeBuilder, oracle: str):
         builder.change_dir,
         phase="red",
         task="TASK-001",
-        argv=[sys.executable, "-m", "pytest", "tests/test_task-001.py"],
-        changed_paths=["tests/test_task-001.py"],
     )
 
 
@@ -218,26 +216,20 @@ def test_red_may_not_change_a_test_another_tasks_red_froze(tmp_path: Path, repo_
     shared = tmp_path / "tests" / "test_shared.py"
     shared.parent.mkdir(parents=True, exist_ok=True)
     shared.write_text("def test_first():\n    assert 1 == 2\n", encoding="utf-8")
-    run_evidence(builder.change_dir, phase="red", task="TASK-001",
-                 argv=[sys.executable, "-m", "pytest", "tests/test_shared.py"],
-                 changed_paths=["tests/test_shared.py"])
+    run_evidence(builder.change_dir, phase="red", task="TASK-001")
 
     shared.write_text(
         "def test_first():\n    assert 1 == 3  # rewritten\n\n\ndef test_second():\n    assert 2 == 3\n",
         encoding="utf-8",
     )
     with pytest.raises(EvidenceRunError, match="TASK-001's Red froze its oracle") as exc_info:
-        run_evidence(builder.change_dir, phase="red", task="TASK-002",
-                     argv=[sys.executable, "-m", "pytest", "tests/test_shared.py"],
-                 changed_paths=["tests/test_shared.py"])
+        run_evidence(builder.change_dir, phase="red", task="TASK-002")
     assert "test_first changed" in str(exc_info.value)
     assert not (builder.change_dir / "evidence" / "red" / "TASK-002.yaml").exists()
 
     # a new test beside the frozen one is fine
     shared.write_text("def test_first():\n    assert 1 == 2\n\n\ndef test_second():\n    assert 2 == 3\n", encoding="utf-8")
-    assert run_evidence(builder.change_dir, phase="red", task="TASK-002",
-                        argv=[sys.executable, "-m", "pytest", "tests/test_shared.py::test_second"],
-                        changed_paths=["tests/test_shared.py"]).payload["result"] == "expected-failure"
+    assert run_evidence(builder.change_dir, phase="red", task="TASK-002").payload["result"] == "expected-failure"
 
 
 def test_a_snapshot_copy_is_named_by_content_so_a_deep_path_stays_short(tmp_path: Path, repo_root: Path):

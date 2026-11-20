@@ -169,12 +169,12 @@ def test_a_dirty_file_outside_the_code_roots_is_named_for_what_it_is(tmp_path: P
     write(tmp_path / "tests/test_calc.py", "def test_x():\n    assert False\n")
     write(tmp_path / "tests/__pycache__/test_calc.cpython-314.pyc", "cache")
     write(tmp_path / "target/classes/A.class", "ignored build output")
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv("tests/test_calc.py"))
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert red.authentic and red.payload["changed_paths"] == ["tests/test_calc.py"], red.errors
 
     write(tmp_path / "README.md", "edited\n")
     write(tmp_path / "build/out.bin", "un-ignored build output")
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv("tests/test_calc.py"))
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert not red.authentic
     for rel in ("README.md", "build/out.bin"):
         named = [e for e in red.errors if f"'{rel}'" in e]
@@ -215,7 +215,10 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
         assert _git(root, *args).returncode == 0
     maven_module(root, done=False)
     (root / test).unlink()  # the task's test is written in Declare
-    builder = product(root, repo_root, workflow={"code_roots": ["src/**", "pom.xml"], "leash": "enforce"},
+    from tests.fixtures.evidence_kit import maven_templates
+
+    builder = product(root, repo_root, workflow={"code_roots": ["src/**", "pom.xml"], "leash": "enforce",
+                                                 "tests": maven_templates()},
                       allowed=[code, test, build])
     install(target_dir=root, framework_root=repo_root)  # the hook, now that the mode is enforce
     ignore = root / ".gitignore"
@@ -227,7 +230,7 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
 
     # Declare
     maven_module(root, done=False)  # writes the test (and the same stub and pom)
-    red = run_evidence(change, phase="red", task="TASK-001", argv=mvn("test", "-Dtest=CalcTest"), timeout=MAVEN_TIMEOUT)
+    red = run_evidence(change, phase="red", task="TASK-001")
     assert red.authentic, red.errors
     assert (root / "target").is_dir()
     assert red.payload["changed_paths"] == [test], red.payload["changed_paths"]  # no build output, no cache
@@ -240,15 +243,13 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
     pom = root / build
     pom.write_text(pom.read_text(encoding="utf-8").replace("</properties>", "<demo.note>x</demo.note></properties>"),
                    encoding="utf-8", newline="\n")
-    green = run_evidence(change, phase="green", task="TASK-001", argv=mvn("test", "-Dtest=CalcTest"), timeout=MAVEN_TIMEOUT)
+    green = run_evidence(change, phase="green", task="TASK-001")
     assert green.authentic, green.errors
     assert sorted(green.payload["changed_paths"]) == sorted([code, build])
-    regression = run_evidence(change, phase="regression", task="TASK-001", argv=mvn("test"), timeout=MAVEN_TIMEOUT)
-    assert regression.authentic, regression.errors
     assert check_gate(change, "implemented") == []
     _clean(root)
-    data, code = done(change)  # the gate is recorded only when the leash (enforce) passes the step
-    assert code == 0 and data["recorded"] == ["gate implemented"], data["errors"]
+    data, code = done(change)  # the suite, then the gate - recorded only when the leash (enforce) passes
+    assert code == 0 and data["recorded"] == ["run implemented.suite", "gate implemented"], data["errors"]
     _commit(root, "implemented")
 
     # The same build file outside a task is the product's, and refused (R5 stands).

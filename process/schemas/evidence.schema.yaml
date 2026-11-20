@@ -5,15 +5,14 @@ type: object
 additionalProperties: false
 required: [schema_version, change, phase, timestamp, command, exit_code, result, summary]
 properties:
-  schema_version: {enum: [3, 4]}
+  schema_version: {const: 4}
   change: {type: string, pattern: '^CHG-[0-9]{3,}(-[a-z0-9-]+)?$'}
   task: {type: [string, 'null'], pattern: '^TASK-[0-9]{3,}$'}
-  phase: {enum: [red, green, regression, verification, suite]}
+  phase: {enum: [red, green, suite]}
   timestamp: {type: string, format: date-time}
   command: {type: string}
   exit_code: {type: integer}
   result: {enum: [expected-failure, passed, failed, blocked, not-reproduced, already-green]}
-  failure_category: {type: [string, 'null']}
   red:
     enum: [authentic, already-green, test-code, outside, not-run, absent, skipped, timeout, no-report]
     description: >
@@ -38,18 +37,12 @@ properties:
     type: object
     additionalProperties: false
     description: >
-      What the runner itself reported, read from its JUnit XML (pytest is
-      asked for one; Maven and Gradle write theirs anyway). `failed` means a
-      test ran and did not pass, `not_run` that collection, compilation or a
-      fixture kept it from running - the distinction the two ecosystems spell
-      differently and the Red rule is written in. On a Red record these lists
-      hold the task's own tests only (the test files Declare wrote, or the file
-      or class the command names); a failure of another test is refused as
-      `not-the-tasks-tests`, a Red naming no test as `tests-not-named`, a
-      failure of the test's environment as `environment-error`, and a Red
-      where none of the task's tests passed or failed is `blocked`.
+      What the runner's JUnit XML said of the tests the Core ran (3.4 П3, core/junit.py): `failed` the
+      tests that make Red (an assertion, or an exception whose top project frame is the product),
+      `not_run` the refused ones (test code, outside the project, not run, absent), `cases` each
+      test with its word and, for a failure, type, message, frame and cause.
     properties:
-      source: {enum: [junitxml, surefire, maven, gradle, pytest]}
+      source: {enum: [maven, gradle, pytest]}
       failed: {type: array, items: {type: string}}
       passed: {type: array, items: {type: string}}
       not_run: {type: array, items: {type: string}}
@@ -161,25 +154,6 @@ properties:
               type: [string, 'null']
               pattern: '^sha256:[a-fA-F0-9]{64}$'
               description: Null when the file did not exist at Red.
-  oracle_isolation:
-    type: object
-    additionalProperties: false
-    required: [command, exit_code, not_passing]
-    description: >
-      Green only, when Red froze tests per test and Green ran pytest: the
-      frozen Red tests run on their own - Green's command with its test
-      selection (paths, node ids, -k, -m, --deselect, --ignore, --lf) replaced
-      by those tests, `-p`, `-o addopts=...` and a `-c` config file the oracle
-      did not freeze dropped, its other configuration options (--rootdir,
-      --import-mode, a plugin's own options) kept, PYTEST_ADDOPTS and
-      PYTEST_PLUGINS cleared. `not_passing` lists the Red ids that did not pass
-      there; the Green evidence call and the implemented gate refuse a Green
-      where it is not empty, or where the runner reported tests and this field
-      is missing.
-    properties:
-      command: {type: string}
-      exit_code: {type: integer}
-      not_passing: {type: array, items: {type: string}}
   recorded_by:
     const: deltafuse-evidence
     description: Optional kernel stamp. Gates reject evidence YAML without a matching hash.
@@ -189,19 +163,19 @@ properties:
 allOf:
   - if:
       properties:
-        phase: {enum: [red, green, regression]}
+        phase: {enum: [red, green]}
     then:
       required: [task]
       properties:
         task: {type: string, pattern: '^TASK-[0-9]{3,}$'}
   - if:
       properties:
-        phase: {enum: [verification, suite]}
+        phase: {const: suite}
     then:
       properties:
         task: {type: 'null'}
   - if:
       properties:
-        phase: {enum: [green, regression, verification, suite]}
+        phase: {enum: [green, suite]}
     then:
       required: [base_revision]

@@ -2,26 +2,36 @@
 
 Audit 2026-11-16 (df-evidence #14): on a Russian Windows a child process writes its pipe in the
 ANSI code page (cp1251), and the Core decoded it as UTF-8 with `replace` - the summary of every
-record with a Cyrillic message was mojibake.
+record with a Cyrillic message was mojibake. Since 3.4 П3 every run is the Core's own
+(core/test_runs.py); its log is what a record's summary is cut from.
 """
 
 from __future__ import annotations
 
-import locale
 import codecs
+import locale
 import sys
 from pathlib import Path
 
 import pytest
 
-from deltafuse.core.evidence import run_evidence
-from deltafuse.core.installer import install
-from tests.fixtures.change_builder import MockChangeBuilder
+from deltafuse.core import test_runs
 
 MESSAGE = "Ожидалось 3, получено 0"
 
 
-def test_summary_decodes_the_locale_encoding(tmp_path: Path, repo_root: Path):
+def _run(tmp_path: Path, encoding: str) -> str:
+    (tmp_path / "say.py").write_text(
+        "import sys\n"
+        f"sys.stdout.buffer.write({MESSAGE!r}.encode({encoding!r}))\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    templates = test_runs.templates_of({"check": f"{Path(sys.executable).as_posix()} {{script}}"})
+    return test_runs.run_check(tmp_path, "say.py", templates, timeout=60).log
+
+
+def test_summary_decodes_the_locale_encoding(tmp_path: Path):
     encoding = locale.getpreferredencoding(False)
     if codecs.lookup(encoding).name == "utf-8":
         pytest.skip("the locale encoding is UTF-8 here, so there is nothing else to decode")
@@ -29,30 +39,8 @@ def test_summary_decodes_the_locale_encoding(tmp_path: Path, repo_root: Path):
         MESSAGE.encode(encoding)
     except UnicodeEncodeError:
         pytest.skip(f"{encoding} cannot write the message")
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-211", title="Encoding").step_through_decompose()
-    (tmp_path / "tests").mkdir(exist_ok=True)
-    script = tmp_path / "tests" / "say.py"
-    script.write_text(
-        "import sys\n"
-        f"sys.stdout.buffer.write({MESSAGE!r}.encode({encoding!r}))\n"
-        "sys.exit(1)\n",
-        encoding="utf-8",
-    )
-    outcome = run_evidence(
-        builder.change_dir, phase="red", task="TASK-001", argv=[sys.executable, "tests/say.py"]
-    )
-    assert MESSAGE in outcome.payload["summary"]
+    assert MESSAGE in _run(tmp_path, encoding)
 
 
-def test_summary_keeps_utf8_output(tmp_path: Path, repo_root: Path):
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-212", title="Encoding").step_through_decompose()
-    (tmp_path / "tests").mkdir(exist_ok=True)
-    (tmp_path / "tests" / "say.py").write_text(
-        f"import sys\nsys.stdout.buffer.write({MESSAGE!r}.encode('utf-8'))\nsys.exit(1)\n", encoding="utf-8"
-    )
-    outcome = run_evidence(
-        builder.change_dir, phase="red", task="TASK-001", argv=[sys.executable, "tests/say.py"]
-    )
-    assert MESSAGE in outcome.payload["summary"]
+def test_summary_keeps_utf8_output(tmp_path: Path):
+    assert MESSAGE in _run(tmp_path, "utf-8")

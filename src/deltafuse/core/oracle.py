@@ -11,7 +11,8 @@ existing conftest.py on the path to the product root (one added later is
 found again from the test's path, so absent ones are not listed) and every other
 declared Python module without tests (by AST), Java, data and unparseable files
 (by bytes); `config` the pytest config files on that path (by bytes). Names are
-not followed into other modules. Run-time effects are the isolated run's job.
+not followed into other modules. Run-time effects are Green's own run's job: it runs the frozen
+tests and nothing else (core/evidence.py, 3.4 П3).
 """
 
 from __future__ import annotations
@@ -354,88 +355,3 @@ def frozen_test_ids(recorded: dict[str, Any], red_failed: Iterable[str]) -> list
     modules = sorted({p for p, _ in entries})
     return [t for t in dict.fromkeys(map(str, red_failed))
             if any((rel, "::".join(path)) in entries for rel, path, _ in _resolve(t, modules))]
-
-
-# Test selection and plugin loading, which the isolated run must not inherit;
-# and options whose value (often a path) must not be read as a selection.
-_DROP = frozenset({"-p", "-k", "-m", "--deselect", "--ignore", "--ignore-glob", "--junitxml", "--junit-xml"})
-_DROP_FLAGS = frozenset({"--lf", "--last-failed", "--ff", "--failed-first", "--sw", "--stepwise", "--pyargs"})
-_KEEP = frozenset({"--rootdir", "--import-mode", "--confcutdir", "--basetemp", "-W", "--pythonwarnings"})
-# Options whose value is an ini setting or a config file. They stay unless the value can load code
-# into the run: an `addopts` override (`-o addopts=-p plugin`) or a config file the frozen oracle
-# does not hold (`-c ci.cfg` with its own addopts) - audit 2026-11-16, df-evidence #3.
-_INI_OVERRIDE = frozenset({"-o", "--override-ini"})
-_CONFIG_FILE = frozenset({"-c", "--config-file"})
-_CODE_LOADING_INI_KEYS = frozenset({"addopts"})
-
-
-def _split_option(arg: str, names: frozenset[str]) -> tuple[str, str | None] | None:
-    """(`-o`, value) for `-o` (value next), `-ovalue` and `--override-ini=value`; None otherwise."""
-    for name in names:
-        if arg == name:
-            return name, None
-        if name.startswith("--") and arg.startswith(name + "="):
-            return name, arg[len(name) + 1:]
-        if not name.startswith("--") and arg.startswith(name) and len(arg) > len(name):
-            return name, arg[len(name):]
-    return None
-
-
-def _ini_override_loads_code(value: str) -> bool:
-    return value.split("=", 1)[0].strip().lower() in _CODE_LOADING_INI_KEYS
-
-
-def _frozen_config_file(value: str, recorded: dict[str, Any], repo_root: Path | str) -> bool:
-    """A config file given with `-c` is kept only when it is one of those the Red oracle froze:
-    a pytest config file name on the frozen tests' path."""
-    rel = value.replace("\\", "/").removeprefix("./")
-    if PurePosixPath(rel).name not in CONFIG_FILES:
-        return False
-    test_files = sorted({str(e.get("path")) for e in recorded.get("tests") or []})
-    on_path = {r for name in CONFIG_FILES for r in _on_path(test_files, name)}
-    return rel in on_path and (Path(repo_root) / rel).is_file()
-
-
-def isolation_plan(argv: list[str], recorded: dict[str, Any], red_failed: Iterable[str],
-                   repo_root: Path | str = ".") -> tuple[list[str], list[str]] | None:
-    """The pytest command running only the frozen tests, and the ids it must pass.
-
-    The Worker's options stay (`-o`, `--import-mode`, a plugin's own options
-    may be what the suite needs); its test selection and `-p` go, and so do
-    the ini overrides and config files that would bring a plugin back (`-o
-    addopts=...`, a `-c` file the oracle did not freeze). A bare argument that
-    is not an existing path is an option's value and stays. None when the
-    runner is not pytest or nothing is frozen.
-    """
-    from deltafuse.core.test_reports import pytest_args_start
-
-    expected = frozen_test_ids(recorded, red_failed)
-    # One reading of the command with runner_family (`pytest_args_start`): `pytest.cmd`,
-    # `python -X utf8 -m pytest` and `uv run pytest` are pytest there and here.
-    split = pytest_args_start(argv)
-    if not expected or split is None:
-        return None
-    kept: list[str] = []
-    rest = iter(argv[split:])
-    for arg in rest:
-        ini = _split_option(arg, _INI_OVERRIDE)
-        config = _split_option(arg, _CONFIG_FILE)
-        if ini is not None or config is not None:
-            _name, value = ini or config
-            given = [arg] if value is not None else [arg, next(rest, "")]
-            value = value if value is not None else given[-1]
-            if ini is not None and not _ini_override_loads_code(value):
-                kept += given
-            elif config is not None and _frozen_config_file(value, recorded, repo_root):
-                kept += given
-        elif arg in _DROP:
-            next(rest, None)
-        elif arg in _KEEP:
-            kept += [arg, next(rest, "")]
-        elif arg in _DROP_FLAGS or (arg.split("=", 1)[0] if arg.startswith("--") else arg[:2]) in _DROP:
-            continue  # `--deselect=x`, `-pplugin`, `-kexpr`
-        elif arg.startswith("-") or not (Path(repo_root) / arg.split("::", 1)[0]).exists():
-            kept.append(arg)
-    modules = sorted({str(e.get("path")) for e in recorded.get("tests") or []})
-    nodes = list(dict.fromkeys("::".join([rel, *path]) for t in expected for rel, path, _ in _resolve(t, modules)))
-    return [*argv[:split], *kept, *nodes, "-p", "no:cacheprovider"], expected

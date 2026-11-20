@@ -50,7 +50,6 @@ KNOWN_WORKFLOW_KEYS = {
     "evidence_timeout",
     "tests",
 }
-DEFAULT_EVIDENCE_TIMEOUT = 90
 LEASH_MODES = {"off", "advisory", "enforce"}
 # P12 (experiment): `warn` has `converged` name Expectation/Constraint claims coverage.yaml
 # has no test for, as an advisory line - never a gate error. `off` (default) costs nothing:
@@ -238,19 +237,6 @@ def _catalog_schema_errors(product_root: Path) -> list[str]:
     return [f"catalog: docs/spec/_capabilities.yaml: {e}" for e in SchemaRegistry().validate("capability", catalog)]
 
 
-def load_evidence_timeout(product_root: Path | str) -> int:
-    """Seconds `deltafuse evidence` lets the test command run: `workflow.evidence_timeout`, else 90.
-
-    A Maven or Gradle build compiles the whole module before one test runs; on a service of a
-    few hundred classes that alone outlasts 90 seconds, and the Worker passing `--timeout` on
-    every call is a rule no skill states.
-    """
-    value = config_section(product_root, "workflow").get("evidence_timeout")
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return value
-    return DEFAULT_EVIDENCE_TIMEOUT
-
-
 _CONFIG_OVERRIDE: contextvars.ContextVar[tuple[str, Any] | None] = contextvars.ContextVar(
     "deltafuse_config_override", default=None
 )
@@ -278,7 +264,7 @@ def config_as_of(product_root: Path | str, data: Any) -> Iterator[None]:
 # what is product code, what the whole test suite is and how long it may run, and the task budget.
 # `.deltafuse/**` is outside every Worker envelope as a whole, so these are read from the committed
 # config, and the leash refuses a diff that changes them (leash.config_guard_errors).
-HUMAN_WORKFLOW_KEYS = ("leash", "code_roots", "test_commands", "evidence_timeout", "tests")
+HUMAN_WORKFLOW_KEYS = ("leash", "code_roots", "tests")
 HUMAN_TOP_KEYS = ("context",)
 
 

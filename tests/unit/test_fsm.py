@@ -406,6 +406,7 @@ def test_targeting_accepts_already_green(tmp_path: Path, repo_root: Path):
     red = yaml.safe_load((builder.change_dir / "evidence" / "red" / "TASK-001.yaml").read_text(encoding="utf-8"))
     red["exit_code"] = 0
     red["result"] = "already-green"
+    red["red"] = "already-green"
     red["summary"] = "Public oracle already passes; lift is present from TASK-001"
     red["changed_paths"] = ["tests/test_task-001.py"]
     write_stamped_evidence(
@@ -448,8 +449,6 @@ def test_already_green_red_cannot_carry_the_implemented_gate(
         builder.change_dir,
         phase="red",
         task="TASK-001",
-        argv=argv,
-        changed_paths=["tests/test_task-001.py"],
     )
     assert red.payload["result"] == "already-green"
     builder._core_advance("declared")
@@ -458,22 +457,13 @@ def test_already_green_red_cannot_carry_the_implemented_gate(
     errors = check_gate(builder.change_dir, "declared")
     assert len(errors) == 1 and "declared.contradiction (TASK-001)" in errors[0], errors
 
-    run_evidence(
-        builder.change_dir,
-        phase="green",
-        task="TASK-001",
-        argv=argv,
-        changed_paths=["tests/test_task-001.py"],
-    )
-    run_evidence(
-        builder.change_dir,
-        phase="regression",
-        task="TASK-001",
-        argv=argv,
-        changed_paths=["tests/test_task-001.py"],
-    )
-    errors = check_gate(builder.change_dir, "implemented")
-    assert any("already-green" in e for e in errors), errors
+    # 3.4 П3: Green answers the tests Red froze; an already-green Red froze none, so nothing runs.
+    import pytest
+
+    from deltafuse.core.evidence import EvidenceRunError
+
+    with pytest.raises(EvidenceRunError, match="no authentic Red"):
+        run_evidence(builder.change_dir, phase="green", task="TASK-001")
 
 
 def test_converged_gate_reads_the_verification_verdict(tmp_path: Path, repo_root: Path):
@@ -525,11 +515,12 @@ def test_targeting_rejects_import_error_red(tmp_path: Path, repo_root: Path):
     )
     red_file = builder.change_dir / "evidence" / "red" / "TASK-001.yaml"
     red = yaml.safe_load(red_file.read_text(encoding="utf-8"))
-    red["failure_category"] = "import-error"
+    # 3.4 П3: a test that could not be collected (a module-level import) is `not-run`, refused.
+    red["result"], red["red"] = "blocked", "not-run"
     red["summary"] = "ModuleNotFoundError"
     write_stamped_evidence(red_file, red, tmp_path)
     errs = check_gate(builder.change_dir, "declared")
-    assert any("behavioral-mismatch" in e for e in errs)
+    assert any("not a Red (`not-run`)" in e for e in errs), errs
 
 
 def test_implemented_rejects_stale_green_after_spec_change(tmp_path: Path, repo_root: Path):
@@ -543,18 +534,16 @@ def test_implemented_rejects_stale_green_after_spec_change(tmp_path: Path, repo_
     )
     assert check_gate(builder.change_dir, "implemented") == []
 
-    spec = tmp_path / "docs" / "spec" / "core.md"
-    spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-STALE\n", encoding="utf-8")
-    errs = check_gate(builder.change_dir, "implemented")
-    assert any("implemented.current (TASK-001)" in e and "record it again on the current tree" in e for e in errs), errs
+    # 3.4 П3 (owner's decision 5): a Green does not go stale; the suite record is the tree's - a change
+    # of the code asks for a new run of the whole suite on the new tree, which `done` makes itself.
+    from deltafuse.core import gates
 
-    from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
-    fresh = compute_product_baseline_revision(tmp_path)
-    for rel in ("green/TASK-001.yaml", "regression/TASK-001.yaml"):
-        ev_file = builder.change_dir / "evidence" / rel
-        data = yaml.safe_load(ev_file.read_text(encoding="utf-8"))
-        data["base_revision"] = fresh
-        write_stamped_evidence(ev_file, data, tmp_path)
+    (tmp_path / "src" / "core.py").write_text("X = 2\n", encoding="utf-8")
+    waiting = gates._implemented_suite(gates.Ctx(builder.change_dir))
+    assert waiting is not None and waiting.state == "missing" and waiting.act is not None
+    from tests.fixtures.change_builder import record_suite
+
+    record_suite(builder.change_dir)
     assert check_gate(builder.change_dir, "implemented") == []
 
 
@@ -937,12 +926,12 @@ def test_docs_route_implemented_without_product_regression(tmp_path: Path, repo_
         .step_declare()
         .step_implement()
     )
-    shutil.rmtree(builder.change_dir / "evidence" / "regression")
+    assert not (builder.change_dir / "evidence" / "suite").exists()  # no suite on a docs route
     assert check_gate(builder.change_dir, "implemented") == []
 
 
-def test_code_route_still_requires_regression(tmp_path: Path, repo_root: Path):
-    """RM-021: do not weaken Implement for code Changes."""
+def test_code_route_still_requires_the_suite(tmp_path: Path, repo_root: Path):
+    """RM-021: do not weaken Implement for code Changes (3.4 П3: the suite on the tree, not a regression)."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-035", title="Code still pytest")
@@ -950,9 +939,11 @@ def test_code_route_still_requires_regression(tmp_path: Path, repo_root: Path):
         .step_declare()
         .step_implement()
     )
-    shutil.rmtree(builder.change_dir / "evidence" / "regression")
-    errs = check_gate(builder.change_dir, "implemented")
-    assert any("implemented.regression (TASK-001)" in e for e in errs), errs
+    from deltafuse.core import gates
+
+    shutil.rmtree(builder.change_dir / "evidence" / "suite")
+    waiting = gates._implemented_suite(gates.Ctx(builder.change_dir))
+    assert waiting is not None and waiting.state == "missing" and waiting.run["template"] == "suite"
 
 
 def test_ops_route_writes_ops_files_not_src(tmp_path: Path, repo_root: Path):
@@ -1216,13 +1207,12 @@ def test_implemented_gate_needs_every_task_implemented(tmp_path: Path, repo_root
     builder.step_implement("TASK-001")
     errors = check_gate(builder.change_dir, "implemented")
     assert any("implemented.green (TASK-002)" in e for e in errors), errors
-    assert any("implemented.regression (TASK-002)" in e for e in errors), errors
 
 
-def test_implemented_gate_names_unfinished_tasks_before_stale_evidence(tmp_path: Path, repo_root: Path):
+def test_implemented_gate_names_unfinished_tasks_and_no_stale_evidence(tmp_path: Path, repo_root: Path):
     """q0 run 20260921T181306Z: with TASK-002 still to implement, the first
     error was TASK-001's stale evidence, and the Worker re-ran it instead of
-    implementing TASK-002 - which then moved src again."""
+    implementing TASK-002 - which then moved src again. 3.4 П3: no Green goes stale."""
     builder = _two_tasks(tmp_path, repo_root, "CHG-706").step_declare("TASK-001").step_declare("TASK-002")
     builder.step_implement("TASK-001")
     core = tmp_path / "src" / "core.py"
@@ -1230,10 +1220,8 @@ def test_implemented_gate_names_unfinished_tasks_before_stale_evidence(tmp_path:
     core.write_text((core.read_text(encoding="utf-8") if core.is_file() else "") + "# TASK-002 work\n", encoding="utf-8")
 
     errors = check_gate(builder.change_dir, "implemented")
-    # 3.4 П9: the hiding of stale evidence is the order of the table - every task's Green first.
     assert "implemented.green (TASK-002)" in errors[0], errors
-    stale = [i for i, e in enumerate(errors) if "implemented.current (TASK-001)" in e]
-    assert stale and stale[0] > 0, errors
+    assert not any("TASK-001" in e for e in errors), errors
 
 
 def test_check_gate_refuses_an_unknown_gate_as_advance_does(tmp_path: Path, repo_root: Path):

@@ -48,10 +48,6 @@ def _already_green_red(tmp_path: Path, builder: MockChangeBuilder) -> None:
         builder.change_dir,
         phase="red",
         task="TASK-001",
-        # The product's runner, which reports its tests: the package check (open.package) refuses a
-        # bare interpreter's record before any gate requirement is read (3.4 П9).
-        argv=[sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_task-001.py"],
-        changed_paths=["tests/test_task-001.py"],
     )
     assert red.payload["result"] == "already-green"
 
@@ -130,7 +126,6 @@ def test_red_is_not_taken_again_after_declare(tmp_path: Path, repo_root: Path):
     with pytest.raises(EvidenceRunError, match="Red is not taken again"):
         run_evidence(
             builder.change_dir, phase="red", task="TASK-001",
-            argv=[sys.executable, "-c", "raise SystemExit(1)"],
         )
     assert red.read_text(encoding="utf-8") == "frozen: true\n"
 
@@ -187,8 +182,7 @@ def test_a_superseded_task_has_no_green_and_its_green_does_not_block_the_gate(tm
     _already_green_red(tmp_path, builder)
 
     with pytest.raises(EvidenceRunError, match="has no Green"):
-        run_evidence(builder.change_dir, phase="green", task="TASK-001",
-                     argv=[sys.executable, "tests/test_task-001.py"])
+        run_evidence(builder.change_dir, phase="green", task="TASK-001")
 
     stray = builder.change_dir / "evidence" / "green" / "TASK-001.yaml"
     stray.parent.mkdir(parents=True, exist_ok=True)
@@ -234,7 +228,9 @@ def test_the_coverage_summary_names_what_the_implemented_gate_refuses(tmp_path: 
     _already_green_red(tmp_path, builder)
     record_green_attempt(builder.change_dir, "TASK-001")
     problems = task_evidence_summary(builder.change_dir, tmp_path)["TASK-001"]["problems"]
-    assert any("answers an already-green Red" in p for p in problems), problems
+    # 3.4 П3: an already-green Red froze no test, so the Green answers nothing (`declared.contradiction`
+    # stops the Change before Implement; here the summary still names the failed Green).
+    assert any("did not pass the tests Red froze" in p for p in problems), problems
 
     (builder.change_dir / "evidence" / "red" / "TASK-001.yaml").unlink()
     problems = task_evidence_summary(builder.change_dir, tmp_path)["TASK-001"]["problems"]

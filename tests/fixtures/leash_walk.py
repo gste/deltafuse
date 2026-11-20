@@ -27,8 +27,8 @@ from deltafuse.core.installer import install
 CHANGE = "CHG-701-writer-walk"
 STAGES = ("init", "intake", "analyzed", "specified", "decomposed", "declared", "implemented", "converged")
 ORACLE = (
-    "from pathlib import Path\n"
-    "assert 'BANNER' in Path('src/app.py').read_text(encoding='utf-8') "
+    "from pathlib import Path\n\n\ndef test_banner():\n"
+    "    assert 'BANNER' in Path('src/app.py').read_text(encoding='utf-8') "
     "if Path('src/app.py').is_file() else False, 'no banner'\n"
 )
 TASK_FIELDS = {
@@ -128,7 +128,9 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "core.autocrlf", "false")
     install(target_dir=root, framework_root=REPO_ROOT)
-    set_workflow(root, leash="enforce")
+    py = Path(sys.executable).as_posix()
+    set_workflow(root, leash="enforce", tests={"kind": "pytest", "suite": f"{py} -m pytest tests",
+                                               "select": f"{py} -m pytest {{tests}}"})
     install(target_dir=root, framework_root=REPO_ROOT)  # the hook, now that the mode is enforce
     put(root, "docs/spec/core.md", "# Core\n\n## REQ-01\n\nThe system MUST start.\n")
     put(root, "docs/spec/_capabilities.yaml", yaml.safe_dump({
@@ -138,11 +140,11 @@ def build(root: Path, snapshots: Path | None = None) -> None:
         }}},
     }, sort_keys=False))
     put(root, "src/existing.py", "X = 1\n")
+    put(root, "tests/test_existing.py", "def test_existing():\n    assert True\n")
     gitignore = root / ".gitignore"
     gitignore.write_text(gitignore.read_text(encoding="utf-8") + "__pycache__/\n*.pyc\n.pytest_cache/\n",
                          encoding="utf-8", newline="\n")
     change = root / "docs" / "changes" / CHANGE
-    run = [sys.executable, "tests/test_banner.py"]
 
     def done(stage: str) -> None:
         commit(root, stage)
@@ -181,16 +183,14 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     cli("done", change)  # Decompose closes
     done("decomposed")
     put(root, "tests/test_banner.py", ORACLE)
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *run)
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
     cli("done", change)  # the declared gate
     done("declared")
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *run)
-    cli("done", change)  # the implemented gate
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
+    cli("done", change)  # the implemented gate; the Core runs the whole suite in it
     done("implemented")
     put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
-    cli("evidence", change, "--phase", "verification", "--", *run)
     cli("done", change)  # the converged gate; the Change goes to the archive (3.4 П9)
     done("converged")
 

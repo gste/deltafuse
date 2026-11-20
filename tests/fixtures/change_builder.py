@@ -5,10 +5,14 @@ from pathlib import Path
 from typing import Any
 import yaml
 from deltafuse.core.frontmatter import parse_frontmatter
-from deltafuse.core.manifest import base_revision
 
-# The test every code-route regression and verification fixture reports as passed.
+# The test every code-route suite fixture reports as passed beside the Change's own tests.
 REGRESSION_TEST = "tests.test_core::test_existing_behaviour"
+
+
+def red_test_id(task_id: str) -> str:
+    """The test a fixture Red of *task_id* froze."""
+    return f"tests.test_{task_id.lower()}::test_behaviour"
 
 
 class MockChangeBuilder:
@@ -63,6 +67,8 @@ class MockChangeBuilder:
         catalog_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
     def _baseline_revision(self) -> str:
+        from deltafuse.core.manifest import base_revision
+
         return base_revision(self.root_dir)
 
     def _update_change_yaml(self, updates: dict[str, Any]) -> None:
@@ -332,22 +338,13 @@ class MockChangeBuilder:
             meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
             meta["requirement_delta"] = "none"
             task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
-            self._write_evidence(
-                self.change_dir / "evidence" / "red" / f"{task_id}.yaml",
-                {
-                    "schema_version": 3,
-                    "change": self.change_id,
-                    "task": task_id,
-                    "phase": "red",
-                    "timestamp": "2026-09-05T12:00:00Z",
-                    "command": f"pytest tests/test_{task_id.lower()}.py",
-                    "exit_code": 0,
-                    "result": "already-green",
-                    "summary": "The oracle passes on unchanged code",
-                    "changed_paths": [f"tests/test_{task_id.lower()}.py"],
-                    "spec_status": "unchanged",
-                },
-            )
+            write_v4(self.change_dir, "red", task_id, {
+                "result": "already-green", "red": "already-green", "summary": "The oracle passes on unchanged code",
+                "changed_paths": [f"tests/test_{task_id.lower()}.py"],
+                "test_files": [f"tests/test_{task_id.lower()}.py"],
+                "tests": {"source": "pytest", "failed": [], "passed": [red_test_id(task_id)], "not_run": [],
+                          "skipped": [], "cases": [{"id": red_test_id(task_id), "red": "passed"}]},
+            })
         elif status == "cancelled":
             record(self.change_dir, self.change_id, "decide",
                    {"verdict": "task", "status": "cancelled", "id": task_id}, by="human")
@@ -360,56 +357,33 @@ class MockChangeBuilder:
         return self.step_intake().step_analyze().step_specify().step_decompose()
 
     def step_declare(self, task_id: str = "TASK-001") -> MockChangeBuilder:
-        red_dir = self.change_dir / "evidence" / "red"
-        red_dir.mkdir(parents=True, exist_ok=True)
-        if self.route == "docs":
-            ev = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "red",
-                "timestamp": "2026-09-05T12:00:00Z",
-                "command": "python -c \"from pathlib import Path; raise SystemExit(0 if Path('docs/spec/core.md').is_file() else 1)\"",
-                # 3.4 П9: a task that promises a delta over an already-green Red is the human's
-                # contradiction (declared.contradiction); the docs task's Red fails until it is written.
-                "exit_code": 1,
-                "result": "expected-failure",
-                "failure_category": "missing-artifact",
-                "summary": "Spec section not written yet",
-                "changed_paths": ["docs/spec/core.md"],
-                "spec_status": "unchanged",
-            }
-        elif self.route == "ops":
-            ev = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "red",
-                "timestamp": "2026-09-05T12:00:00Z",
-                "command": "python -c \"from pathlib import Path; raise SystemExit(0 if Path('docs/ops/runbook.md').is_file() else 1)\"",
-                "exit_code": 1,
-                "result": "expected-failure",
-                "failure_category": "missing-artifact",
-                "summary": "Ops file not yet written",
-                "changed_paths": ["docs/ops/runbook.md"],
-                "spec_status": "unchanged",
-            }
+        """An authentic schema-4 Red as `deltafuse evidence --phase red` writes it (3.4 П3): the task's test
+        written since `decomposed`, failing on an assertion; for docs/ops its check file, failing."""
+        if self.route in ("docs", "ops"):
+            check = self.change_dir / "checks" / f"{task_id}.py"
+            check.parent.mkdir(parents=True, exist_ok=True)
+            target = "docs/spec/core.md" if self.route == "docs" else "docs/ops/runbook.md"
+            if not check.is_file():
+                check.write_text("from pathlib import Path\n"
+                                 f"raise SystemExit(0 if Path({target!r}).is_file() else 1)\n", encoding="utf-8")
+            rel = check.relative_to(self.root_dir).as_posix()
+            write_v4(self.change_dir, "red", task_id, {
+                "exit_code": 1, "result": "expected-failure", "red": "authentic",
+                "summary": f"the check {rel} exited 1", "changed_paths": [target], "test_files": [rel],
+            })
         else:
-            ev = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "red",
-                "timestamp": "2026-09-05T12:00:00Z",
-                "command": f"pytest tests/test_{task_id.lower()}.py",
-                "exit_code": 1,
-                "result": "expected-failure",
-                "failure_category": "behavioral-mismatch",
-                "summary": "Test failed as expected",
-                "changed_paths": [f"tests/test_{task_id.lower()}.py"],
-                "spec_status": "unchanged",
-            }
-        self._write_evidence(red_dir / f"{task_id}.yaml", ev)
+            test = self.root_dir / "tests" / f"test_{task_id.lower()}.py"
+            if not test.is_file():
+                test.parent.mkdir(parents=True, exist_ok=True)
+                test.write_text("def test_behaviour():\n    assert False, 'not implemented'\n", encoding="utf-8")
+            rel = test.relative_to(self.root_dir).as_posix()
+            write_v4(self.change_dir, "red", task_id, {
+                "exit_code": 1, "result": "expected-failure", "red": "authentic", "summary": "Test failed as expected",
+                "changed_paths": [rel], "test_files": [rel],
+                "tests": {"source": "pytest", "failed": [red_test_id(task_id)], "passed": [], "not_run": [],
+                          "skipped": [], "cases": [{"id": red_test_id(task_id), "red": "assertion",
+                                                    "type": "AssertionError"}]},
+            })
 
         cov_file = self.change_dir / "coverage.yaml"
         if cov_file.is_file():
@@ -423,118 +397,34 @@ class MockChangeBuilder:
         return self
 
     def step_implement(self, task_id: str = "TASK-001") -> MockChangeBuilder:
-        green_dir = self.change_dir / "evidence" / "green"
-        green_dir.mkdir(parents=True, exist_ok=True)
-        if self.route == "docs":
-            ev_green = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "green",
-                "timestamp": "2026-09-05T12:10:00Z",
-                "command": "python -c \"from pathlib import Path; raise SystemExit(0 if Path('docs/spec/core.md').is_file() else 1)\"",
-                "exit_code": 0,
-                "result": "passed",
-                "summary": "Docs file oracle passed",
-                "changed_paths": ["docs/spec/core.md"],
-                "spec_status": "unchanged",
-                "base_revision": self._baseline_revision(),
-            }
-            self._write_evidence(green_dir / f"{task_id}.yaml", ev_green)
-            ev_reg = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "regression",
-                "timestamp": "2026-09-05T12:15:00Z",
-                "command": "python -c \"print('docs-route: no product pytest')\"",
-                "exit_code": 0,
-                "result": "passed",
-                "summary": "No src regression for docs route",
-                "changed_paths": ["docs/spec/core.md"],
-                "spec_status": "unchanged",
-                "base_revision": self._baseline_revision(),
-            }
-            reg_dir = self.change_dir / "evidence" / "regression"
-            reg_dir.mkdir(parents=True, exist_ok=True)
-            self._write_evidence(reg_dir / f"{task_id}.yaml", ev_reg)
-        elif self.route == "ops":
-            ev_green = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "green",
-                "timestamp": "2026-09-05T12:10:00Z",
-                "command": "python -c \"from pathlib import Path; raise SystemExit(0 if Path('docs/ops/runbook.md').is_file() else 1)\"",
-                "exit_code": 0,
-                "result": "passed",
-                "summary": "Ops file oracle passed",
-                "changed_paths": ["docs/ops/runbook.md"],
-                "spec_status": "unchanged",
-                "base_revision": self._baseline_revision(),
-            }
-            self._write_evidence(green_dir / f"{task_id}.yaml", ev_green)
-            ev_reg = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "regression",
-                "timestamp": "2026-09-05T12:15:00Z",
-                "command": "python -c \"print('ops-route: no product pytest')\"",
-                "exit_code": 0,
-                "result": "passed",
-                "summary": "No src regression for ops route",
-                "changed_paths": ["docs/ops/runbook.md"],
-                "spec_status": "unchanged",
-                "base_revision": self._baseline_revision(),
-            }
-            reg_dir = self.change_dir / "evidence" / "regression"
-            reg_dir.mkdir(parents=True, exist_ok=True)
-            self._write_evidence(reg_dir / f"{task_id}.yaml", ev_reg)
+        """An authentic schema-4 Green (3.4 П3): the task's product file changed since its Red, the frozen test
+        passed in the Core's own run; then the whole suite on the new tree (`implemented.suite`)."""
+        if self.route in ("docs", "ops"):
+            target = self.root_dir / ("docs/spec/core.md" if self.route == "docs" else "docs/ops/runbook.md")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.is_file():
+                target.write_text("# Runbook\n", encoding="utf-8")
+            write_v4(self.change_dir, "green", task_id, {
+                "result": "passed", "summary": "the check exited 0",
+                "changed_paths": [target.relative_to(self.root_dir).as_posix()],
+                "test_files": [(self.change_dir / "checks" / f"{task_id}.py").relative_to(self.root_dir).as_posix()],
+            })
         else:
-            reg_dir = self.change_dir / "evidence" / "regression"
-            reg_dir.mkdir(parents=True, exist_ok=True)
-            ev_green = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "green",
-                "timestamp": "2026-09-05T12:10:00Z",
-                "command": f"pytest tests/test_{task_id.lower()}.py",
-                "exit_code": 0,
-                "result": "passed",
-                "summary": "Test passed after implementation",
-                # What the Core records: pytest's own report of the run (a passing
-                # run with none is refused as one that ran no test).
-                "tests": {"source": "junitxml", "passed": [f"tests.test_{task_id.lower()}::test_behaviour"]},
-                "changed_paths": ["src/core.py"],
-                "spec_status": "unchanged",
-                "base_revision": self._baseline_revision(),
-            }
-            self._write_evidence(green_dir / f"{task_id}.yaml", ev_green)
-            ev_reg = {
-                "schema_version": 3,
-                "change": self.change_id,
-                "task": task_id,
-                "phase": "regression",
-                "timestamp": "2026-09-05T12:15:00Z",
-                "command": "pytest tests/",
-                "exit_code": 0,
-                "result": "passed",
-                "summary": "Full test suite passed",
-                "tests": {"source": "junitxml", "passed": [REGRESSION_TEST]},
-                "changed_paths": ["src/core.py"],
-                "spec_status": "unchanged",
-                "base_revision": self._baseline_revision(),
-            }
-            self._write_evidence(reg_dir / f"{task_id}.yaml", ev_reg)
+            product = implement_product_file(self.root_dir, self.change_dir, task_id)
+            write_v4(self.change_dir, "green", task_id, {
+                "result": "passed", "summary": "Test passed after implementation",
+                "changed_paths": [product], "test_files": [f"tests/test_{task_id.lower()}.py"],
+                "product_changed": [product],
+                "tests": {"source": "pytest", "failed": [], "passed": [red_test_id(task_id)], "not_run": [],
+                          "skipped": [], "cases": [{"id": red_test_id(task_id), "red": "passed"}]},
+            })
+            record_suite(self.change_dir)
 
         cov_file = self.change_dir / "coverage.yaml"
         if cov_file.is_file():
             cov = yaml.safe_load(cov_file.read_text(encoding="utf-8"))
             if "claims" in cov and "CR-001" in cov["claims"]:
                 cov["claims"]["CR-001"]["evidence"]["green"] = f"evidence/green/{task_id}.yaml"
-                cov["claims"]["CR-001"]["evidence"]["regression"] = f"evidence/regression/{task_id}.yaml"
             cov_file.write_text(yaml.safe_dump(cov), encoding="utf-8")
 
         # The Core records declared (Red accepted) and implemented (Green accepted).
@@ -548,33 +438,13 @@ class MockChangeBuilder:
             "# Change Verification\n\n- Outcome: `converged`\n\nAll claims verified.\n",
             encoding="utf-8",
         )
-        ver_dir = self.change_dir / "evidence" / "verification"
-        ver_dir.mkdir(parents=True, exist_ok=True)
-        ev_ver = {
-            "schema_version": 3,
-            "change": self.change_id,
-            "phase": "verification",
-            "timestamp": "2026-09-05T12:20:00Z",
-            "command": (
-                "pytest tests/"
-                if self.route == "code"
-                else "python -c \"print('verify: file and traceability oracle')\""
-            ),
-            "exit_code": 0,
-            "result": "passed",
-            "summary": "Verification pass passed",
-            **({"tests": {"source": "junitxml", "passed": [REGRESSION_TEST]}} if self.route == "code" else {}),
-            "changed_paths": [],
-            "spec_status": "unchanged",
-            "base_revision": self._baseline_revision(),
-        }
-        self._write_evidence(ver_dir / "run.yaml", ev_ver)
+        if self.route == "code":
+            record_suite(self.change_dir)  # the suite on the gate's tree (`converged.suite`); usually the same
 
         cov_file = self.change_dir / "coverage.yaml"
         if cov_file.is_file():
             cov = yaml.safe_load(cov_file.read_text(encoding="utf-8"))
             if "claims" in cov and "CR-001" in cov["claims"]:
-                cov["claims"]["CR-001"]["evidence"]["verification"] = "evidence/verification/run.yaml"
                 cov["claims"]["CR-001"]["status"] = "verified"
             cov_file.write_text(yaml.safe_dump(cov), encoding="utf-8")
 
@@ -582,100 +452,120 @@ class MockChangeBuilder:
         return self
 
 
-def record_red(change_dir: Path, task_id: str = "TASK-001") -> Path:
-    """An authentic Red the Core recorded for a code-route task: what declares it (3.4 П9).
-
-    Written through the Core's own stamp, as `deltafuse evidence --phase red` writes a behavioural
-    failure.
-    """
+def _now() -> str:
     from datetime import datetime, timezone
 
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _command(product_root: Path, template: str) -> str:
+    from deltafuse.core import test_runs
+
+    templates = test_runs.load(product_root)
+    if templates is None or not templates.runs_tests:
+        return "python -m pytest"
+    return " ".join(templates.suite if template == "suite" else templates.select)
+
+
+def write_v4(change_dir: Path, phase: str, task: str | None, fields: dict[str, Any]) -> dict[str, Any]:
+    """A schema-4 record as `deltafuse evidence` writes it (3.4 П3), with the manifests of the disk now
+    (`tree`), stamped by the Core. A fixture writes what the Core would have recorded."""
+    from deltafuse.core import manifest, test_runs
     from deltafuse.core.evidence import write_stamped_evidence
     from deltafuse.core.fsm import find_repo_root
 
     change_dir = Path(change_dir)
+    root = find_repo_root(change_dir)
     change_id = yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8"))["id"]
-    red = change_dir / "evidence" / "red" / f"{task_id}.yaml"
-    write_stamped_evidence(
-        red,
-        {
-            "schema_version": 3,
-            "change": change_id,
-            "task": task_id,
-            "phase": "red",
-            "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "command": f"pytest tests/test_{task_id.lower()}.py",
-            "exit_code": 1,
-            "result": "expected-failure",
-            "failure_category": "behavioral-mismatch",
-            "summary": "Test failed as expected",
-            "changed_paths": [f"tests/test_{task_id.lower()}.py"],
-            "spec_status": "unchanged",
-        },
-        find_repo_root(change_dir),
-    )
-    return red
+    payload: dict[str, Any] = {
+        "schema_version": 4, "change": change_id, "task": task, "phase": phase, "timestamp": _now(),
+        "command": _command(root, "suite" if phase == "suite" else "select"), "exit_code": 0, "summary": "",
+        "spec_status": "unchanged", **fields,
+    }
+    payload["tree"] = manifest.record_tree(root, change_dir, sections=manifest.EVIDENCE_SECTIONS)
+    if phase in ("green", "suite"):
+        payload["base_revision"] = manifest.base_revision_of(payload["tree"])
+    if phase == "suite":
+        templates = test_runs.load(root)
+        payload.setdefault("tests_digest", templates.digest if templates is not None else "")
+        dest = test_runs.suite_path(change_dir, payload["tree"]["code"])
+    else:
+        dest = change_dir / "evidence" / phase / f"{task}.yaml"
+    return write_stamped_evidence(dest, payload, root)
+
+
+def record_suite(change_dir: Path, *, role: str = "run", failing: dict[str, str] | None = None) -> dict[str, Any]:
+    """The whole suite on the current tree as `done` records it: every frozen Red test of the Change and
+    REGRESSION_TEST passed, and *failing* (test id -> its `red` word) did not."""
+    change_dir = Path(change_dir)
+    passed = {REGRESSION_TEST}
+    for red in sorted((change_dir / "evidence" / "red").glob("*.yaml")):
+        data = yaml.safe_load(red.read_text(encoding="utf-8")) or {}
+        tests = data.get("tests") or {}
+        passed.update(str(t) for t in (tests.get("failed") or []) + (tests.get("passed") or []))
+    failing = dict(failing or {})
+    passed -= set(failing)
+    return write_v4(change_dir, "suite", None, {
+        "role": role, "duration_s": 1.0, "timeout": 120, "result": "failed" if failing else "passed",
+        "expected": [], "unexpected": sorted(failing), "summary": "the whole suite",
+        "tests": {"source": "pytest", "passed": sorted(passed), "failed": sorted(failing), "not_run": [],
+                  "skipped": [], "cases": [{"id": tid, "red": word} for tid, word in sorted(failing.items())]},
+    })
+
+
+def implement_product_file(product_root: Path, change_dir: Path, task_id: str) -> str:
+    """Change a product file the task may write (its first concrete non-test allowed path, or a new file
+    under its first directory glob), as Implement does: Green must change the product (B-5)."""
+    from deltafuse.core.product_layout import product_layout
+
+    meta, _ = parse_frontmatter((Path(change_dir) / "tasks" / f"{task_id}.md").read_text(encoding="utf-8"))
+    layout = product_layout(product_root)
+    allowed = [str(p) for p in (meta or {}).get("allowed_paths") or [] if isinstance(p, str)]
+    rel = next((p for p in allowed if not any(c in p for c in "*?[") and not layout.is_test(p)), None)
+    if rel is None:
+        globbed = next((p for p in allowed if p.endswith(("/**", "/*")) and not layout.is_test(p)), "src/**")
+        rel = globbed.rsplit("/", 1)[0] + f"/{task_id.lower().replace('-', '_')}_impl.py"
+    path = Path(product_root) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    before = path.read_text(encoding="utf-8") if path.is_file() else ""
+    path.write_text(before + f"# {task_id} implemented\n", encoding="utf-8")
+    return rel
+
+
+def record_red(change_dir: Path, task_id: str = "TASK-001") -> Path:
+    """An authentic Red the Core recorded for a code-route task: what declares it (3.4 П9, П3 schema 4)."""
+    from deltafuse.core.fsm import find_repo_root
+
+    change_dir = Path(change_dir)
+    root = find_repo_root(change_dir)
+    test = root / "tests" / f"test_{task_id.lower()}.py"
+    if not test.is_file():
+        test.parent.mkdir(parents=True, exist_ok=True)
+        test.write_text("def test_behaviour():\n    assert False, 'not implemented'\n", encoding="utf-8")
+    rel = test.relative_to(root).as_posix()
+    write_v4(change_dir, "red", task_id, {
+        "exit_code": 1, "result": "expected-failure", "red": "authentic", "summary": "Test failed as expected",
+        "changed_paths": [rel], "test_files": [rel],
+        "tests": {"source": "pytest", "failed": [red_test_id(task_id)], "passed": [], "not_run": [], "skipped": [],
+                  "cases": [{"id": red_test_id(task_id), "red": "assertion", "type": "AssertionError"}]},
+    })
+    return change_dir / "evidence" / "red" / f"{task_id}.yaml"
 
 
 def record_green_attempt(change_dir: Path, task_id: str = "TASK-001") -> Path:
     """A failed Green the Core recorded: what the Worker needs before it may block the task.
 
-    A task with no Red record gets one first: a task is blocked on its declared oracle.
-
-    Written through the Core's own stamp (`write_stamped_evidence`), as `deltafuse evidence
-    --phase green` writes it when the frozen Red tests still fail.
-    """
-    from datetime import datetime, timezone
-
-    from deltafuse.core.evidence import write_stamped_evidence
-    from deltafuse.core.fsm import find_repo_root
-
+    A task with no Red record gets one first: a task is blocked on its declared oracle."""
     change_dir = Path(change_dir)
-    change_id = yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8"))["id"]
-    product_root = find_repo_root(change_dir)
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    red = change_dir / "evidence" / "red" / f"{task_id}.yaml"
-    if not red.is_file():
-        # A task is blocked on its declared oracle, so it has one.
-        write_stamped_evidence(
-            red,
-            {
-                "schema_version": 3,
-                "change": change_id,
-                "task": task_id,
-                "phase": "red",
-                "timestamp": now,
-                "command": f"pytest tests/test_{task_id.lower()}.py",
-                "exit_code": 1,
-                "result": "expected-failure",
-                "failure_category": "behavioral-mismatch",
-                "summary": "Test failed as expected",
-                "changed_paths": [f"tests/test_{task_id.lower()}.py"],
-                "spec_status": "unchanged",
-            },
-            product_root,
-        )
-    dest = change_dir / "evidence" / "green" / f"{task_id}.yaml"
-    write_stamped_evidence(
-        dest,
-        {
-            "schema_version": 3,
-            "change": change_id,
-            "task": task_id,
-            "phase": "green",
-            "timestamp": now,
-            "command": f"pytest tests/test_{task_id.lower()}.py",
-            "exit_code": 1,
-            "result": "failed",
-            "failure_category": "behavioral-mismatch",
-            "summary": "the frozen Red test still fails",
-            "changed_paths": [],
-            "spec_status": "unchanged",
-            "base_revision": base_revision(product_root),
-        },
-        product_root,
-    )
-    return dest
+    if not (change_dir / "evidence" / "red" / f"{task_id}.yaml").is_file():
+        record_red(change_dir, task_id)
+    write_v4(change_dir, "green", task_id, {
+        "exit_code": 1, "result": "failed", "summary": "the frozen Red test still fails", "changed_paths": [],
+        "test_files": [f"tests/test_{task_id.lower()}.py"], "product_changed": [],
+        "tests": {"source": "pytest", "failed": [red_test_id(task_id)], "passed": [], "not_run": [], "skipped": [],
+                  "cases": [{"id": red_test_id(task_id), "red": "assertion", "type": "AssertionError"}]},
+    })
+    return change_dir / "evidence" / "green" / f"{task_id}.yaml"
 
 
 def flat_records(change_dir: Path) -> list[dict[str, Any]]:

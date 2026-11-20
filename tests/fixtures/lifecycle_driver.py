@@ -6,10 +6,10 @@ by the scenario's plan and runs that choice's command - the human's `decide`. It
 CLI command it ran, so a test can check that the lifecycle moved by `next`, `done` and the
 halt's own commands alone.
 
-The kit is a small Python product: `src/calc.py`, one test file per task under `tests/`, the
-specification in `docs/spec/core.md`. Tests are run with the interpreter (`python <file>`), as
-the other e2e tests of this repository do: a product with no pytest configuration has no runner
-that reports, and П3 brings the runner the Core builds.
+The kit is a small Python product: `src/calc.py`, one pytest file per task under `tests/` and one
+test that is there before the Change (`tests/test_base.py`), the specification in `docs/spec/core.md`.
+The Core runs the tests itself from `workflow.tests` (3.4 П3): the driver writes a test and asks for
+Red or Green, and `done` runs the whole suite where a gate needs it.
 """
 
 from __future__ import annotations
@@ -73,6 +73,7 @@ class Driver:
         self.blocked_done: set[str] = set()
         self.answered: dict[str, int] = {}
         self.halts: list[dict[str, Any]] = []
+        self.core_runs = 0
 
     # --- the CLI, recorded ------------------------------------------------------------------------
 
@@ -111,9 +112,9 @@ class Driver:
         code, out = self.cli("artifact", "write", "--kind", kind, "--change", self.change, "--input", source)
         assert code == 0, f"artifact write {kind}: {out}"
 
-    def evidence(self, phase: str, task: str | None, test: str, *, expect_ok: bool = True) -> None:
+    def evidence(self, phase: str, task: str | None, *, expect_ok: bool = True) -> None:
         flag = ["--task", task] if task else []
-        code, out = self.cli("evidence", self.change, "--phase", phase, *flag, "--", sys.executable, test)
+        code, out = self.cli("evidence", self.change, "--phase", phase, *flag)
         if expect_ok:
             assert code == 0, f"evidence {phase} {task}: {out}"
 
@@ -129,8 +130,8 @@ class Driver:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.is_file():
             path.write_text(
-                "from pathlib import Path\n"
-                f"assert {task.flag!r} in Path('src/calc.py').read_text(encoding='utf-8'), "
+                "from pathlib import Path\n\n\ndef test_flag():\n"
+                f"    assert {task.flag!r} in Path('src/calc.py').read_text(encoding='utf-8'), "
                 f"'{task.tid} not implemented'\n",
                 encoding="utf-8",
             )
@@ -189,30 +190,25 @@ class Driver:
                     "body": f"{task.tid}. Oracle: {tests}."})
         elif rid == "declared.red":
             task = self.task_of(unit)
-            self.evidence("red", task.tid, self.oracle(task))
+            self.oracle(task)
+            self.evidence("red", task.tid)
         elif rid == "implemented.green":
             task = self.task_of(unit)
             if task.tid in self.plan.blocked_once and task.tid not in self.blocked_done:
                 self.implement(task, correctly=False)
-                self.evidence("green", task.tid, self.oracle(task), expect_ok=False)
+                self.evidence("green", task.tid, expect_ok=False)
                 self.blocked_done.add(task.tid)
                 return ["--blocked", f"{task.tid}: the declared oracle cannot pass"]
             self.implement(task)
-            self.evidence("green", task.tid, self.oracle(task))
-            self.evidence("regression", task.tid, self.oracle(task))
-        elif rid in ("implemented.regression", "implemented.current"):
-            task = self.task_of(unit)
-            if rid == "implemented.current":
-                self.evidence("green", task.tid, self.oracle(task))
-            self.evidence("regression", task.tid, self.oracle(task))
-        elif rid in ("converged.run", "converged.outcome"):
+            self.evidence("green", task.tid)
+        elif rid == "converged.outcome":
             outcomes = self.plan.outcomes
             outcome = outcomes[min(self.verify_passes, len(outcomes) - 1)]
             self.verify_passes += 1
             (self.change / "verification.md").write_text(
                 f"# Change Verification\n\n- Outcome: `{outcome}`\n", encoding="utf-8")
-            last = self.oracle(self.plan.tasks[-1])
-            self.evidence("verification", None, last)
+        elif req.get("owner") == "core":
+            self.core_runs += 1  # the Core fulfils it itself (the whole suite) in the `done` that follows
         return []
 
     def answer(self, data: dict[str, Any]) -> bool:
@@ -278,6 +274,14 @@ def product(root: Path, *, already_met: list[str] | None = None) -> Path:
     (root / "src").mkdir(exist_ok=True)
     (root / "src" / "calc.py").write_text("".join(line + "\n" for line in ["X = 1", *(already_met or [])]),
                                           encoding="utf-8")
+    (root / "tests").mkdir(exist_ok=True)
+    (root / "tests" / "test_base.py").write_text("def test_base():\n    assert True\n", encoding="utf-8")
+    config = root / ".deltafuse" / "config.yaml"
+    data = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+    py = Path(sys.executable).as_posix()
+    data.setdefault("workflow", {})["tests"] = {"kind": "pytest", "suite": f"{py} -m pytest tests",
+                                                "select": f"{py} -m pytest {{tests}}", "check": f"{py} {{script}}"}
+    config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     git(root, "commit", "-q", "--no-verify", "-m", "baseline")

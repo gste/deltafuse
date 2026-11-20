@@ -65,9 +65,7 @@ def test_evidence_carries_the_tree_and_its_freshness_key(tmp_path: Path, repo_ro
     test_file = tmp_path / "tests" / "test_task-001.py"
     test_file.parent.mkdir(parents=True, exist_ok=True)
     test_file.write_text("def test_x():\n    assert False\n", encoding="utf-8")
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001",
-                       argv=[sys.executable, "-m", "pytest", "tests/test_task-001.py"],
-                       changed_paths=["tests/test_task-001.py"])
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     tree = red.payload["tree"]
     assert set(tree) == {"code", "spec"}
     assert manifest.load(builder.change_dir, tree["code"]) == manifest.compute(tmp_path, None, ("code",))["code"]

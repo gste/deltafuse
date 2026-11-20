@@ -90,15 +90,14 @@ def test_evidence_contends_on_product_mutation_lock(tmp_path: Path):
     dest = root / "docs" / "changes" / "CHG-01" / "evidence" / "verification" / "run.yaml"
 
     payload = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": "CHG-001",
         "task": None,
-        "phase": "verification",
+        "phase": "suite",
         "timestamp": "2026-09-19T00:00:00Z",
         "command": "pytest",
         "exit_code": 0,
         "result": "passed",
-        "failure_category": None,
         "summary": "OK",
         "changed_paths": [],
         "spec_status": "unchanged",

@@ -63,12 +63,22 @@ def _oracle(product: Path, task_id: str) -> str:
     test.parent.mkdir(parents=True, exist_ok=True)
     flag = f"FEATURE_{task_id[-3:]} = True"
     test.write_text(
-        "from pathlib import Path\n"
-        f"assert {flag!r} in Path('src/core.py').read_text(encoding='utf-8'), "
+        "from pathlib import Path\n\n\ndef test_flag():\n"
+        f"    assert {flag!r} in Path('src/core.py').read_text(encoding='utf-8'), "
         f"'{task_id} not implemented'\n",
         encoding="utf-8",
     )
     return test.relative_to(product).as_posix()
+
+
+def _templates(product: Path) -> None:
+    """`workflow.tests` with this interpreter: the Core runs the tests itself (3.4 П3)."""
+    from tests.fixtures.evidence_kit import pytest_templates
+
+    config = product / ".deltafuse" / "config.yaml"
+    data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    data["workflow"]["tests"] = pytest_templates("tests")
+    config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
 def _implement(product: Path, task_id: str) -> None:
@@ -80,6 +90,9 @@ def _implement(product: Path, task_id: str) -> None:
 
 def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
+    _templates(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "core.py").write_text("X = 0\n", encoding="utf-8")  # the product the oracles read
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-990", title="Core only")
         .step_intake()
@@ -93,57 +106,31 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
         )
     )
     change = builder.change_dir
-    oracles = {task_id: _oracle(tmp_path, task_id) for task_id in TASKS}
 
-    # Declare: each task gets its Red oracle, then the gate closes from decomposed.
+    # Declare: each task gets its Red oracle, then the gate closes from decomposed. The Core runs the
+    # task's test file itself (3.4 П3): no command from the Worker.
     for task_id in TASKS:
         selected = _next(tmp_path)
         assert (selected.skill, selected.task) == ("declare", task_id)
-        red = run_evidence(
-            change,
-            phase="red",
-            task=task_id,
-            argv=[sys.executable, oracles[task_id]],
-            changed_paths=[oracles[task_id]],
-        )
+        _oracle(tmp_path, task_id)
+        red = run_evidence(change, phase="red", task=task_id)
         assert red.authentic, red.payload
     assert _gate_holds(tmp_path, "declared")
     assert check_gate(change, "declared") == []
     assert _done(change) == ["gate declared"]
 
-    # Implement: Green and Regression per task, then the gate closes from declared.
+    # Implement: Green per task (the frozen tests run on their own), then the gate closes from declared.
     for task_id in TASKS:
         selected = _next(tmp_path)
         assert (selected.skill, selected.task) == ("implement", task_id)
         _implement(tmp_path, task_id)
-        for phase in ("green", "regression"):
-            outcome = run_evidence(
-                change,
-                phase=phase,
-                task=task_id,
-                argv=[sys.executable, oracles[task_id]],
-                changed_paths=["src/core.py"],
-            )
-            assert outcome.payload["result"] == "passed", outcome.payload
+        outcome = run_evidence(change, phase="green", task=task_id)
+        assert outcome.authentic and outcome.payload["result"] == "passed", outcome.errors
 
-    # TASK-002 moved src/**, so TASK-001's evidence no longer proves its oracle on
-    # the code the gate closes over: the queue sends the Worker to re-run it.
-    selected = _next(tmp_path)
-    assert (selected.skill, selected.task) == ("implement", "TASK-001")
-    assert _answer(tmp_path)["requirement"]["id"] == "implemented.current"
-    assert "record it again on the current tree" in selected.reason
-    assert any("record it again on the current tree" in e for e in check_gate(change, "implemented"))
-    for phase in ("green", "regression"):
-        run_evidence(
-            change,
-            phase=phase,
-            task="TASK-001",
-            argv=[sys.executable, oracles["TASK-001"]],
-            changed_paths=["src/core.py"],
-        )
-    assert _gate_holds(tmp_path, "implemented")
-    assert check_gate(change, "implemented") == []
-    assert _done(change) == ["gate implemented"]
+    # TASK-002 moved src/** after TASK-001's Green: no Green is taken again (owner's decision 5) - the
+    # Core runs the whole suite once on this tree in the `done` that records the gate.
+    assert _answer(tmp_path)["requirement"] == {"id": "implemented.suite", "owner": "core", "unit": None}
+    assert _done(change) == ["run implemented.suite", "gate implemented"]
 
     # Verify: the Worker writes the report and maps the evidence, the Core closes.
     assert _next(tmp_path).skill == "verify"
@@ -151,7 +138,6 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
         "# Change Verification\n\n- Outcome: `converged`\n\nBoth claims verified.\n",
         encoding="utf-8",
     )
-    run_evidence(change, phase="verification", task=None, argv=[sys.executable, oracles["TASK-002"]])
     # The Core maps claims to their tasks and evidence; the Worker does not
     # write that structure by hand.
     write_coverage(change)
@@ -183,7 +169,8 @@ def test_bugfix_goes_from_analyzed_to_decomposed_through_the_core(tmp_path: Path
     builder._core_advance = lambda gate, **kw: None  # the Worker writes tasks; `done` records
     builder.step_decompose()
     assert check_gate(builder.change_dir, "decomposed") == []
-    assert _done(builder.change_dir) == ["gate decomposed"]
+    # 3.4 П3: `done` runs the baseline suite (the decomposed gate's last requirement), then records the gate.
+    assert _done(builder.change_dir) == ["run decomposed.baseline", "gate decomposed"]
     assert gates.fold(builder.change_dir).chain_errors == []
     assert _next(tmp_path).skill == "declare"
 
@@ -193,29 +180,29 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
     bounds (src, tests, docs/spec): the queue blocked every ops Change at
     declare, though each Core command worked when run by hand."""
     install(target_dir=tmp_path, framework_root=repo_root)
+    _templates(tmp_path)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-992", title="Ops", route="ops")
         .step_through_decompose()
     )
     change = builder.change_dir
     runbook = tmp_path / "docs" / "ops" / "runbook.md"
-    oracle = [
-        sys.executable,
-        "-c",
-        "from pathlib import Path; p = Path('docs/ops/runbook.md'); "
-        "raise SystemExit(0 if p.is_file() and 'RUNBOOK' in p.read_text() else 1)",
-    ]
+    # Owner's decision 7: the Worker writes the check file, the Core runs it by `workflow.tests.check`.
+    check = change / "checks" / "TASK-001.py"
+    check.parent.mkdir(parents=True)
+    check.write_text("from pathlib import Path\np = Path('docs/ops/runbook.md')\n"
+                     "raise SystemExit(0 if p.is_file() and 'RUNBOOK' in p.read_text() else 1)\n", encoding="utf-8")
 
     selected = _next(tmp_path)
     assert (selected.skill, selected.task) == ("declare", "TASK-001")
-    run_evidence(change, phase="red", task="TASK-001", argv=oracle, changed_paths=["docs/ops/runbook.md"])
+    assert run_evidence(change, phase="red", task="TASK-001").authentic
     assert _gate_holds(tmp_path, "declared")
     assert _done(change) == ["gate declared"]
 
     assert (_next(tmp_path).skill, _next(tmp_path).task) == ("implement", "TASK-001")
     runbook.parent.mkdir(parents=True, exist_ok=True)
     runbook.write_text("RUNBOOK\n", encoding="utf-8")
-    run_evidence(change, phase="green", task="TASK-001", argv=oracle, changed_paths=["docs/ops/runbook.md"])
+    assert run_evidence(change, phase="green", task="TASK-001").authentic
     assert _gate_holds(tmp_path, "implemented")
     assert _done(change) == ["gate implemented"]
 
@@ -223,7 +210,6 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
     (change / "verification.md").write_text(
         "# Change Verification\n\n- Outcome: `converged`\n", encoding="utf-8"
     )
-    run_evidence(change, phase="verification", task=None, argv=oracle)
     write_coverage(change)
     assert check_gate(change, "converged") == []
     assert _done(change)[0] == "gate converged"

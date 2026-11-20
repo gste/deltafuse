@@ -404,18 +404,16 @@ def _main(argv: list[str] | None = None) -> int:
 
     # evidence command (WK-002)
     ev_parser = subparsers.add_parser(
-        "evidence", help="Run a command after '--' and write evidence/red|green|regression YAML"
+        "evidence",
+        help="Run the task's tests (red, green) or the whole suite as the Core builds them from workflow.tests, "
+        "and write evidence/red|green|suite YAML",
     )
     ev_parser.add_argument("change_path", help="Path to Change package directory")
     ev_parser.add_argument(
-        "--phase", "-p", required=True, choices=["red", "green", "suite", "regression", "verification"],
-        help="Evidence phase to record",
+        "--phase", "-p", required=True, choices=["red", "green", "suite"],
+        help="red or green of a task; suite: the whole suite on the current tree, on request",
     )
-    ev_parser.add_argument("--task", "-t", default=None, help="Task id (TASK-NNN); required for red/green/regression, forbidden for verification")
-    ev_parser.add_argument("--changed-path", action="append", default=[], dest="changed_paths",
-                           help="Relative path written by the Worker (repeatable)")
-    ev_parser.add_argument("--timeout", type=int, default=None,
-                           help="Command timeout in seconds (default: workflow.evidence_timeout, else 90)")
+    ev_parser.add_argument("--task", "-t", default=None, help="Task id (TASK-NNN); required for red/green, forbidden for suite")
 
     # next / work queue (WK-003)
     next_parser = subparsers.add_parser(
@@ -616,10 +614,7 @@ def _main(argv: list[str] | None = None) -> int:
         if refused is not None:
             return refused
         try:
-            outcome = run_evidence(
-                target, phase=args.phase, task=args.task, argv=evidence_argv,
-                changed_paths=args.changed_paths, timeout=args.timeout,
-            )
+            outcome = run_evidence(target, phase=args.phase, task=args.task, argv=evidence_argv)
         except EvidenceRunError as ex:
             return _fail(target, "Evidence run failed", ex, 2, cmd="evidence", phase=args.phase,
                          task=args.task)

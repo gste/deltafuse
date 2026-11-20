@@ -93,7 +93,7 @@ STANDARD_KEY_ORDERS: dict[str, list[str]] = {
         "command",
         "exit_code",
         "result",
-        "failure_category",
+        "red",
         "summary",
         "changed_paths",
         "spec_status",

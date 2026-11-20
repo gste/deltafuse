@@ -24,7 +24,7 @@ def _already_green(builder: MockChangeBuilder, task_id: str = "TASK-001") -> Non
     write_stamped_evidence(
         builder.change_dir / "evidence" / "red" / f"{task_id}.yaml",
         {
-            "schema_version": 3, "change": builder.change_id, "task": task_id, "phase": "red",
+            "schema_version": 4, "change": builder.change_id, "task": task_id, "phase": "red",
             "timestamp": "2026-11-17T10:00:00Z", "command": "pytest tests/test_task-001.py", "exit_code": 0,
             "result": "already-green", "summary": "passes", "changed_paths": ["tests/test_task-001.py"],
             "spec_status": "unchanged",

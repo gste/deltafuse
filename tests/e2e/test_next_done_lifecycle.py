@@ -132,14 +132,15 @@ def _ends_archived(driver: Driver, final: dict, *, converged: bool = True) -> Pa
     return archived
 
 
-def test_a_feature_goes_from_intake_to_the_archive_in_ten_dones(tmp_path: Path):
+def test_a_feature_goes_from_intake_to_the_archive_in_nine_dones(tmp_path: Path):
     """1 slice, 2 tasks: `done` ten times in one form, against 16 commands in 14 forms in 3.3."""
     root = product(tmp_path / "p")
     plan = Plan("CHG-960", tasks=[Task("TASK-001", "ADD = True"), Task("TASK-002", "MUL = True", depends_on=["TASK-001"])],
                 answers={"spec": ["accept-spec:CHG-960"]})
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
-    assert driver.done_calls == 10 and driver.done_exits == [0] * 10, driver.done_exits
+    # 3.4 П3: nine - Verify writes only verification.md; the suite record of `implemented` stands
+    assert driver.done_calls == 9 and driver.done_exits == [0] * 9, driver.done_exits
     assert [a["gate"] for a in _gates(archived)] == list(GATE_ORDER)
     decides = [argv for argv in driver.commands if argv[0] == "decide"]
     assert decides == [["decide", f"docs/changes/CHG-960", "--spec", "--status", "accepted"]]
