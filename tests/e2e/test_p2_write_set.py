@@ -1,7 +1,7 @@
 """3.4 П2 e2e: a Worker that follows `next`/`done`, a Python product under `leash: enforce` with the hook,
 judged by write sets and the result of the diff (section 12 of the project).
 
-The Maven variant (B-14) runs on П3's kit and is П3's to add.
+The Maven variant (B-14) runs on П3's kit: tests/e2e/test_p2_write_set_maven.py.
 """
 
 from __future__ import annotations
