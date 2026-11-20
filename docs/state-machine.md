@@ -141,7 +141,7 @@ The fold reads them once, under the chain check: the current gate is the first a
 | `--task <id> --status cancelled`, `--decision`, `--spec --status accepted` | - |
 | `--close --status rejected\|duplicate\|superseded\|not-reproduced` | the Change is closed and moved to the archive |
 
-A task's state is computed, never set: `cancelled` (the human's standing verdict), `superseded` (an already-green Red on a task with `requirement_delta: none`), `blocked` (a standing `done --blocked` the human has not answered), `implemented` (Green and, on the code route, regression on the current tree), `declared` (an authentic Red), `pending` otherwise. A slice is specified when its Specify bit stands.
+A task's state is computed, never set: `cancelled` (the human's standing verdict), `superseded` (an already-green Red on a task with `requirement_delta: none`), `blocked` (a standing `done --blocked` the human has not answered), `implemented` (a passed Green the Core ran; the whole suite is judged per tree at the gates, not per task), `declared` (an authentic Red), `pending` otherwise. A slice is specified when its Specify bit stands.
 
 ## Closing
 
@@ -175,12 +175,11 @@ stateDiagram-v2
 |---|---|---|---|
 | `red` | `evidence/red/<task-id>.yaml` | Task test fails on unmodified production code. | Required (`task: TASK-NNN`) |
 | `green` | `evidence/green/<task-id>.yaml` | Task test passes on updated production code. | Required (`task: TASK-NNN`) |
-| `regression` | `evidence/regression/<task-id>.yaml` | Full domain regression suite passes without regression failures. | Required (`task: TASK-NNN`) |
-| `verification` | `evidence/verification/run.yaml` | End-to-end Change verification run confirms all claims and deltas. | Optional / Null (`task: null`) |
+| `suite` | `evidence/suite/<16 hex of tree.code>.yaml` | The whole suite on one code tree, run by the Core (`done` at `decomposed`, `implemented` and `converged`, or `--phase suite` on request). It keeps the failures that frozen Reds of tasks without a Green explain (`expected`) apart from the rest (`unexpected`). | None (one record per tree) |
 
 ---
 
 ## Versioning Invariants
 
-1. **Schema Version Compatibility**: `change.yaml`, `_capabilities.yaml`, and `evidence/*.yaml` carry an explicit `schema_version: 3`. Change-nested artifacts (`tasks/*.md`, `slices/*.md`, `decisions/DEC-*.md`, `routing.yaml`, `coverage.yaml`) inherit the schema version of their parent Change and are validated fail-closed through the Change contract (V3-FIX-013); unknown top-level keys on `routing.yaml`/`coverage.yaml` are ignored.
+1. **Schema Version Compatibility**: `change.yaml` and `_capabilities.yaml` carry an explicit `schema_version: 3`, `evidence/*.yaml` `schema_version: 4` (3.4: the Core's runs; schema 4 only). Change-nested artifacts (`tasks/*.md`, `slices/*.md`, `decisions/DEC-*.md`, `routing.yaml`, `coverage.yaml`) inherit the schema version of their parent Change and are validated fail-closed through the Change contract (V3-FIX-013); unknown top-level keys on `routing.yaml`/`coverage.yaml` are ignored.
 2. **Deterministic Locking**: The `.deltafuse/lock.yaml` file stamps the exact framework version, source URI, content hash, and `workflow.auto_accept_decisions`. If `config.yaml` version or source mismatches `lock.yaml`, or the running Core is not the one the lock pins, `next` halts (`open.pin`), and `done`, `evidence` and `new` refuse (`decide` does not, so the human can still close a Change before upgrading). `auto_accept_decisions: true` does not bypass Human Gate on proposed Decisions.

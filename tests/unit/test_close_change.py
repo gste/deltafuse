@@ -149,9 +149,8 @@ def test_a_verify_verdict_not_reproduced_halts_for_the_human(tmp_path: Path, rep
     with pytest.raises(DecideError, match="Outcome: not-reproduced"):
         apply_decision(change, status="not-reproduced", close=True, note="no-op")
     (change / "verification.md").write_text("# V\n\n- Outcome: not-reproduced\n", encoding="utf-8")
-    from tests.unit.test_gap_reopen import _halt_commands, verification_run
+    from tests.unit.test_gap_reopen import _halt_commands
 
-    verification_run(builder)  # the gate table reads the run before the verdict (3.4 П9)
     ready, blocked = _queue(tmp_path)
     assert not ready and "not-reproduced" in blocked[0].instruction()
     assert any("--close --status not-reproduced" in c for c in _halt_commands(tmp_path))

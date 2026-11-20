@@ -9,7 +9,7 @@ Prove that the Delta was fully fused before removing the Change from active cont
 
 This file binds the Worker to an LLM for one step; it is not the Core. The protocol that selects this step and records it is `/run`. Write only this step's artifacts (see Procedure). Do not auto-accept Decisions or merge; merge/push is a Human Gate, do not git push.
 
-Verify writes `verification.md` and the verification run. When both hold, the Core records `converged` and moves the Change to `docs/archive/changes/` with its intake sources; there is no archive step of yours.
+Verify writes `verification.md`; the whole suite is the Core's run. When both hold, the Core records `converged` and moves the Change to `docs/archive/changes/` with its intake sources; there is no archive step of yours.
 
 ## Context
 

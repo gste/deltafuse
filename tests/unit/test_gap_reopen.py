@@ -17,7 +17,7 @@ from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
 from deltafuse.core.gates import fold
 from deltafuse.core.protocol import done
-from tests.fixtures.change_builder import REGRESSION_TEST, MockChangeBuilder
+from tests.fixtures.change_builder import MockChangeBuilder
 
 
 def build_work_queue(root):
@@ -53,19 +53,7 @@ def _gap_found(tmp_path: Path, repo_root: Path, outcome: str = "spec-gap") -> Mo
     (builder.change_dir / "verification.md").write_text(
         f"# Verification\n\n- Outcome: {outcome}\n\nThe catalogue row is missing.\n", encoding="utf-8"
     )
-    verification_run(builder)
     return builder
-
-
-def verification_run(builder: MockChangeBuilder) -> None:
-    """Verify ran the suite before it wrote its verdict: the gate table reads the run first (3.4 П9)."""
-    (builder.change_dir / "evidence" / "verification").mkdir(parents=True, exist_ok=True)
-    builder._write_evidence(builder.change_dir / "evidence" / "verification" / "run.yaml", {
-        "schema_version": 4, "change": builder.change_id, "phase": "suite",
-        "timestamp": "2026-09-05T12:20:00Z", "command": "pytest tests/", "exit_code": 0, "result": "passed",
-        "summary": "Verification pass passed", "tests": {"source": "pytest", "passed": [REGRESSION_TEST]},
-        "changed_paths": [], "spec_status": "unchanged", "base_revision": builder._baseline_revision(),
-    })
 
 
 def _halt_commands(product: Path) -> list[str]:
@@ -107,6 +95,9 @@ def test_the_reopened_gap_walks_back_through_analyze_and_specify(tmp_path: Path,
     assert (archive / "evidence" / "green" / "TASK-001.yaml").is_file()
     assert not (change / "evidence" / "green" / "TASK-001.yaml").exists()
     assert (change / "evidence" / "red" / "TASK-001.yaml").is_file()
+    # 3.4 П3: no verification run and no regression record; the suite records stay, named by their tree.
+    reopen = yaml.safe_load((archive / "reopen.yaml").read_text(encoding="utf-8"))
+    assert reopen["archived"] == ["verification.md", "evidence/green/TASK-001.yaml"]
     assert not state.chain_errors
 
     ready = build_work_queue(tmp_path).ready

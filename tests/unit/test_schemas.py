@@ -127,8 +127,6 @@ def test_coverage_schema_validation(registry: SchemaRegistry):
                 "evidence": {
                     "red": "evidence/red/TASK-001.yaml",
                     "green": "evidence/green/TASK-001.yaml",
-                    "regression": "evidence/regression/TASK-001.yaml",
-                    "verification": "evidence/verification/run.yaml"
                 },
                 "status": "implemented"
             }

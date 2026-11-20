@@ -109,8 +109,8 @@ def _validate_package(
 
     ``judge_runs=False`` (the gate table, core/gates.py) leaves out what a run's record says about
     the run - its result, exit code, tests, suite and tree: the requirements that own those facts
-    (`declared.red`, `implemented.green`, `.regression`, `.current`, `converged.run`) judge them in
-    their own order."""
+    (`declared.red`, `implemented.green`, the `.suite` and `.baseline` rows) judge them in their own
+    order."""
     if registry is None:
         registry = SchemaRegistry()
 
@@ -752,8 +752,8 @@ def change_test_ids(change_path: Path) -> set[str]:
 
 
 def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[str, Any]]:
-    """Per task, what its Red and Green records say, as the Core judges them; `regression` says what the
-    suite run on the current tree says (one run per tree since 3.4 П3).
+    """Per task, what its Red and Green records say, as the Core judges them; `suite` says what the
+    suite run on the current tree says (one run per tree since 3.4 П3, no regression record per task).
 
     Reference run ref-m03-347 (2026-10-07): told by the verify skill that the Core had already
     checked the evidence, the reference still opened every Red/Green/regression record to see for
@@ -782,7 +782,7 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
             if red else "none"
         )
         if row["status"] in ("cancelled", "superseded"):
-            row["green"] = row["regression"] = f"not owed ({row['status']})"
+            row["green"] = row["suite"] = f"not owed ({row['status']})"
         else:
             green = _load_record(green_file)
             row["green"] = str(green.get("result")) if green else "none"
@@ -790,7 +790,7 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
                 problems += green_record_errors(
                     red_file, green_file, repo_root, route="code" if code_route else "", label=f"green of {tid}"
                 )
-            row["regression"] = suite_says if code_route else "not owed (route has no suite)"
+            row["suite"] = suite_says if code_route else "not owed (route has no suite)"
         row["problems"] = problems
         summary[tid] = row
     return summary
@@ -981,7 +981,7 @@ def coverage_claim_errors(
     change_path: Path, route: str, *, document: dict[str, Any] | None = None
 ) -> list[str]:
     """Each claim has live tasks of its own slice, and its evidence links are files on disk that
-    belong to those tasks: green, and regression on the code route.
+    belong to those tasks: green (the whole suite is one run per tree since 3.4 П3, not a link).
 
     Audit 2026-11-16 (df-gates #3, df-evidence #12): the gate asked only that the `green` and
     `regression` links were non-empty strings, so a hand edit of coverage.yaml naming another
@@ -1026,10 +1026,9 @@ def coverage_claim_errors(
         if own and all(closed.get(t) == "superseded" for t in own):
             # Audit 2026-11-17 (FE-7): every task of the claim found its requirement already met
             # (an `already-green` Red) and was superseded. A superseded task has no Green - the
-            # Core refuses one - so asking this claim for a green and a regression mapping left
-            # the Change with no way to converge. Its proof is that Red: the tests in it passed
-            # on the unchanged product, and the verification run must pass them again
-            # (`change_test_ids`).
+            # Core refuses one - so asking this claim for a green mapping left the Change with no
+            # way to converge. Its proof is that Red: the tests in it passed on the unchanged
+            # product, and the whole suite must pass them again (`change_test_ids`).
             required = ()
             unproven = [
                 t for t in own
@@ -1040,14 +1039,14 @@ def coverage_claim_errors(
                     f"Gate converged: claim '{cid}' rests on superseded task(s) {', '.join(unproven)} with no "
                     "`already-green` Red record: a task is superseded when its Red shows the requirement is "
                     "already met, and that record is the claim's proof. Record the task's Red "
-                    "(`deltafuse evidence <change-dir> --phase red --task <id> -- <command>`), or reopen the task"
+                    "(`deltafuse evidence <change-dir> --phase red --task <id>`), or reopen the task"
                 )
         missing = [phase for phase in required if not evidence.get(phase)]
         if missing:
             errors.append(
                 f"Gate converged: claim '{cid}' in coverage.yaml is missing {' and '.join(missing)} evidence mapping"
             )
-        for phase in ("red", "green", "regression"):
+        for phase in ("red", "green"):
             link = evidence.get(phase)
             if not isinstance(link, str) or not link:
                 continue

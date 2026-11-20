@@ -159,7 +159,7 @@ deltafuse/
   - **Q-005 / Q-006**: `route: code|docs|ops` (нет поля = `code`). docs/ops: `allowed_paths` вне src/tests, Verify без product pytest; Implement для `code` не ослабляется. Hidden code suite не применяется к docs/ops.
   - **AB-02 / AB-05 / analyzed**: skill не требует единственный `SLICE-01`; неизвестные ключи верхнего уровня `routing.yaml` (в т.ч. `schema_version`) не валят `analyzed`. Два slice-файла не заменяют live spec (F-010).
   - **AB-04 / analyzed**: `analysis.md` необязателен; гейт `analyzed` = routing+slices+coverage.
-  - **F-006 / implemented, converged**: Green/regression/verification с `base_revision`, не совпадающим с хешем `docs/spec/**` + корней кода продукта (`workflow.code_roots`, иначе `src/**` и `tests/**`; одна раскладка - `core/product_layout.py`; переводы строк не учитываются), отвергаются (stale evidence).
+  - **F-006 / implemented, converged**: запись всего набора (`evidence/suite/<16 hex tree.code>.yaml`) принадлежит своему дереву кода (`tree.code`: корни кода продукта, `workflow.code_roots`, иначе `src/**` и `tests/**`; одна раскладка - `core/product_layout.py`; переводы строк не учитываются); после изменения кода гейт ждёт новый прогон набора на новом дереве, и его делает `done`. Green не устаревает (3.4 П3).
   - **LS-006 / declared, implemented, converged**: schema-valid evidence без штампа ядра (`recorded_by` + hash прогона) не закрывает гейт; `deltafuse evidence` штампует файл. syntax-error по-прежнему не authentic Red.
   - **LS-007 / host**: контракт leash Host MUST режет write-tools по `write` ответа `next --json`; generated Intake skill не учит писать `src/**`. Fuse-map UI и кнопки Cursor вне `src/deltafuse/**`.
   - **Q-008 / converged**: `spec-delta.md` `added`/`modified` должны существовать в `docs/spec/**`; `removed` не должны. Пакет без `spec-delta.md` (S04) не требует сверки. Архив не merge SSOT.
@@ -224,8 +224,10 @@ deltafuse done docs/changes/CHG-001-test
 # 3. Все гейты Change и ответ каждого требования (только чтение)
 deltafuse next docs/changes/CHG-001-test --explain
 
-# 4. Прогон команды и запись evidence YAML (ядро, без LLM)
-deltafuse evidence docs/changes/CHG-001-test --phase red --task TASK-001 --changed-path tests/test_foo.py -- pytest tests/test_foo.py -q
+# 4. Прогон тестов задачи и запись evidence YAML (ядро, без LLM; команду ядро строит из workflow.tests)
+deltafuse evidence docs/changes/CHG-001-test --phase red --task TASK-001
+deltafuse evidence docs/changes/CHG-001-test --phase green --task TASK-001
+deltafuse evidence docs/changes/CHG-001-test --phase suite
 
 # 5. Следующее требование (без LLM)
 deltafuse next

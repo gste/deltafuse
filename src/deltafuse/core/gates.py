@@ -357,8 +357,7 @@ class Ctx:
         return self.cached("rev", lambda: base_revision(self.root, self.path))
 
     def record(self, phase: str, task: str | None = None) -> dict[str, Any] | None:
-        name = "run" if phase == "verification" else task
-        return self.cached(f"ev:{phase}:{name}", lambda: _load_mapping(self.path / "evidence" / phase / f"{name}.yaml"))
+        return self.cached(f"ev:{phase}:{task}", lambda: _load_mapping(self.path / "evidence" / phase / f"{task}.yaml"))
 
 
 def _load_mapping(path: Path) -> dict[str, Any] | None:

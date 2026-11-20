@@ -159,7 +159,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `--task <id> --status cancelled`, `--decision`, `--spec --status accepted` | - |
 | `--close --status rejected\|duplicate\|superseded\|not-reproduced` | Change закрыт и перенесён в архив |
 
-Состояние задачи вычисляется, а не задаётся: `cancelled` (стоящий вердикт человека), `superseded` (Red already-green у задачи с `requirement_delta: none`), `blocked` (стоящий `done --blocked` без ответа человека), `implemented` (Green и, на route code, regression на текущем дереве), `declared` (подлинный Red), иначе `pending`. Срез специфицирован, когда стоит его бит Specify.
+Состояние задачи вычисляется, а не задаётся: `cancelled` (стоящий вердикт человека), `superseded` (Red already-green у задачи с `requirement_delta: none`), `blocked` (стоящий `done --blocked` без ответа человека), `implemented` (прошедший Green, который прогнало ядро; весь набор судится по дереву на гейтах, а не по задаче), `declared` (подлинный Red), иначе `pending`. Срез специфицирован, когда стоит его бит Specify.
 
 ## Закрытие
 
@@ -190,8 +190,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 
 - `red`: таргетный тест падает на исходном коде по строго ожидаемой причине (`evidence/red/<task-id>.yaml`, обязательное поле `task: TASK-NNN`);
 - `green`: таргетный тест проходит на изменённом коде (`evidence/green/<task-id>.yaml`, обязательное поле `task: TASK-NNN`);
-- `regression`: прогон всего набора тестов (`evidence/regression/<task-id>.yaml`, обязательное поле `task: TASK-NNN`);
-- `verification`: прогон уровня Change перед закрытием (`evidence/verification/run.yaml`, поле `task: null`).
+- `suite`: прогон всего набора тестов на одном дереве кода, его делает ядро (`done` на `decomposed`, `implemented` и `converged` или `--phase suite` по запросу); падения, которые объясняют замороженные Red задач без Green, запись держит отдельно (`expected`) от остальных (`unexpected`) (`evidence/suite/<16 hex tree.code>.yaml`, без поля задачи: одна запись на дерево).
 
 ---
 

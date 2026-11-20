@@ -43,8 +43,12 @@ python -m pytest -n auto
 ```
 
 ### Record evidence (kernel)
+The Core builds the command from the product's `workflow.tests` (`kind`, `suite`, `select`); the
+caller passes none.
 ```bash
-deltafuse evidence docs/changes/CHG-001 --phase red --task TASK-001 --changed-path tests/test_foo.py -- pytest tests/test_foo.py -q
+deltafuse evidence docs/changes/CHG-001 --phase red --task TASK-001
+deltafuse evidence docs/changes/CHG-001 --phase green --task TASK-001
+deltafuse evidence docs/changes/CHG-001 --phase suite
 ```
 
 ### Next ready step

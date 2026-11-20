@@ -203,7 +203,7 @@ def cancel_task(
 
 
 REOPEN_NOTE_MAX = 4000
-EVIDENCE_PHASES = ("red", "green", "regression")
+EVIDENCE_PHASES = ("red", "green")
 
 
 def reopened_dir(change_dir: Path) -> Path:
@@ -351,10 +351,10 @@ def reopen_gap(
 
     ref-m04-365-2 (2026-10-11) and Fuse-Back J03 (2026-10-09): Verify recorded `spec-gap`
     honestly, the `converged` gate refused it, and no command led back. Reopening archives
-    verification.md, the verification run and every Green and regression under
-    `reopened/verify.<n>/`, and records the verdict with `void_from: analyzed` (3.4 П9): Analyze,
-    each slice's Specify, the human's acceptance and Decompose are done again, the gates the
-    facts still hold are recorded again by `done` (a Red stands, a Green is re-recorded).
+    verification.md and every Green under `reopened/verify.<n>/`, and records the verdict with
+    `void_from: analyzed` (3.4 П9): Analyze, each slice's Specify, the human's acceptance and
+    Decompose are done again, the gates the facts still hold are recorded again by `done` (a Red
+    stands, a Green is re-recorded).
     """
     if gap not in GAP_ROUTES:
         raise DecideError(
@@ -395,27 +395,19 @@ def _archive_verification(
     act: dict[str, Any],
     paths: dict[str, str] | None = None,
 ) -> Path:
-    """What a reopened gap and a rejected accepted specification (R8, FL-6) share: verification.md,
-    the verification run and every Green and regression go to `reopened/verify.<n>/` - they
-    predate the specification change Analyze and Specify will make - and one `decide` record names
-    them. The caller holds the mutation lock."""
+    """What a reopened gap and a rejected accepted specification (R8, FL-6) share: verification.md
+    and every Green go to `reopened/verify.<n>/` - they predate the specification change Analyze and
+    Specify will make - and one `decide` record names them. The suite records stay: each is named by
+    the tree it ran on (3.4 П3), so a later tree gets its own run. The caller holds the mutation lock."""
     archive = _new_archive(change_dir, "verify")
     pairs: list[tuple[Path, Path]] = []
-    archived = _move_into(
-        archive,
-        [
-            (change_dir / "verification.md", "verification.md"),
-            (change_dir / "evidence" / "verification" / "run.yaml", "run.yaml"),
-        ],
-        pairs,
-    )
-    for phase in ("green", "regression"):
-        for record in sorted((change_dir / "evidence" / phase).glob("*.yaml")):
-            target = archive / "evidence" / phase / record.name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            record.replace(target)
-            archived.append(f"evidence/{phase}/{record.name}")
-            pairs.append((record, target))
+    archived = _move_into(archive, [(change_dir / "verification.md", "verification.md")], pairs)
+    for record in sorted((change_dir / "evidence" / "green").glob("*.yaml")):
+        target = archive / "evidence" / "green" / record.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        record.replace(target)
+        archived.append(f"evidence/green/{record.name}")
+        pairs.append((record, target))
     info = {
         "change": change_id,
         "gap": gap,
@@ -800,7 +792,7 @@ def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], st
     bytes and the sections it cites (R3), the drafts it routes into become active (A-4), and the
     gates that now hold are recorded by the loop `done` runs (by the human). Rejected: at any point
     from Specify until `converged`; the record voids `specified` on (decision 4: each slice is
-    specified again), and past `specified` the verification and the Green and regression records go
+    specified again), and past `specified` verification.md and the Green records go
     to `reopened/` as they predate the specification that follows (R8, FL-6). A human can always
     say no; spec-delta.md itself is never rewritten.
     """

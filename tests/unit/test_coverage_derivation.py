@@ -34,7 +34,7 @@ def _two_slices(tmp_path: Path, repo_root: Path, change_id: str) -> MockChangeBu
 
 
 def _evidence(builder: MockChangeBuilder, task: str) -> None:
-    for phase in ("red", "green", "regression"):
+    for phase in ("red", "green"):
         folder = builder.change_dir / "evidence" / phase
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{task}.yaml").write_text("phase: x\n", encoding="utf-8")
@@ -53,8 +53,7 @@ def test_a_hand_link_does_not_cover_a_claim_without_a_task(tmp_path: Path, repo_
     write_coverage(builder.change_dir)
     cov_file = builder.change_dir / "coverage.yaml"
     cov = yaml.safe_load(cov_file.read_text(encoding="utf-8"))
-    cov["claims"]["CR-002"]["evidence"] = {"green": "evidence/green/TASK-001.yaml",
-                                          "regression": "evidence/regression/TASK-001.yaml"}
+    cov["claims"]["CR-002"]["evidence"] = {"green": "evidence/green/TASK-001.yaml"}
     cov["claims"]["CR-002"]["tasks"] = ["TASK-001"]
     cov_file.write_text(yaml.safe_dump(cov, sort_keys=False), encoding="utf-8")
 
@@ -89,6 +88,6 @@ def test_a_claims_status_is_derived_from_its_tasks(tmp_path: Path, repo_root: Pa
     doc = build_coverage_document(builder.change_dir)
     assert doc["claims"]["CR-001"]["status"] == "decomposed"
     assert doc["claims"]["CR-002"]["status"] == "pending"
-    # 3.4 П9: implemented is computed from the task's Green and regression on the current tree.
+    # 3.4 П9 (П3): implemented is computed from the task's Green; the suite is judged per tree at the gates.
     builder.step_declare("TASK-001").step_implement("TASK-001")
     assert build_coverage_document(builder.change_dir)["claims"]["CR-001"]["status"] == "implemented"

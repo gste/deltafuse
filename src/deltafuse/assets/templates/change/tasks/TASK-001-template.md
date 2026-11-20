@@ -33,5 +33,4 @@ One independently verifiable result.
 
 ## Verification
 
-- Targeted command: `<command>`
-- Regression command: `<command>`
+- Tests: the files this task's Red adds or changes under its `allowed_paths`. The Core runs them with `workflow.tests.select` and the whole suite with `workflow.tests.suite`; the task names no command.

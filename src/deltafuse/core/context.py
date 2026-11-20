@@ -161,7 +161,6 @@ _ROUTE_TARGET_EVIDENCE = [
 ]
 _ROUTE_IMPLEMENT_EVIDENCE = [
     "docs/changes/*/evidence/green/**",
-    "docs/changes/*/evidence/regression/**",
     "docs/changes/*/coverage.yaml",
     "docs/changes/*/change.yaml",
     "docs/changes/*/tasks/*",

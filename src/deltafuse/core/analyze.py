@@ -261,19 +261,18 @@ def _claim_status(task_ids: list[str], statuses: dict[str, str]) -> str:
 def _derived_evidence(change_path: Path, task_ids: list[str]) -> dict[str, str]:
     """Evidence links for a claim: the first of its tasks with a file per phase.
 
-    The converged gate needs every claim mapped to green (and regression on the
-    code route). The Worker had to write that structure by hand at verify, and
-    no skill said so; the Core knows which files exist.
+    The converged gate needs every claim mapped to green. The Worker had to write
+    that structure by hand at verify, and no skill said so; the Core knows which
+    files exist. The whole suite is one run per tree (`evidence/suite/`, 3.4 П3),
+    not a record of a task, so a claim links none.
     """
     links: dict[str, str] = {}
-    for phase in ("red", "green", "regression"):
+    for phase in ("red", "green"):
         for task_id in task_ids:
             rel = f"evidence/{phase}/{task_id}.yaml"
             if (change_path / rel).is_file():
                 links[phase] = rel
                 break
-    if (change_path / "evidence" / "verification" / "run.yaml").is_file():
-        links["verification"] = "evidence/verification/run.yaml"
     return links
 
 

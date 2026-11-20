@@ -197,8 +197,7 @@ Validate credentials and issue an initial access token.
 - Existing session revocation and refresh endpoints remain unaffected.
 
 ## Verification
-- Targeted command: `pytest tests/identity/auth/test_auth.py`
-- Regression command: `pytest tests/identity/`
+- Tests: `tests/identity/auth/test_auth.py` (the Core runs them with `workflow.tests.select`, the whole suite with `workflow.tests.suite`; the task names no command)
 ```
 
 ### Gate
@@ -272,7 +271,6 @@ Author the minimal production code necessary to turn the failing test target gre
 
 ### Gate
 - Test target passes cleanly.
-- Full regression suite passes without failures.
 - `evidence/green/<task-id>.yaml` recorded by the Core and valid; the whole suite on the current tree (`evidence/suite/<16 hex of tree.code>.yaml`) passed.
 - On `route: code`, the Green must answer a Red that actually failed. A Green whose matching Red is `already-green` proves no delta and does not close the gate; a task whose oracle is already met is closed instead: `superseded` when it changes no requirement (`requirement_delta: none`; the Core refuses it otherwise), or by the human when it promised one. A Change whose every requirement is already met closes on the no-op path (terminal `not-reproduced`). A declared oracle that Implement shows no code can pass (it contradicts the accepted spec or itself) is not edited and not re-declared from Implement: the Worker records Green against it as declared - the run fails, and the Core keeps the record for the human - and then reports the task with `deltafuse done <change-dir> --blocked "<why>"` (the Core refuses it until the task has a Green it recorded no earlier than the task's Red); the human settles it: `deltafuse decide <change-dir> --task <id> --status cancelled` drops the task, `--status reopened [--note "<why>"]` archives its evidence under `reopened/<task>.<n>/`, puts the task's product files back as the `declared` gate found them (the gate copies them into the Change, `snapshots/<sha256>` named by content, and records the code manifest in its record), and voids its Red (`void_from: declared`), so the task is pending again. A reopened task, and only it, is declared again while its Change is past Declare; `deltafuse next` names the archive and the human's note.
 - On `route: code`, the frozen oracle must be intact: the gate recomputes `red_oracle_tests` (or, on an older record, `red_oracle`) and refuses a difference, naming the test or the file that moved, so weakening the assertion during Implement does not produce a Green; and the frozen tests must have passed in the Green's own run of them.
@@ -292,13 +290,13 @@ The Verifier checks that:
 2. Every claim traces to an accepted requirement in `docs/spec/**` (or proven `unchanged` for bugfixes).
 3. Every claim traces to at least one completed task in `coverage.yaml`.
 4. Every task has verified `red` and `green` evidence artifacts, and the whole suite on the Change's final tree passed (`evidence/suite/`). The Core checks these records at the `implemented` gate and again at `converged`, and names any record at fault; the Verifier reads the trace from `coverage.yaml` - including `task_evidence`, the Core's per-task summary of those records, refreshed at the `implemented` gate - and opens a record only when that summary or a gate error names it, so this step's context does not grow with the number of tasks.
-5. No task status is set: a task is cancelled by the human's verdict and superseded by its already-green Red. A claim whose tasks were all superseded converges on their Red: each such task holds an `already-green` Red (`requirement_delta: none`), the tests in it passed on the unchanged product and the verification run must pass them again, so the claim needs no Green or regression record. A superseded task without such a Red does not cover its claim, and a claim whose tasks were all cancelled still has no task.
+5. No task status is set: a task is cancelled by the human's verdict and superseded by its already-green Red. A claim whose tasks were all superseded converges on their Red: each such task holds an `already-green` Red (`requirement_delta: none`), the tests in it passed on the unchanged product and the whole suite must pass them again, so the claim needs no Green record. A superseded task without such a Red does not cover its claim, and a claim whose tasks were all cancelled still has no task.
 
 ### Convergence Analysis
-1. Execute full project verification suite.
-2. Record change-level verification evidence in `evidence/verification/run.yaml` (`phase: verification`, `task: null`, `base_revision` matching the current `docs/spec/**` and the product's code roots (`workflow.code_roots`, else `src/**` and `tests/**`)). The `converged` gate refuses a run that did not pass every test the Change's Red and regression records name (the Red tests of every task not cancelled, a superseded task's passing tests, each regression run's tests): a failing test is fixed, never left out of the command.
+1. The whole suite is the Core's: `done` ran it on the tree the `implemented` gate recorded, and Verify writes only the Change's own files, so it makes no run of its own.
+2. The `converged` gate (`converged.suite`) reads the suite record of the gate's code tree (`evidence/suite/<16 hex of tree.code>.yaml`, the product's code roots: `workflow.code_roots`, else `src/**` and `tests/**`); on a new tree `done` runs the suite again. It refuses a run that did not pass every test the Change's Red records name (the Red tests of every task not cancelled, a superseded task's passing tests): a failing test is fixed, never left out.
 3. Generate `docs/changes/<change-id>/verification.md` detailing:
-   - A `- Outcome:` line holding exactly one verdict - `converged`, or an exact gap (`tasks-missing`, `spec-gap`, `test-gap`, `scope-drift`, `decision-gap`, `not-reproduced`). The `converged` gate reads this line and refuses any gap verdict, so a gap stops the Change here. `deltafuse next` then halts for the human instead of selecting Verify again. For `spec-gap` and `tasks-missing` the human answers with `deltafuse decide <change-dir> --gap <gap> --status reopened [--note "<why>"]`: verification.md, the verification run and every task's Green and regression move to `reopened/verify.<n>/`, and the verdict is recorded with `void_from: analyzed`: the records from the `analyzed` gate on - each slice's Specify, the human's acceptance, Decompose - no longer count, a task's Red still stands. Analyze gets a `gap` pass that names the gap and may widen the slices' bounds (`spec-gap`) or route the claims no task carried to the slice whose task tests them (`tasks-missing`); Specify follows; once the human accepts the specification again `done` records `decomposed` and `declared` again - unless a `tasks-missing` pass left a slice with no task: then the Change stays at the `specified` gate and `deltafuse next` sends Decompose to give that slice its task, which is declared before the `declared` gate - and Implement re-records Green and regression on the code already there. Other gaps have no Core route back yet and halt.;
+   - A `- Outcome:` line holding exactly one verdict - `converged`, or an exact gap (`tasks-missing`, `spec-gap`, `test-gap`, `scope-drift`, `decision-gap`, `not-reproduced`). The `converged` gate reads this line and refuses any gap verdict, so a gap stops the Change here. `deltafuse next` then halts for the human instead of selecting Verify again. For `spec-gap` and `tasks-missing` the human answers with `deltafuse decide <change-dir> --gap <gap> --status reopened [--note "<why>"]`: verification.md and every task's Green move to `reopened/verify.<n>/`, and the verdict is recorded with `void_from: analyzed`: the records from the `analyzed` gate on - each slice's Specify, the human's acceptance, Decompose - no longer count, a task's Red still stands. Analyze gets a `gap` pass that names the gap and may widen the slices' bounds (`spec-gap`) or route the claims no task carried to the slice whose task tests them (`tasks-missing`); Specify follows; once the human accepts the specification again `done` records `decomposed` and `declared` again - unless a `tasks-missing` pass left a slice with no task: then the Change stays at the `specified` gate and `deltafuse next` sends Decompose to give that slice its task, which is declared before the `declared` gate - and Implement re-records Green on the code already there. Other gaps have no Core route back yet and halt.;
    - Traceability matrix;
    - Evidence audit;
    - Delta verification;
@@ -323,7 +321,7 @@ The Verifier checks that:
   3. Specify is skipped: with `intent: bugfix` and `docs/spec/**` exactly as it was at Intake, the `specified` gate is recorded `skipped` and `deltafuse next` goes on to Decompose (the Core compares the specification tree itself; a moved specification sends the Change through Specify and its Human Gate).
   4. Decompose creates bugfix task.
   5. Declare writes the Red oracle (what must become true); records Red evidence.
-  6. Implement fixes code; records Green & Regression evidence.
+  6. Implement fixes code; records Green evidence; `done` runs the whole suite.
   7. Verify checks convergence and archives package.
 
 ### 2. Specification Bug
@@ -353,5 +351,5 @@ When initializing a new product repository:
 A DeltaFuse Change is considered complete when:
 - All claims (`CR-*`) are traced to passing tests and accepted specification.
 - Every live task is `implemented` or `verified` (Verify marks the implemented ones `verified`); `cancelled` and `superseded` tasks stay as they are.
-- Red, Green, Regression, and Verification evidence files are recorded and valid.
+- Every live task's Red and Green evidence and the whole suite's record on the final tree (`evidence/suite/`) are recorded and valid.
 - Package is archived in `docs/archive/changes/<date>-<change-id>/`.
