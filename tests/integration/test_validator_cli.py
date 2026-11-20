@@ -91,4 +91,5 @@ def test_cli_evidence_requires_command(tmp_path: Path, repo_root: Path, capsys):
     )
     _, err = capsys.readouterr()
     assert ret == 2
-    assert "Command argv is required" in err
+    # 3.4 П3: without a command the Core builds one from `workflow.tests`, which this product lacks.
+    assert "workflow.tests" in err and "nothing was run" in err

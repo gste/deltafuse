@@ -504,6 +504,19 @@ def _red_record_rules(ev_data: dict[str, Any], route: str, repo_root: Path) -> l
     return errors
 
 
+def red_v4_errors(record: dict[str, Any]) -> list[str]:
+    """A schema-4 Red (3.4 П3, section 2.4): the Core ran the task's tests and judged each one. Authentic
+    when its verdict is `authentic` (at least one test failed on an assertion or in the product, none was
+    refused) or `already-green`; the refusal reasons the run recorded are said again."""
+    result, word = record.get("result"), record.get("red")
+    if result == "already-green" and word == "already-green":
+        return []
+    if result == "expected-failure" and word == "authentic" and _record_test_list(record, "failed"):
+        return []
+    why = [str(e) for e in record.get("refused") or []]
+    return [f"the Core's run of the task's tests was not a Red (`{word}`)" + (": " + "; ".join(why) if why else "")]
+
+
 def declared_red_errors(change_path: Path, task_id: str, repo_root: Path) -> list[str]:
     """Why a task may not be `declared` yet: it has no Red record the gate would accept.
 
@@ -532,8 +545,11 @@ def declared_red_errors(change_path: Path, task_id: str, repo_root: Path) -> lis
         errors.append(stamp)
     if record.get("phase") != "red" or record.get("task") != task_id:
         errors.append(f"the record is not a Red of {task_id}")
-    errors.extend(_runner_errors(record, route, repo_root))
-    errors.extend(_red_record_rules(record, route, repo_root))
+    if record.get("schema_version") == 4:
+        errors.extend(red_v4_errors(record))
+    else:
+        errors.extend(_runner_errors(record, route, repo_root))
+        errors.extend(_red_record_rules(record, route, repo_root))
     errors.extend(
         _validate_evidence_changed_paths_contract(change_path, "red", route=route, only_file=red_file.name)
     )

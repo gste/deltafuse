@@ -359,7 +359,12 @@ def test_schema_id_version_matches_declared_schema_version():
         assert "/schemas/v3/" in schema["$id"], name
         if name in STANDALONE_VERSIONED:
             assert schema.get("required") and "schema_version" in schema["required"], name
-            assert schema["properties"]["schema_version"]["const"] == 3, name
+            version = schema["properties"]["schema_version"]
+            if name == "evidence":
+                # 3.4 П3: an evidence record the Core runs itself is schema 4 (`red`, `tests.cases`, suite).
+                assert 4 in (version.get("enum") or [version.get("const")]), name
+            else:
+                assert version["const"] == 3, name
         else:
             assert "schema_version" not in schema.get("required", []), name
             assert "V3-FIX-013" in schema.get("description", ""), name

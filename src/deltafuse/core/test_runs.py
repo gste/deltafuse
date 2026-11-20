@@ -380,8 +380,145 @@ def run_check(product_root: Path | str, script: str, templates: Templates, *, ti
                log=log, cases={}, report_files=[], timeout=timeout)
 
 
+# --- what a task's run selects -----------------------------------------------------------------
+
+
+def gate_code(change_dir: Path | str, gate: str = "decomposed") -> dict[str, str] | None:
+    """The code manifest recorded by *gate* in the Change's journal; None when the gate is not held
+    or its manifest does not rebuild."""
+    from deltafuse.core import gates, manifest
+
+    row = gates.fold(change_dir).held.get(gate)
+    digest = ((row or {}).get("tree") or {}).get("code")
+    if not isinstance(digest, str):
+        return None
+    return manifest.load(change_dir, digest)
+
+
+def tree_code(change_dir: Path | str, record: dict[str, Any] | None) -> dict[str, str] | None:
+    """The code manifest an evidence record carries (its `tree.code`)."""
+    from deltafuse.core import manifest
+
+    digest = (((record or {}).get("tree") or {}).get("code"))
+    return manifest.load(change_dir, digest) if isinstance(digest, str) else None
+
+
+def changed_since(before: dict[str, str], after: dict[str, str]) -> list[str]:
+    from deltafuse.core import manifest
+
+    return sorted(manifest.diff(before, after))
+
+
+def code_now(product_root: Path | str) -> dict[str, str]:
+    from deltafuse.core import manifest
+
+    return manifest.compute(product_root, None, ("code",))["code"]
+
+
+def declared_test_files(product_root: Path | str, change_dir: Path | str) -> list[str] | None:
+    """The test files written or changed since the `decomposed` gate (section 4, step 1; owner's
+    decision 9): the test side (`is_test_source`) of the difference of that gate's code manifest and
+    the disk now - not git, so a commit in the middle of a Change changes nothing. None when the gate
+    is not recorded.
+
+    3.4 П2 seam: П2 computes a step's `changed_paths` from the manifests too; this is П3's own use of
+    the same difference (the task's tests), not the phase judgement."""
+    from deltafuse.core.product_layout import product_layout
+
+    before = gate_code(change_dir)
+    if before is None:
+        return None
+    now = code_now(product_root)
+    layout = product_layout(product_root)
+    return [rel for rel in changed_since(before, now) if rel in now and layout.is_test_source(rel)]
+
+
+def file_targets(product_root: Path | str, kind: str, files: list[str]) -> list[Target]:
+    """`{tests}` for whole test files: their classes (JVM) or the files themselves (pytest)."""
+    if kind == "pytest":
+        return [Target(rel) for rel in files if rel.endswith(".py")]
+    from deltafuse.core.test_reports import jvm_source_classes
+
+    out: list[Target] = []
+    for rel in files:
+        if not rel.endswith(junit.JVM_SOURCE_SUFFIXES):
+            continue
+        package, names = jvm_source_classes(Path(product_root) / rel)
+        stem = rel.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        for name in sorted(names, key=lambda n: (n != stem, n)):
+            target = Target(f"{package}.{name}" if package else name)
+            if target not in out:
+                out.append(target)
+    return out
+
+
+def id_targets(kind: str, ids: list[str], frozen: dict[str, Any] | None = None) -> list[Target]:
+    """`{tests}` for test ids: JVM ids directly, pytest ids through the file the Red froze them in
+    (`red_oracle_tests.tests[].path`)."""
+    if kind != "pytest":
+        return [jvm_target(tid) for tid in ids]
+    from deltafuse.core.oracle import _resolve
+
+    entries = [(str(e.get("path")), str(e.get("test"))) for e in (frozen or {}).get("tests") or []]
+    modules = sorted({path for path, _ in entries})
+    out: list[Target] = []
+    for tid in ids:
+        for rel, path, _unique in _resolve(tid, modules):
+            target = Target(rel, "::".join(path))
+            if target not in out:
+                out.append(target)
+    return out
+
+
+def in_files(test_id: str, files: list[str], kind: str, product_root: Path | str) -> bool:
+    from deltafuse.core.test_reports import test_in_files
+
+    return test_in_files(test_id, files, "pytest" if kind == "pytest" else "jvm", Path(product_root))
+
+
+def timeout_for(change_dir: Path | str | None, templates: Templates, *, baseline: bool = False) -> int:
+    """Section 9: `workflow.tests.timeout`; else 1 800 s for the baseline and, after it,
+    `max(120, 3 x the baseline's duration)` - the same on any machine the Change goes on."""
+    if templates.timeout:
+        return int(templates.timeout)
+    if baseline or change_dir is None:
+        return BASELINE_TIMEOUT
+    base = baseline_record(change_dir)
+    duration = (base or {}).get("duration_s")
+    if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+        return max(MIN_TIMEOUT, int(TIMEOUT_FACTOR * float(duration) + 0.999))
+    return BASELINE_TIMEOUT
+
+
+def baseline_record(change_dir: Path | str) -> dict[str, Any] | None:
+    """The Change's baseline suite record (role `baseline`), when there is one."""
+    import yaml
+
+    folder = Path(change_dir) / "evidence" / "suite"
+    for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        if isinstance(data, dict) and data.get("role") == "baseline":
+            return data
+    return None
+
+
+def timeout_message(timeout: int, templates: Templates, change_dir: Path | str | None) -> str:
+    """A run that timed out names the key and the baseline's duration (A-14)."""
+    base = baseline_record(change_dir) if change_dir is not None else None
+    said = (f"; the baseline suite run of this Change took {base.get('duration_s')} s" if base else "")
+    how = "workflow.tests.timeout" if templates.timeout else (
+        f"no workflow.tests.timeout is set, so the Core allowed {timeout} s"
+        + (" (3 x the baseline, at least 120 s)" if base else ""))
+    return (f"the test run timed out after {timeout} s ({how}{said}); the human raises `workflow.tests.timeout` in "
+            ".deltafuse/config.yaml if the product's build needs longer")
+
+
 __all__ = [
     "KINDS", "Templates", "Target", "Run", "TestRunError", "config_errors", "templates_of", "load", "configured",
     "jvm_target", "tests_arguments", "fill", "report_options", "report_dirs", "clear_reports", "run", "run_check",
-    "split_command", "missing_message",
+    "split_command", "missing_message", "declared_test_files", "file_targets", "id_targets", "in_files",
+    "timeout_for", "timeout_message", "baseline_record", "gate_code", "tree_code", "changed_since", "code_now",
 ]

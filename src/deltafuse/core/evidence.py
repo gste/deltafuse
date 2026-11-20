@@ -651,16 +651,247 @@ def _refuse_green_for_a_closed_task(change_path: Path, task: str) -> None:
         )
 
 
+# --- 3.4 П3: the Core runs the tests from the human's templates ------------------------------------
+
+SCHEMA_V4 = 4
+CHECKS_DIR = "checks"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _tests_block(kind: str, cases: dict[str, Any]) -> dict[str, Any]:
+    """The record's `tests`: the ids by verdict (`failed` - the Red ones, the oracle; `not_run` - the
+    refused ones), and every case with its outcome and frame."""
+    from deltafuse.core import junit
+
+    def ids(*words: str) -> list[str]:
+        return sorted(tid for tid, case in cases.items() if case.red in words)
+
+    return {
+        "source": kind,
+        "failed": ids(*junit.RED_OK),
+        "passed": ids("passed"),
+        "not_run": ids(*junit.REFUSED),
+        "skipped": ids("skipped"),
+        "cases": [cases[tid].as_record() for tid in sorted(cases)],
+    }
+
+
+def _core_payload(change_path: Path, phase: str, task: str | None, run: Any, **fields: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "schema_version": SCHEMA_V4,
+        "change": _load_change_id(change_path),
+        "task": task,
+        "phase": phase,
+        "timestamp": _now(),
+        "command": _sanitize_command(list(run.command)),
+        "exit_code": run.exit_code,
+    }
+    payload.update(fields)
+    payload["summary"] = (run.log[-800:] if run.log else ("timed out" if run.timed_out else "no output"))
+    payload["spec_status"] = "unchanged"
+    return payload
+
+
+def _templates_or_refuse(repo_root: Path, route: str) -> Any:
+    from deltafuse.core import test_runs
+
+    templates = test_runs.load(repo_root)
+    if route in ("docs", "ops"):
+        if templates is None or not templates.check:
+            raise EvidenceRunError(f"nothing was run: {test_runs.missing_message(route)}")
+    elif templates is None or not templates.runs_tests:
+        raise EvidenceRunError(f"nothing was run: {test_runs.missing_message(route)}")
+    return templates
+
+
+def _run_core_evidence(change_dir: Path | str, *, phase: str, task: str | None) -> EvidenceOutcome:
+    if phase not in {"red", "green", "suite"}:
+        raise EvidenceRunError(
+            f"Unsupported evidence phase '{phase}': the Core runs red and green for a task, and the whole suite "
+            "(`--phase suite`)")
+    change_path = Path(change_dir).resolve()
+    if not change_path.is_dir():
+        raise EvidenceRunError(f"Change package directory not found: {change_path}")
+    if phase == "suite":
+        if task:
+            raise EvidenceRunError("`--phase suite` runs the whole suite and takes no --task")
+    elif not task:
+        raise EvidenceRunError(f"Evidence phase '{phase}' requires task ID (e.g. TASK-001)")
+    repo_root = find_repo_root(change_path)
+    route, route_errs = load_change_route(change_path)
+    if phase == "red":
+        _refuse_red_after_declare(change_path, str(task))
+        _refuse_red_over_a_siblings_oracle(change_path, str(task), repo_root)
+    if phase == "green":
+        _refuse_green_for_a_closed_task(change_path, str(task))
+    templates = _templates_or_refuse(repo_root, route)
+    if phase == "red":
+        if route in ("docs", "ops"):
+            return _core_check(change_path, "red", str(task), repo_root, templates, route, route_errs)
+        return _core_red(change_path, str(task), repo_root, templates, route, route_errs)
+    if phase == "green":
+        if route in ("docs", "ops"):
+            return _core_check(change_path, "green", str(task), repo_root, templates, route, route_errs)
+        return _core_green(change_path, str(task), repo_root, templates, route, route_errs)
+    return _core_suite(change_path, repo_root, templates, route_errs)
+
+
+def _core_red(change_path: Path, task: str, repo_root: Path, templates: Any, route: str,
+              route_errs: list[str]) -> EvidenceOutcome:
+    """Red (section 4): the task's test files since `decomposed`, run by `select`, judged per test."""
+    from deltafuse.core import junit, manifest, test_runs
+
+    files = test_runs.declared_test_files(repo_root, change_path)
+    if files is None:
+        raise EvidenceRunError(
+            "Red is taken in Declare, after the decomposed gate is recorded: the task's tests are the ones written "
+            "since then. Nothing was run or recorded")
+    kind = str(templates.kind)
+    targets = test_runs.file_targets(repo_root, kind, files)
+    if not targets:
+        raise EvidenceRunError(
+            f"{task} wrote no test since the decomposed gate: Red is taken on a test written (or changed) in "
+            "Declare - write the test that shows the missing behaviour first. Nothing was run or recorded")
+    timeout = test_runs.timeout_for(change_path, templates)
+    try:
+        argv = test_runs.fill(templates.select, kind, targets)
+        run = test_runs.run(repo_root, argv, templates, timeout=timeout, label=f"red-{task}")
+    except test_runs.TestRunError as ex:
+        raise EvidenceRunError(f"{ex}; nothing was recorded") from ex
+    taken = sibling_red_tests(change_path, task)
+    mine = {tid: case for tid, case in run.cases.items()
+            if test_runs.in_files(tid, files, kind, repo_root) and tid not in taken}
+    refused = [case for case in mine.values() if case.red in junit.REFUSED]
+    reds = [case for case in mine.values() if case.red in junit.RED_OK]
+    passed = [case for case in mine.values() if case.red == "passed"]
+    errors: list[str] = []
+    if run.timed_out:
+        result, word = "blocked", "timeout"
+        errors.append(test_runs.timeout_message(timeout, templates, change_path))
+    elif not run.reported:
+        result, word = "blocked", "no-report"
+        errors.append(
+            "the run left no JUnit report, so no test can be judged (the build may have failed before the tests "
+            f"ran); the run exited {run.exit_code}: {run.log[-300:] or 'no output'}")
+    elif not mine:
+        result, word = "blocked", "absent"
+        held = sorted({taken[t] for t in run.cases if t in taken})
+        errors.append(
+            f"the runner's report names no test of {task}'s test files ({', '.join(files[:5])})"
+            + (f": the failing tests there are {', '.join(held)}'s Red - write this task's own failing test"
+               if held else ""))
+    elif refused:
+        result = "blocked"
+        word = max((c.red for c in refused), key=lambda w: junit._RANK[w])
+        errors += [junit.red_errors(case) for case in sorted(refused, key=lambda c: c.id)]
+    elif reds:
+        result, word = "expected-failure", "authentic"
+    elif passed:
+        result, word = "already-green", "already-green"
+    else:
+        result, word = "blocked", "skipped"
+        errors.append(
+            f"every test of {task} was skipped or expected to fail (xfail): {', '.join(sorted(mine)[:5])}; a Red "
+            "that ran nothing shows neither that the behaviour is missing nor that it is already there")
+    payload = _core_payload(
+        change_path, "red", task, run, result=result, red=word,
+        changed_paths=_posix_paths(_core_computed_changed_paths(repo_root, change_path)),
+        test_files=files, tests=_tests_block(kind, mine),
+    )
+    if errors:
+        payload["refused"] = errors
+    payload["tree"] = manifest.record_tree(repo_root, change_path, sections=manifest.EVIDENCE_SECTIONS)
+    if result == "expected-failure":
+        frozen = freeze_red_oracle(repo_root, files, [c.id for c in reds], test_files=files)
+        if frozen:
+            payload["red_oracle_tests"] = frozen
+    dest = change_path / "evidence" / "red" / f"{task}.yaml"
+    payload = write_stamped_evidence(dest, payload, repo_root)
+    found = list(route_errs) + [f"Red is not authentic: {e}" for e in errors]
+    found.extend(_contract_errors_now(change_path, "red", dest, route))
+    return EvidenceOutcome(payload=payload, dest=dest, authentic=not found, errors=found)
+
+
+def check_file(change_path: Path, task: str) -> Path:
+    """Where a docs/ops task's check file lives: `checks/<task>.py` in its Change (owner's decision 7)."""
+    return change_path / CHECKS_DIR / f"{task}.py"
+
+
+def _core_check(change_path: Path, phase: str, task: str, repo_root: Path, templates: Any, route: str,
+                route_errs: list[str]) -> EvidenceOutcome:
+    """docs/ops (owner's decision 7): the Worker writes the check file, the Core runs it by
+    `workflow.tests.check`. Its exit code is the verdict; Red freezes it, Green runs it frozen."""
+    from deltafuse.core import manifest, test_runs
+
+    script = check_file(change_path, task)
+    rel = posix_relpath(script.relative_to(repo_root).as_posix())
+    if not script.is_file():
+        raise EvidenceRunError(
+            f"{task} has no check file: write {rel} (a script that exits 0 when the {route} result is there and "
+            "non-zero while it is not); the Core runs it with workflow.tests.check. Nothing was run or recorded")
+    timeout = test_runs.timeout_for(change_path, templates)
+    try:
+        run = test_runs.run_check(repo_root, rel, templates, timeout=timeout)
+    except test_runs.TestRunError as ex:
+        raise EvidenceRunError(f"{ex}; nothing was recorded") from ex
+    errors: list[str] = []
+    if run.timed_out:
+        result = "blocked"
+        errors.append(test_runs.timeout_message(timeout, templates, change_path))
+    elif phase == "red":
+        result = "already-green" if run.exit_code == 0 else "expected-failure"
+    else:
+        result = "passed" if run.exit_code == 0 else "failed"
+        if result == "failed":
+            errors.append(f"the check {rel} exited {run.exit_code}, expected 0")
+    fields: dict[str, Any] = {"result": result, "test_files": [rel],
+                              "changed_paths": _posix_paths(_core_computed_changed_paths(repo_root, change_path))}
+    if phase == "red":
+        fields["red"] = {"expected-failure": "authentic", "already-green": "already-green"}.get(result, "timeout")
+    payload = _core_payload(change_path, phase, task, run, **fields)
+    if errors:
+        payload["refused"] = errors
+    payload["tree"] = manifest.record_tree(repo_root, change_path, sections=manifest.EVIDENCE_SECTIONS)
+    if phase == "green":
+        payload["base_revision"] = manifest.base_revision_of(payload["tree"])
+    if phase == "red" and result == "expected-failure":
+        frozen = freeze_red_oracle(repo_root, [], [], test_files=[rel])
+        if frozen:
+            payload["red_oracle_tests"] = frozen
+    dest = change_path / "evidence" / phase / f"{task}.yaml"
+    payload = write_stamped_evidence(dest, payload, repo_root)
+    found = list(route_errs) + errors
+    if phase == "green":
+        red_file = change_path / "evidence" / "red" / f"{task}.yaml"
+        found.extend(f"evidence: {e}" for e in green_record_errors(
+            red_file, dest, repo_root, route=route, label=f"this Green ({task})"))
+    found.extend(_contract_errors_now(change_path, phase, dest, route))
+    return EvidenceOutcome(payload=payload, dest=dest, authentic=not found, errors=found)
+
+
+def _core_green(*args: Any, **kwargs: Any) -> EvidenceOutcome:  # 3.4 П3 step 5
+    raise EvidenceRunError("Green from the templates is not available yet")
+
+
+def _core_suite(*args: Any, **kwargs: Any) -> EvidenceOutcome:  # 3.4 П3 step 6
+    raise EvidenceRunError("the suite run from the templates is not available yet")
+
+
 def run_evidence(
     change_dir: Path | str,
     *,
     phase: str,
     task: str | None = None,
-    argv: list[str],
+    argv: list[str] | None = None,
     changed_paths: list[str] | None = None,
     timeout: int | None = None,
 ) -> EvidenceOutcome:
     """Execute *argv* at the product root and write evidence/<phase>/<task|run>.yaml.
+
+    Without *argv* (3.4 П3) the Core builds the command itself from `workflow.tests`.
 
     The run is judged by the human's settings as committed (`workflow.test_commands`,
     `workflow.evidence_timeout`, `workflow.code_roots`, `context.*`; audit 3, B-6), not by an
@@ -687,6 +918,9 @@ def _run_evidence(
     changed_paths: list[str] | None = None,
     timeout: int | None = None,
 ) -> EvidenceOutcome:
+    if not argv:
+        # 3.4 П3: no command from the Worker - the Core builds it from the human's `workflow.tests`.
+        return _run_core_evidence(change_dir, phase=phase, task=task)
     if phase not in {"red", "green", "regression", "verification"}:
         raise EvidenceRunError(f"Unsupported evidence phase '{phase}'")
     if not argv:

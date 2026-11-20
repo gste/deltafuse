@@ -5,15 +5,30 @@ type: object
 additionalProperties: false
 required: [schema_version, change, phase, timestamp, command, exit_code, result, summary]
 properties:
-  schema_version: {const: 3}
+  schema_version: {enum: [3, 4]}
   change: {type: string, pattern: '^CHG-[0-9]{3,}(-[a-z0-9-]+)?$'}
   task: {type: [string, 'null'], pattern: '^TASK-[0-9]{3,}$'}
-  phase: {enum: [red, green, regression, verification]}
+  phase: {enum: [red, green, regression, verification, suite]}
   timestamp: {type: string, format: date-time}
   command: {type: string}
   exit_code: {type: integer}
   result: {enum: [expected-failure, passed, failed, blocked, not-reproduced, already-green]}
   failure_category: {type: [string, 'null']}
+  red:
+    enum: [authentic, already-green, test-code, outside, not-run, absent, skipped, timeout, no-report]
+    description: >
+      Schema 4, Red only (3.4 П3): the record's verdict over the task's tests, each test's own word in
+      `tests.cases[].red` - assertion or product (an exception whose top project frame is the product)
+      make Red; test-code, outside, not-run and absent refuse it.
+  refused: {type: array, items: {type: string}, description: Schema 4 - why the Core refused the run, one line each.}
+  test_files: {type: array, items: {type: string}, description: Schema 4 - the task's test files (since the decomposed gate) or its check file.}
+  product_changed: {type: array, items: {type: string}, description: Schema 4 Green - the task's product paths whose content differs from Red's tree.}
+  role: {enum: [baseline, run], description: Schema 4 suite - the baseline run of the decomposed gate, or a later one.}
+  tests_digest: {type: string, description: Schema 4 suite - the digest of workflow.tests the run was built from.}
+  duration_s: {type: number}
+  timeout: {type: integer}
+  expected: {type: array, items: {type: string}, description: Schema 4 suite - frozen Red tests of live tasks without an authentic Green.}
+  unexpected: {type: array, items: {type: string}, description: Schema 4 suite - every other test that neither passed nor was skipped.}
   summary: {type: string}
   changed_paths:
     type: array
@@ -34,11 +49,24 @@ properties:
       failure of the test's environment as `environment-error`, and a Red
       where none of the task's tests passed or failed is `blocked`.
     properties:
-      source: {enum: [junitxml, surefire]}
+      source: {enum: [junitxml, surefire, maven, gradle, pytest]}
       failed: {type: array, items: {type: string}}
       passed: {type: array, items: {type: string}}
       not_run: {type: array, items: {type: string}}
       skipped: {type: array, items: {type: string}}
+      cases:
+        type: array
+        description: Schema 4 - each test with its outcome word and, for a failure, type, message, frame and cause.
+        items:
+          type: object
+          required: [id, red]
+          properties:
+            id: {type: string}
+            red: {type: string}
+            type: {type: string}
+            message: {type: string}
+            frame: {type: string}
+            cause: {type: string}
   ownership:
     type: object
     description: >
@@ -168,12 +196,12 @@ allOf:
         task: {type: string, pattern: '^TASK-[0-9]{3,}$'}
   - if:
       properties:
-        phase: {const: verification}
+        phase: {enum: [verification, suite]}
     then:
       properties:
         task: {type: 'null'}
   - if:
       properties:
-        phase: {enum: [green, regression, verification]}
+        phase: {enum: [green, regression, verification, suite]}
     then:
       required: [base_revision]

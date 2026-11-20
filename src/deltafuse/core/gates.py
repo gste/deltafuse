@@ -487,7 +487,15 @@ def _write(ctx: Ctx, kind: str) -> str:
 
 def _evidence(ctx: Ctx, phase: str, task: str | None = None) -> str:
     flag = f" --task {task}" if task else ""
+    if ctx.cached("templates", lambda: _templates_declared(ctx)):
+        return f"deltafuse evidence {ctx.rel} --phase {phase}{flag}"  # 3.4 П3: the Core builds the command
     return f"deltafuse evidence {ctx.rel} --phase {phase}{flag} -- <test command>"
+
+
+def _templates_declared(ctx: Ctx) -> bool:
+    from deltafuse.core.test_runs import configured
+
+    return configured(ctx.root)
 
 
 def _decide(ctx: Ctx, args: str) -> str:
