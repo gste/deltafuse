@@ -11,7 +11,6 @@ changed after acceptance still counts, and evidence names it at once.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from deltafuse.core.evidence import run_evidence

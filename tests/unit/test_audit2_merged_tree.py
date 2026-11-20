@@ -12,8 +12,6 @@ tightened, on a product walked by the real commands in a real git repository.
 
 from __future__ import annotations
 
-import sys
-
 import pytest
 import yaml
 
@@ -21,7 +19,6 @@ from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
     CHANGE, ORACLE, cli, commit, git, leash, product_at, put, set_workflow, walk,
 )
 
-RUN = [sys.executable, "tests/test_banner.py"]
 SECOND = "CHG-702-second"
 
 

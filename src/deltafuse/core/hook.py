@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from deltafuse.core.leash import _git, load_leash_mode
+from deltafuse.core.leash import load_leash_mode
 from deltafuse.core.lock import LEASH_MODES
 
 

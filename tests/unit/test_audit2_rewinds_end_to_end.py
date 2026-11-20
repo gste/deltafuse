@@ -12,13 +12,10 @@ the specification).
 
 from __future__ import annotations
 
-import sys
-
 from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
     CHANGE, ORACLE, cli, commit, git, leash, product_at, put, walk,
 )
 
-RUN = [sys.executable, "tests/test_banner.py"]
 TASK_FILE = f"docs/changes/{CHANGE}/tasks/TASK-001.md"
 
 

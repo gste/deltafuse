@@ -156,7 +156,7 @@ def test_a_dirty_file_outside_the_code_roots_is_named_for_what_it_is(tmp_path: P
     Since R5 a dirty `README.md` or un-ignored build output is among them; the refusal said what
     Red may write, which is no help for a file that is not the task's at all. Real caches and
     what git ignores stay out."""
-    from tests.fixtures.evidence_kit import git_init, pytest_argv
+    from tests.fixtures.evidence_kit import git_init
 
     builder = product(tmp_path, repo_root, allowed=["src/calc.py", "tests/test_calc.py"])
     write(tmp_path / ".gitignore", "target/\n")

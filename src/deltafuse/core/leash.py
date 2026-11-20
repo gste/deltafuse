@@ -9,7 +9,6 @@ gates are writeset.py's; the hook's installation is hook.py's; a host's write en
 
 from __future__ import annotations
 
-import fnmatch
 from dataclasses import dataclass
 import hashlib
 import json

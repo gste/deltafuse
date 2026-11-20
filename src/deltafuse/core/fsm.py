@@ -12,15 +12,12 @@ from deltafuse.core.context import (
     product_task_budget,
     validate_paths_against_globs,
     path_is_listed,
-    phase_write_globs,
     task_write_globs,
     load_change_route,
     is_product_code_path,
     code_write_globs,
-    product_root_of,
 )
 from deltafuse.core.graph import topological_sort, DependencyCycleError
-from deltafuse.core.product_layout import product_layout
 from deltafuse.core.analyze import uncovered_primary_capabilities, unrouted_name_family_errors
 from deltafuse.core.specify import spec_delta_outside_slice_files
 from deltafuse.core.integrity import (
@@ -35,7 +32,6 @@ from deltafuse.core.integrity import (
     spec_ref_is_under_docs_spec,
     validate_catalog_capability_specs,
 )
-from deltafuse.core import manifest as manifest_module
 from deltafuse.core.receipts import TERMINAL_STATUSES
 from deltafuse.core.schemas import SchemaRegistry
 

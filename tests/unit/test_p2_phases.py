@@ -7,8 +7,6 @@ and directory; what lies in no set is the scope's (`<gate>.scope`). Between gate
 
 from __future__ import annotations
 
-import shutil
-
 import yaml
 
 from deltafuse.core import gates
