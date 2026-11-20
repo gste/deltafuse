@@ -47,6 +47,7 @@ from deltafuse.core.context import (
 )
 from deltafuse.core.frontmatter import iter_frontmatter
 from deltafuse.core.layout import product_path_error
+from deltafuse.core.model import change_files
 from deltafuse.core.product_layout import glob_literal_dirs, product_layout
 
 SPEC_GLOB = "docs/spec/**"
@@ -488,11 +489,9 @@ def unreachable_green_errors(change_path: Path) -> list[str]:
 
 # What each step writes in its Change's own directory (besides the Core's own files and what a record
 # of the Core vouches for - the Writer's artifacts, `decide`'s moves).
+# The places of the kinds each step writes come from the model (core/model.py: `until`, `place`).
 PHASE_CHANGE_FILES: dict[str, tuple[str, ...]] = {
-    "intake": ("request.md", "change.yaml"),
-    "analyzed": ("routing.yaml", "analysis.md", "slices/**"),
-    "specified": ("spec-delta.md",),
-    "decomposed": ("tasks/**",),
+    **{gate: change_files(gate) for gate in ("intake", "analyzed", "specified", "decomposed")},
     # 3.4 П3 (owner's decision 7): a docs/ops task's check file is written in Declare, then frozen by its Red.
     "declared": ("evidence/red/**", "checks/**"),
     "implemented": ("evidence/green/**",),

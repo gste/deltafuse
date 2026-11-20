@@ -390,19 +390,11 @@ def structural_kind(rel_path: str) -> str | None:
     Roadmap item 1: these files are structure the Worker never writes by hand;
     `deltafuse artifact write` writes them and the Core rewrites their status.
     """
-    parts = posix_relpath(rel_path).split("/")
-    if len(parts) == 3 and parts[:2] == ["docs", "decisions"] and parts[2].startswith("DEC-") and parts[2].endswith(".md"):
-        return "decision"
-    if len(parts) < 4 or parts[0] != "docs" or parts[1] != "changes":
-        return None
-    tail = parts[3:]
-    if tail == ["routing.yaml"]:
-        return "routing"
-    if tail == ["spec-delta.md"]:
-        return "spec-delta"
-    if len(tail) == 2 and tail[1].endswith(".md"):
-        return {"slices": "slice", "tasks": "task"}.get(tail[0])
-    return None
+    from deltafuse.core.model import kind_of_product_path
+
+    kind = kind_of_product_path(posix_relpath(rel_path))
+    # change.yaml is written by `deltafuse new` and the Core as much as by the Writer: not structural here.
+    return None if kind == "change" else kind
 
 
 def _git(root: Path, *args: str, text: bool = True) -> subprocess.CompletedProcess:

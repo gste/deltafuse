@@ -1,19 +1,26 @@
+# Generated from src/deltafuse/core/model.py (3.4 П10): the one definition of this kind.
+# Do not edit; tests/unit/test_model_schemas.py regenerates it with DELTAFUSE_UPDATE_SCHEMAS=1.
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://deltafuse.dev/schemas/v3/spec-delta.schema.yaml
 title: DeltaFuse Specification Delta frontmatter
-description: "Change-nested artifact (V3-FIX-013): it inherits the schema_version of its parent Change artifact and is validated fail-closed through the Change contract; it carries no schema_version of its own."
+description: 'Change-nested artifact (V3-FIX-013): it inherits the schema_version of its parent Change artifact
+  and is validated fail-closed through the Change contract; it carries no schema_version of its own.'
 type: object
 additionalProperties: false
-required: [change, added, modified, removed]
+required:
+- change
+- added
+- modified
+- removed
 properties:
   change:
     type: string
-    pattern: '^CHG-[0-9]{3,}(-[a-z0-9-]+)?$'
+    pattern: ^CHG-[0-9]{3,}(-[a-z0-9-]+)?$
   slices:
     type: array
     items:
       type: string
-      pattern: '^SLICE-[0-9]{2,}$'
+      pattern: ^SLICE-[0-9]{2,}$
   added:
     type: array
     items:

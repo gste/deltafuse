@@ -1106,11 +1106,11 @@ def _hand_written_causes(change_path: Path, errors: list[str]) -> list[str]:
     except (OSError, ValueError):
         return []
     notes: list[str] = []
-    candidates = [change_path / "routing.yaml", change_path / "spec-delta.md"]
-    for folder in ("slices", "tasks"):
-        if (change_path / folder).is_dir():
-            candidates += sorted((change_path / folder).glob("*.md"))
-    for path in candidates:
+    from deltafuse.core.model import worker_files
+
+    for path in worker_files(change_path):
+        if path.name == "change.yaml":
+            continue  # its own note below
         if not path.is_file() or not any(path.name in err for err in errors):
             continue
         rel = f"{rel_dir}/{path.relative_to(change_path).as_posix()}"

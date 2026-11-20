@@ -56,26 +56,13 @@ def _check_task_paths(metadata: dict[str, Any]) -> None:
                 )
 
 
-# Where a kind's file lies, relative to its Change (a Decision: to docs/decisions/). The Core-only
-# kinds have no place a Worker may name.
-_KIND_PLACE = {
-    "task": re.compile(r"^tasks/TASK-[^/]+\.md$"),
-    "slice": re.compile(r"^slices/SLICE-[^/]+\.md$"),
-    "spec-delta": re.compile(r"^spec-delta\.md$"),
-    "routing": re.compile(r"^routing\.yaml$"),
-    "change": re.compile(r"^change\.yaml$"),
-    "decision": re.compile(r"^DEC-[^/]+\.md$"),
-}
-
-
 def kind_place_error(kind: str, rel: str) -> str | None:
     """FW-9: a kind writes its own file. `--kind routing` with `target: coverage.yaml` passed the
     routing schema and replaced coverage.yaml - a file only the Core writes - with a routing
-    mapping; any kind could name any file of the Change."""
-    place = _KIND_PLACE.get(kind)
-    if place is None or place.match(rel):
-        return None
-    return f"'{rel}' is not where a {kind} lies (expected {place.pattern.strip('^$')})"
+    mapping; any kind could name any file of the Change. Where a kind lies is the model's."""
+    from deltafuse.core.model import place_error
+
+    return place_error(kind, rel)
 
 
 def late_task_error(product_root: Path, change_id: str) -> str | None:

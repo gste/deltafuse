@@ -11,6 +11,7 @@ from typing import Any, NoReturn
 from deltafuse.core.installer import install, InstallationError
 from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.layout import validate_product_layout
+from deltafuse.core.model import KINDS as WRITER_KINDS
 from deltafuse.core.board import BoardError, build_board_snapshot
 from deltafuse.core.queue import QueueError, load_product_root
 from deltafuse.core.decide import DecideError, apply_decision
@@ -540,7 +541,7 @@ def _main(argv: list[str] | None = None) -> int:
     art_write = art_sub.add_parser(
         "write", help="Create or update a Change artifact: fields plus a prose body (the Worker's path)"
     )
-    art_write.add_argument("--kind", "-k", required=True, help="task | slice | routing | spec-delta | change")
+    art_write.add_argument("--kind", "-k", required=True, help=" | ".join(WRITER_KINDS))
     art_write.add_argument("--change", "-c", required=True, help="Change directory")
     art_write.add_argument(
         "--input", "-i", required=True,
