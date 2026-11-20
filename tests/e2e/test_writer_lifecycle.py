@@ -80,13 +80,11 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
 
     # Intake: the Core scaffolds, the Worker writes the request's prose.
     _cli(capsys, "new", str(root), CHANGE, "--title", "Writer walk")
-    request = change / "request.md"
-    request.write_text(
-        request.read_text(encoding="utf-8")
-        + "\nStart the system with a banner.\n\n## Provenance\n\nTest.\n\n## Claims\n\n"
-        "- CR-001 (expectation): the system prints a banner on start.\n",
-        encoding="utf-8",
-    )
+    from deltafuse.core.writer import write_artifact
+
+    write_artifact(change, "request", fields={"claims": [
+        {"kind": "expectation", "text": "The system prints a banner on start."}]},
+        body="Start the system with a banner.\n\n## Provenance\n\nTest.")
     assert _selected(root)["requirement"]["id"] == "intake.done"
     _cli(capsys, "done", str(change))
     _step_done(root, capsys, "intake")

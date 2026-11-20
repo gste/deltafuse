@@ -21,7 +21,6 @@ from deltafuse.core.graph import topological_sort, DependencyCycleError
 from deltafuse.core.analyze import uncovered_primary_capabilities, unrouted_name_family_errors
 from deltafuse.core.specify import spec_delta_outside_slice_files
 from deltafuse.core.integrity import (
-    extract_claims_from_request,
     validate_coverage_completeness,
     draft_spec_files,
     validate_spec_ref,
@@ -192,7 +191,9 @@ def _validate_package(
 
             req_file = change_path / "request.md"
             if req_file.is_file():
-                req_claims = extract_claims_from_request(req_file.read_text(encoding="utf-8"))
+                from deltafuse.core.model import request_claims
+
+                req_claims = request_claims(change_path)
                 cov_errs = validate_coverage_completeness(req_claims, cov_data)
                 errors.extend(f"coverage.yaml: {e}" for e in cov_errs)
         except Exception as ex:

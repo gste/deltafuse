@@ -35,11 +35,10 @@ def _clean(root) -> None:
 def _open_second(root, intent: str | None):
     change = root / "docs" / "changes" / SECOND
     cli("new", root, SECOND, "--title", "Second", *(["--intent", intent] if intent else []))
-    request = change / "request.md"
-    request.write_text(
-        request.read_text(encoding="utf-8")
-        + "\nThe banner is wrong.\n\n## Provenance\n\nTest.\n\n## Claims\n\n- CR-001 (defect): the banner is wrong.\n",
-        encoding="utf-8")
+    from deltafuse.core.writer import write_artifact
+
+    write_artifact(change, "request", fields={"claims": [{"kind": "observation", "text": "The banner is wrong."}]},
+                   body="The banner is wrong.\n\n## Provenance\n\nTest.")
     return change
 
 

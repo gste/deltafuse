@@ -1,0 +1,40 @@
+# Generated from src/deltafuse/core/model.py (3.4 П10): the one definition of this kind.
+# Do not edit; tests/unit/test_model_schemas.py regenerates it with DELTAFUSE_UPDATE_SCHEMAS=1.
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://deltafuse.dev/schemas/v3/request.schema.yaml
+title: DeltaFuse Request frontmatter
+description: 'Change-nested artifact (V3-FIX-013): it inherits the schema_version of its parent Change artifact
+  and is validated fail-closed through the Change contract; it carries no schema_version of its own.'
+type: object
+additionalProperties: false
+required:
+- change
+properties:
+  change:
+    type: string
+    pattern: ^CHG-[0-9]{3,}(-[a-z0-9-]+)?$
+  sources:
+    type: array
+    items:
+      type: string
+      minLength: 1
+  claims:
+    type: object
+    propertyNames:
+      pattern: ^CR-[0-9]{3,}$
+    additionalProperties:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - text
+      properties:
+        kind:
+          enum:
+          - observation
+          - expectation
+          - constraint
+          - hypothesis
+        text:
+          type: string
+          minLength: 1

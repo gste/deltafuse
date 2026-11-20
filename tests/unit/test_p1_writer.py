@@ -14,7 +14,7 @@ def test_a_write_is_one_record_of_its_change_without_absolute_paths(tmp_path: Pa
     builder = _specified(tmp_path, repo_root, "CHG-740")
     receipt = write_artifact(builder.change_dir, "task", identity="TASK-009", fields=dict(TASK), body="Prose.\n")
     task = builder.change_dir / "tasks" / "TASK-009.md"
-    [record] = [r for r in receipts.records(builder.change_dir) if r["kind"] == "write"]
+    [record] = [r for r in receipts.records(builder.change_dir) if r["kind"] == "write" and r["act"]["artifact"] == "task"]
     assert record["by"] == "worker" and record["change"] == "CHG-740"
     # 3.4 П10: four keys; the paths are the file and (until the index goes) change.yaml it joined
     assert record["act"] == {"artifact": "task", "id": "TASK-009", "operation": "create", "fields": sorted(TASK)}

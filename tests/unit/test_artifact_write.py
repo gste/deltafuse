@@ -31,7 +31,7 @@ TASK = {
         ("docs/changes/CHG-001-x/spec-delta.md", "spec-delta"),
         ("docs/changes/CHG-001-x/slices/SLICE-01.md", "slice"),
         ("docs/changes/CHG-001-x/tasks/TASK-001.md", "task"),
-        ("docs/changes/CHG-001-x/request.md", None),
+        ("docs/changes/CHG-001-x/request.md", "request"),
         ("docs/changes/CHG-001-x/change.yaml", None),
         ("docs/changes/CHG-001-x/evidence/red/TASK-001.yaml", None),
         ("docs/spec/security/ratelimit.md", None),

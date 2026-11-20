@@ -2,6 +2,8 @@ import pytest
 from pathlib import Path
 import shutil
 import yaml
+
+from tests.fixtures.change_builder import request_text
 from deltafuse.core.fsm import (
     validate_change_package,
     check_gate,
@@ -25,14 +27,12 @@ def test_check_gate_lifecycle(tmp_path: Path, repo_root: Path):
     # 1. Intake state
     assert len(check_gate(change_dir, "intake")) > 0
 
-    (change_dir / "request.md").write_text("# Request\nCR-001: Implement feature", encoding="utf-8")
+    (change_dir / "request.md").write_text(request_text("CHG-001", {"CR-001": "Implement feature."}), encoding="utf-8")
     change_yaml_content = (
         "schema_version: 3\n"
         "id: CHG-001\n"
         "title: Test change\n"
         "intent: feature\n"
-        "source:\n"
-        "  intake_refs: []\n"
         "deltas: []\n"
         "slices: []\n"
         "decisions: []\n"
@@ -50,7 +50,7 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     change_dir = tmp_path / "docs" / "changes" / "CHG-001-test"
     change_dir.mkdir(parents=True)
-    (change_dir / "request.md").write_text("# Request\nCR-001: Implement feature", encoding="utf-8")
+    (change_dir / "request.md").write_text(request_text("CHG-001", {"CR-001": "Implement feature."}), encoding="utf-8")
     (change_dir / "routing.yaml").write_text(yaml.safe_dump({"change": "CHG-001", "claims": {"CR-001": {"primary_capability": "system.core", "confidence": "high"}}}), encoding="utf-8")
     (change_dir / "coverage.yaml").write_text(yaml.safe_dump({"change": "CHG-001", "claims": {"CR-001": {"slice": "SLICE-01", "status": "pending"}}}), encoding="utf-8")
     slices_dir = change_dir / "slices"
@@ -65,7 +65,6 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
         "title": "Test change",
         "status": "analyzed",
         "framework": {"version": "2.0.0", "content_hash": yaml.safe_load((tmp_path / ".deltafuse" / "lock.yaml").read_text(encoding="utf-8"))["framework"]["content_hash"]},
-        "source": {"request": "request.md"},
         "analysis": {"routing": "routing.yaml", "summary": "analysis.md"},
         "deltas": [], "slices": [{"id": "SLICE-01", "status": "draft", "file": "slices/SLICE-01.md"}],
         "decisions": [], "tasks": []
@@ -122,8 +121,6 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
     apply_decision(tmp_path, status="accepted", decision="DEC-0001")
     assert not any("blocked-on-decision" in e for e in check_gate(change_dir, "analyzed"))
     assert not any("without deltafuse decide" in e for e in check_gate(change_dir, "analyzed"))
-
-
 
 
 def _write_security_ratelimit_catalog(root: Path) -> None:
@@ -625,8 +622,6 @@ def test_converged_without_spec_delta_skips_disk_check(tmp_path: Path, repo_root
     assert check_gate(builder.change_dir, "converged") == []
 
 
-
-
 def test_decomposed_rejects_fifty_allowed_paths(tmp_path: Path, repo_root: Path):
     """F-002 / RM-002: 50 allowed_paths exceed max_files 24."""
     install(target_dir=tmp_path, framework_root=repo_root)
@@ -726,20 +721,6 @@ def test_auto_accept_decisions_does_not_bypass_human_gate(tmp_path: Path, repo_r
     )
     errs = check_gate(builder.change_dir, "analyzed")
     assert any("'proposed' status" in e and "DEC-0002" in e for e in errs)
-
-
-def test_analyzed_accepts_o1_e1_claims(tmp_path: Path, repo_root: Path):
-    """F-008 / RM-018: S02-style O1/E1 in request.md must not be orphans at analyzed."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-027", title="S02 labels")
-        .step_intake(claims=["O1", "E1"])
-        .step_analyze()
-    )
-    from deltafuse.core.integrity import extract_claims_from_request
-    request = (builder.change_dir / "request.md").read_text(encoding="utf-8")
-    assert extract_claims_from_request(request) == ["O1", "E1"]
-    assert check_gate(builder.change_dir, "analyzed") == []
 
 
 def test_converged_accepts_cancelled_and_superseded_tasks(tmp_path: Path, repo_root: Path):
@@ -869,10 +850,6 @@ def test_missing_route_defaults_to_code(tmp_path: Path, repo_root: Path):
     assert check_gate(builder.change_dir, "analyzed") == []
 
 
-
-
-
-
 def test_analyzed_ignores_coverage_top_level_unknown_keys(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
@@ -987,8 +964,6 @@ def _forbid(builder: MockChangeBuilder, forbidden: str) -> None:
         ),
         encoding="utf-8",
     )
-
-
 
 
 def test_docs_route_may_forbid_tests(tmp_path: Path, repo_root: Path):

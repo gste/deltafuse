@@ -13,8 +13,6 @@ import yaml
 from deltafuse.core.config import load_trace_claims_mode
 from deltafuse.core.frontmatter import iter_frontmatter, parse_frontmatter
 from deltafuse.core.integrity import (
-    extract_claim_kinds_from_request,
-    extract_claims_from_request,
     load_capability_catalog,
     lookup_capability,
     path_is_inside_repo,
@@ -351,7 +349,9 @@ def build_coverage_document(change_path: Path | str) -> dict[str, Any]:
     request = path / "request.md"
     if not request.is_file():
         raise CoverageError("request.md is missing")
-    req_claims = extract_claims_from_request(request.read_text(encoding="utf-8"))
+    from deltafuse.core.model import request_claims
+
+    req_claims = request_claims(path)
     if not req_claims:
         raise CoverageError("request.md has no claims")
 
@@ -509,8 +509,10 @@ def claim_trace_warnings(change_path: Path | str) -> list[str]:
     request = path / "request.md"
     if not request.is_file():
         return []
+    from deltafuse.core.model import request_claim_rows
+
     request_text = request.read_text(encoding="utf-8")
-    kinds = extract_claim_kinds_from_request(request_text)
+    kinds = {cid: str(row.get("kind") or "") for cid, row in request_claim_rows(path).items()}
     try:
         document = build_coverage_document(path)
     except CoverageError:
@@ -579,7 +581,6 @@ NOT_A_FAMILY = frozenset({
     "java", "javax", "jakarta", "kotlin", "kotlinx", "scala", "groovy", "android", "androidx", "sun", "jdk",
     "spring", "server", "management", "logging", "hibernate", "quarkus", "micronaut", "log4j", "logback",
 })
-_CLAIM_ID = re.compile(r"\bCR-\d{3}\b")
 
 
 def catalog_capability_specs(catalog: dict[str, Any] | None) -> dict[str, list[str]]:
@@ -592,19 +593,6 @@ def catalog_capability_specs(catalog: dict[str, Any] | None) -> dict[str, list[s
             specs = cobj.get("spec") if isinstance(cobj, dict) else None
             out[f"{dname}.{cname}"] = [s for s in specs or [] if isinstance(s, str)] if isinstance(specs, list) else []
     return out
-
-
-def claim_texts(request_text: str, routing_claims: dict[str, Any]) -> dict[str, str]:
-    """Claim id -> its lines of request.md (from the line naming it to the next claim)."""
-    texts: dict[str, list[str]] = {}
-    current: str | None = None
-    for line in request_text.splitlines():
-        found = _CLAIM_ID.search(line)
-        if found:
-            current = found.group(0)
-        if current:
-            texts.setdefault(current, []).append(line)
-    return {cid: "\n".join(lines) for cid, lines in texts.items()}
 
 
 def _named_identifiers(text: str, capability_ids: set[str]) -> list[str]:
@@ -706,5 +694,7 @@ def unrouted_name_family_errors(change_path: Path | str, product_root: Path | st
             if path.is_file():
                 files[rel] = path.read_text(encoding="utf-8", errors="replace")
         spec_texts[cap] = files
-    texts = claim_texts(request.read_text(encoding="utf-8", errors="replace"), claims)
+    from deltafuse.core.model import claim_texts
+
+    texts = claim_texts(change_path)
     return new_name_family_errors(claims, texts, spec_texts)

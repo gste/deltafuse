@@ -58,9 +58,6 @@ def _change_yaml(
         "title": title or change_id,
         "route": route,
         "intent": intent,
-        "source": {
-            "intake_refs": [],
-        },
         "deltas": [],
         "slices": [],
         "decisions": [],
@@ -113,11 +110,21 @@ def scaffold_change(
     atomic_create(change_dir / "change.yaml", content_str.encode("utf-8"))
 
     req_str = (
-        f"---\nchange: {change_id}\nslices: []\n---\n\n"
+        f"---\nchange: {change_id}\n---\n\n"
         f"# {title or change_id}\n\n"
         "<!-- Raw intent. Claims stay unverified; Intake is not closed by scaffolding. -->\n"
     )
     atomic_create(change_dir / "request.md", req_str.encode("utf-8"))
+    # 3.4 П10: the request is a Worker kind; the Core vouches for the empty one it scaffolds, as the
+    # Writer vouches for every later write (one `write` record naming the files).
+    from deltafuse.core import receipts
+
+    receipts.append(
+        change_dir, change=change_id, kind="write", by="worker",
+        act={"artifact": "request", "id": "request", "operation": "create", "fields": []},
+        paths={receipts.rel_to(root, change_dir / name): receipts.file_digest(change_dir / name)
+               for name in ("change.yaml", "request.md")},
+    )
     return change_dir
 
 

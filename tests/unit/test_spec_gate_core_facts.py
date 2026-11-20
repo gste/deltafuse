@@ -145,9 +145,9 @@ def test_intent_is_set_when_the_change_is_opened_and_recorded_when_intake_closes
         main(["new", str(tmp_path), "CHG-705", "--intent", "sideways"])
     capsys.readouterr()
 
-    request = change / "request.md"
-    request.write_text(request.read_text(encoding="utf-8") + "\n- CR-001 (observation): it crashes.\n",
-                       encoding="utf-8")
+    from deltafuse.core.writer import write_artifact
+
+    write_artifact(change, "request", fields={"claims": [{"kind": "observation", "text": "It crashes."}]})
     data, code = done(change)
     assert code == 0 and data["recorded"][:2] == ["done intake", "gate intake"], data
     record = fold(change).held["intake"]

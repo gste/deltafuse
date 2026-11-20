@@ -8,7 +8,7 @@ import json
 import pytest
 
 from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
-    CHANGE, cli, commit, leash, product_at, put, walk,
+    CHANGE, cli, commit, leash, product_at, put, walk, write,
 )
 
 NEW = "docs/changes/CHG-702-second"
@@ -28,8 +28,8 @@ def _second_change(root):
 def test_control_the_new_changes_own_request_is_inside_its_envelope(product_at):
     root, _ = product_at("converged")
     _second_change(root)
-    request = root / NEW / "request.md"
-    request.write_text(request.read_text(encoding="utf-8") + "\nmore\n", encoding="utf-8")
+    # 3.4 П10: the request is a Writer kind - its own write, in its own Change
+    write(root, "request", {"fields": {"claims": [{"kind": "expectation", "text": "More."}]}}, change=root / NEW)
     code, data = leash(root)
     assert code == 0 and data["violations"] == [], data
 

@@ -30,7 +30,7 @@ def _converged(tmp_path: Path, repo_root: Path, cid: str, intake_refs: list[str]
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id=cid, title="Arch").step_intake()
     if intake_refs is not None:
-        builder._update_change_yaml({"source": {"request": "request.md", "intake_refs": intake_refs}})
+        builder.set_sources(intake_refs)
     return builder.step_analyze().step_specify().step_decompose().step_declare().step_implement().step_verify()
 
 
@@ -136,7 +136,7 @@ def test_archive_moves_only_what_lies_under_docs_intake_and_never_overwrites(tmp
     refs = ["docs/intake/../../.deltafuse/lock.yaml", "docs/intake/shared.md", "docs/intake/taken.md", "docs/intake"]
     builder = _converged(tmp_path, repo_root, "CHG-833", refs)
     other = MockChangeBuilder(tmp_path, change_id="CHG-834", title="Other").step_intake()
-    other._update_change_yaml({"source": {"request": "request.md", "intake_refs": ["docs/intake/shared.md"]}})
+    other.set_sources(["docs/intake/shared.md"])
     archived_intake = tmp_path / "docs" / "archive" / "intake"
     archived_intake.mkdir(parents=True, exist_ok=True)
     (archived_intake / "taken.md").write_text("an earlier record", encoding="utf-8")
@@ -155,7 +155,7 @@ def test_a_closed_change_takes_its_intake_along_too(tmp_path: Path, repo_root: P
     intake.mkdir(parents=True, exist_ok=True)
     (intake / "note.md").write_text("note", encoding="utf-8")
     builder = MockChangeBuilder(tmp_path, change_id="CHG-835", title="No").step_intake()
-    builder._update_change_yaml({"source": {"request": "request.md", "intake_refs": ["docs/intake/note.md"]}})
+    builder.set_sources(["docs/intake/note.md"])
     builder.step_analyze()
     apply_decision(builder.change_dir, status="rejected", close=True, note="out of scope")  # archives it (3.4 П9)
     assert not builder.change_dir.exists()

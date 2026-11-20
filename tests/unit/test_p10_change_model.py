@@ -45,12 +45,9 @@ def write(d: Driver, kind: str, envelope: dict[str, Any]) -> tuple[int, str]:
 
 def intake(d: Driver, *claims: str) -> None:
     """Intake with these claims (one line of text each), closed by `done`."""
-    request = d.change / "request.md"
-    request.write_text(
-        request.read_text(encoding="utf-8") + "\n## Claims\n\n"
-        + "".join(f"- CR-{i:03d} (expectation): {text}\n" for i, text in enumerate(claims, 1)),
-        encoding="utf-8",
-    )
+    code, out = write(d, "request", {"fields": {"claims": [{"kind": "expectation", "text": text} for text in claims]},
+                                     "body": "The request."})
+    assert code == 0, out
     code, data = d.done()
     assert code == 0 and "gate intake" in (data.get("recorded") or []), data
 
@@ -82,7 +79,8 @@ def analyze(d: Driver, caps: dict[str, str]) -> None:
 def write_records(d: Driver) -> list[dict[str, Any]]:
     from deltafuse.core.receipts import records
 
-    return [row for row in records(d.change) if row.get("kind") == "write"]
+    # The first is `deltafuse new`'s: it vouches for the change.yaml and request.md it scaffolds.
+    return [row for row in records(d.change) if row.get("kind") == "write"][1:]
 
 
 # --- 1.3: links nobody checks ---------------------------------------------------------------------
@@ -194,7 +192,6 @@ def test_a_then_b_then_a_is_three_writes(tmp_path: Path):
 # --- 1.5: claims are Intake's typed input ---------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П10 step 6: claims are the request kind's typed input")
 def test_a_list_in_the_requests_prose_makes_no_claim(tmp_path: Path):
     d = fresh(tmp_path)
     code, out = write(d, "request", {"fields": {

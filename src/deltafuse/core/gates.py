@@ -678,16 +678,14 @@ def _open_blocked(ctx: Ctx) -> Outcome | None:
 
 
 def _intake_request(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.integrity import extract_claims_from_request
+    from deltafuse.core.model import request_claims
 
-    request = ctx.path / "request.md"
-    text = request.read_text(encoding="utf-8", errors="replace") if request.is_file() else ""
-    if extract_claims_from_request(text):
+    if request_claims(ctx.path):
         return None
     return missing(
-        f"Normalize the request in {ctx.rel}/request.md: every material statement a claim `CR-001`, "
-        "`CR-002`, ...",
-        do=[_done(ctx)],
+        "Write the request: every material statement of the sources one claim, each with its kind and text; "
+        "the Core numbers them CR-001, CR-002, ... and writes request.md",
+        do=[_write(ctx, "request"), _done(ctx)],
     )
 
 

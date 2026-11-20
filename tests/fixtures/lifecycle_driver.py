@@ -152,13 +152,10 @@ class Driver:
         req = data.get("requirement") or {}
         rid, unit = req.get("id"), req.get("unit")
         if rid == "intake.request":
-            request = self.change / "request.md"
-            request.write_text(
-                request.read_text(encoding="utf-8")
-                + "\nCalculator operations.\n\n## Provenance\n\nTest.\n\n## Claims\n\n"
-                + "".join(f"- CR-00{i} (expectation): {t.tid} works.\n" for i, t in enumerate(self.plan.tasks, 1)),
-                encoding="utf-8",
-            )
+            # 3.4 П10: claims are Intake's typed input; the Core numbers them CR-001, CR-002, ...
+            self.write("request", {"fields": {"claims": [
+                {"kind": "expectation", "text": f"{t.tid} works."} for t in self.plan.tasks]},
+                "body": "Calculator operations.\n\n## Provenance\n\nTest."})
         elif rid == "analyzed.routing":
             claims = {
                 f"CR-00{i}": {"primary_capability": "system.core", "related_capabilities": []}

@@ -24,7 +24,8 @@ import yaml
 
 CHANGE_ID = re.compile(r"^CHG-[0-9]{3,}(-[a-z0-9-]+)?$")
 CHANGE_ID_PATTERN = r"^CHG-[0-9]{3,}(-[a-z0-9-]+)?$"
-CLAIM_ID_PATTERN = r"^((CR-[0-9]{3,})|([A-Z]{1,3}[0-9]{1,3}))$"
+CLAIM_ID_PATTERN = r"^CR-[0-9]{3,}$"
+CLAIM_KINDS = ("observation", "expectation", "constraint", "hypothesis")
 SCHEMA_BASE = "https://deltafuse.dev/schemas/v3"
 NESTED = ("Change-nested artifact (V3-FIX-013): it inherits the schema_version of its parent Change artifact and is "
           "validated fail-closed through the Change contract; it carries no schema_version of its own.")
@@ -150,6 +151,8 @@ class F:
     # Where the Core reads a Worker field (`core/<module>.py:<function>`); a field nobody reads is not
     # asked of the Worker (3.4 П10 step 5, tests/unit/test_model_schemas.py).
     readers: tuple[str, ...] = ()
+    # What the Worker sends when it is not what is stored: the Core turns it into the stored form.
+    input: Type | None = None
 
 
 def _object_schema(fields: tuple[F, ...], *, closed: bool, title: str | None = None,
@@ -261,9 +264,6 @@ CHANGE = Kind(
           readers=("core/gates.py:Ctx",)),
         F("route", Enum(("code", "docs", "ops")), "what the Change writes: code (default), docs or ops",
           required=False, readers=("core/context.py:load_change_route",)),
-        F("source", Obj((F("intake_refs", _STRINGS, "the intake files the request came from", required=False,
-                           readers=("core/queue.py:_consumed_intake_refs", "core/archiver.py:intake_moves")),)),
-          "where the request came from", required=False, readers=("core/queue.py:_consumed_intake_refs",)),
         F("deltas", Raw({"type": "array", "items": {"$ref": "#/$defs/delta"}}), "the deltas index", owner="core"),
         F("slices", Raw({"type": "array", "items": {"type": "object", "required": ["id", "file"], "properties": {
             "id": {"type": "string", "pattern": _SLICE_ID}, "file": {"type": "string"}}}}), "the slices index",
@@ -271,6 +271,25 @@ CHANGE = Kind(
         F("decisions", _STRINGS, "the decisions index", owner="core"),
         F("tasks", _STRINGS, "the tasks index", owner="core"),
         F("verification", Nullable(Text()), "the verification file", owner="core", required=False),
+    ),
+)
+
+_CLAIM = Obj((
+    F("kind", Enum(CLAIM_KINDS), "observation: what is; expectation: what must become true; constraint: what "
+      "must stay true; hypothesis: what might be true", readers=("core/analyze.py:claim_trace_warnings",)),
+    F("text", Text(min_length=1), "the claim in one sentence, as the source states it",
+      readers=("core/model.py:claim_texts",)),
+))
+
+REQUEST = Kind(
+    "request", "request.md", SINGLE, "intake", body=True, title="DeltaFuse Request frontmatter",
+    fields=(
+        F("change", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
+        F("sources", ListOf(Text(min_length=1)), "the files the request came from (docs/intake/...)",
+          required=False, readers=("core/queue.py:_consumed_intake_refs", "core/archiver.py:intake_moves")),
+        F("claims", MapOf(CLAIM_ID_PATTERN, _CLAIM), "every material statement of the request, one claim each; "
+          "the Core numbers them CR-001, CR-002, ... in this order", required=False,
+          input=ListOf(_CLAIM, min=1), readers=("core/model.py:request_claims",)),
     ),
 )
 
@@ -346,11 +365,11 @@ DECISION = Kind(
     ),
 )
 
-KINDS: dict[str, Kind] = {k.name: k for k in (CHANGE, ROUTING, SLICE, SPEC_DELTA, TASK, DECISION)}
+KINDS: dict[str, Kind] = {k.name: k for k in (CHANGE, REQUEST, ROUTING, SLICE, SPEC_DELTA, TASK, DECISION)}
 # Written by the Core alone (evidence, coverage, the catalogue, the lock): their schemas stay hand-written.
 CORE_KINDS = ("evidence", "coverage", "capability", "lock")
 # What a step writes in its Change's directory besides its kinds: prose no kind defines.
-STEP_PROSE: dict[str, tuple[str, ...]] = {"intake": ("request.md",), "analyzed": ("analysis.md",)}
+STEP_PROSE: dict[str, tuple[str, ...]] = {"analyzed": ("analysis.md",)}
 
 
 # --- places ---------------------------------------------------------------------------------------
@@ -459,13 +478,48 @@ def _valid(values: list[str] | tuple[str, ...] | set[str], limit: int = 40) -> s
 
 
 def request_claims(change_dir: Path) -> list[str]:
-    """The claims of the Change's request, in order: what routing, slices and coverage refer to."""
-    from deltafuse.core.integrity import extract_claims_from_request
+    """The claims of the Change's request, in order: what routing, slices and coverage refer to (3.4 П10:
+    the keys of `claims` in request.md's frontmatter, numbered by the Core - no expression over prose)."""
+    return list(request_claim_rows(change_dir))
+
+
+def request_sources(change_dir: Path) -> list[str]:
+    """The intake files a Change's request came from: request.md's `sources`; a Change archived by an earlier
+    Core named them in change.yaml's `source.intake_refs`, and its archive stays as it was."""
+    from deltafuse.core.frontmatter import parse_frontmatter
+
+    change_dir = Path(change_dir)
+    request = change_dir / "request.md"
+    try:
+        meta, _ = parse_frontmatter(request.read_text(encoding="utf-8", errors="replace")) if request.is_file() else ({}, "")
+    except Exception:  # noqa: BLE001
+        meta = {}
+    if isinstance(meta, dict) and isinstance(meta.get("sources"), list):
+        return [s for s in meta["sources"] if isinstance(s, str)]
+    try:
+        data = yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    source = data.get("source") if isinstance(data, dict) else None
+    refs = source.get("intake_refs") if isinstance(source, dict) else None
+    return [r for r in refs or [] if isinstance(r, str)]
+
+
+def request_claim_rows(change_dir: Path) -> dict[str, dict[str, Any]]:
+    """Claim id -> {kind, text} from request.md's frontmatter."""
+    from deltafuse.core.frontmatter import parse_frontmatter
 
     request = Path(change_dir) / "request.md"
     if not request.is_file():
-        return []
-    return extract_claims_from_request(request.read_text(encoding="utf-8", errors="replace"))
+        return {}
+    try:
+        meta, _ = parse_frontmatter(request.read_text(encoding="utf-8", errors="replace"))
+    except Exception:  # noqa: BLE001 - a broken request has no claims; open.package names the error
+        return {}
+    claims = meta.get("claims") if isinstance(meta, dict) else None
+    if not isinstance(claims, dict):
+        return {}
+    return {str(k): (v if isinstance(v, dict) else {}) for k, v in claims.items()}
 
 
 def catalog_capabilities(root: Path) -> dict[str, str] | None:
@@ -775,13 +829,38 @@ def schema_problems(kind: str, meta: dict[str, Any]) -> list[Problem]:
 _VALIDATORS: dict[str, Any] = {}
 
 
+def input_problems(f: F, value: Any) -> list[Problem]:
+    """A field sent in its input shape (`F.input`), checked against that shape."""
+    import jsonschema
+
+    assert f.input is not None
+    out: list[Problem] = []
+    for err in jsonschema.Draft202012Validator(f.input.schema()).iter_errors(value):
+        path = (f.name, *err.path)
+        where = "/" + "/".join(str(p) for p in path)
+        inner = f.input.item.fields if isinstance(f.input, ListOf) and isinstance(f.input.item, Obj) else ()
+        named = next((g for g in inner if path[-1] == g.name), None) if len(path) > 2 else None
+        what = (named or f).instruction
+        if err.validator == "enum":
+            what += "; one of: " + ", ".join(str(v) for v in err.validator_value)
+        out.append(Problem(where, f"{what}; got {_shown(err.instance)}", "invalid_payload"))
+    return out
+
+
+def numbered(rows: list[Any]) -> dict[str, Any]:
+    """Claims as the Core stores them: CR-001, CR-002, ... in the order the Worker gave them."""
+    return {f"CR-{n:03d}": dict(row) for n, row in enumerate(rows, 1)}
+
+
 def _shown(value: Any) -> str:
     text = repr(value)
     return text if len(text) <= 120 else text[:117] + "..."
 
 
 def _placeholder(f: F) -> Any:
-    t = f.type.of if isinstance(f.type, Nullable) else f.type
+    t = f.input or (f.type.of if isinstance(f.type, Nullable) else f.type)
+    if isinstance(t, ListOf) and isinstance(t.item, Obj):
+        return [{g.name: _placeholder(g) for g in t.item.fields if g.owner == "worker"}]
     if isinstance(t, ListOf):
         return []
     if isinstance(t, Obj):
@@ -818,6 +897,8 @@ def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
             choices[f.name] = list(t.values)
     claims = request_claims(change_dir)
     caps = catalog_capabilities(root) or {}
+    if kind == "request":
+        choices["kind"] = list(CLAIM_KINDS)
     if kind == "routing":
         fields["claims"] = {cid: {"primary_capability": "<capability>", "related_capabilities": []} for cid in claims}
         choices["primary_capability"] = sorted(caps)
@@ -846,16 +927,8 @@ def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
 
 
 def claim_texts(change_dir: Path) -> dict[str, str]:
-    """Claim id -> its text in request.md (the line naming it)."""
-    request = Path(change_dir) / "request.md"
-    if not request.is_file():
-        return {}
-    out: dict[str, str] = {}
-    for line in request.read_text(encoding="utf-8", errors="replace").splitlines():
-        m = re.search(r"\b(CR-[0-9]{3,})\b\W*(?:\([^)]*\))?\W*(.*)", line)
-        if m and m.group(1) not in out:
-            out[m.group(1)] = m.group(2).strip() or line.strip()
-    return out
+    """Claim id -> its text, from request.md's frontmatter."""
+    return {cid: str(row.get("text") or "") for cid, row in request_claim_rows(change_dir).items()}
 
 
 # --- schemas ---------------------------------------------------------------------------------------

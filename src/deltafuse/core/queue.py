@@ -128,15 +128,11 @@ def _consumed_intake_refs(product_root: Path) -> set[str]:
         if not root.is_dir():
             continue
         for change_file in root.glob("*/change.yaml"):
-            try:
-                data = yaml.safe_load(change_file.read_text(encoding="utf-8")) or {}
-            except Exception:
-                continue
-            source = data.get("source") if isinstance(data, dict) else None
-            refs = source.get("intake_refs") if isinstance(source, dict) else None
-            for ref in refs or []:
-                if isinstance(ref, str):
-                    consumed.add(posix_relpath(ref))
+            from deltafuse.core.model import request_sources
+
+            # 3.4 П10: request.md's `sources` (an earlier Core's archive: change.yaml's source.intake_refs)
+            for ref in request_sources(change_file.parent):
+                consumed.add(posix_relpath(ref))
     return consumed
 
 

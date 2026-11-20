@@ -303,6 +303,14 @@ def _merge(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, A
         else:
             problems.append(Problem(f"/{name}", f"'{name}' is not a field of a {spec.name}; its fields: "
                                                 f"{', '.join(worker)}", "invalid_payload"))
+    for f in spec.worker_fields:
+        # A field the Worker sends in another shape than it is stored (request claims: a list in, the Core
+        # numbers them CR-001, CR-002, ... in that order).
+        if f.input is not None and f.name in sent and not isinstance(sent[f.name], dict):
+            found = model.input_problems(f, sent[f.name])
+            problems += found
+            if not found:
+                sent[f.name] = model.numbered(sent[f.name])
     if hand:
         missing = [n for n, f in worker.items() if f.required and n not in sent]
         if missing:

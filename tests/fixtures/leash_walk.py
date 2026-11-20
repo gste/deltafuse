@@ -161,11 +161,9 @@ def build(root: Path, snapshots: Path | None = None) -> None:
 
     done("init")
     cli("new", root, CHANGE, "--title", "Writer walk")
-    request = change / "request.md"
-    request.write_text(
-        request.read_text(encoding="utf-8")
-        + "\nStart the system with a banner.\n\n## Provenance\n\nTest.\n\n## Claims\n\n"
-        "- CR-001 (expectation): the system prints a banner on start.\n", encoding="utf-8")
+    write(root, "request", {"fields": {"claims": [
+        {"kind": "expectation", "text": "The system prints a banner on start."}]},
+        "body": "Start the system with a banner.\n\n## Provenance\n\nTest."})
     cli("done", change)  # Intake closes
     done("intake")
     write(root, "routing", {"identity": "routing", "fields": {"claims": {

@@ -59,20 +59,16 @@ def _other_active_refs(product_root: Path, archived: Path) -> set[str]:
     for change_file in (product_root / "docs" / "changes").glob("*/change.yaml"):
         if change_file.parent.resolve() == archived.resolve():
             continue
-        try:
-            data = yaml.safe_load(change_file.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001 - an unreadable package cites nothing we can read
-            continue
-        source = data.get("source") if isinstance(data, dict) else None
-        for ref in (source.get("intake_refs") if isinstance(source, dict) else None) or []:
-            if isinstance(ref, str):
-                out.add(posix_relpath(ref))
+        from deltafuse.core.model import request_sources
+
+        for ref in request_sources(change_file.parent):
+            out.add(posix_relpath(ref))
     return out
 
 
 def intake_moves(product_root: Path, change_data: dict[str, Any], change_dir: Path) -> list[tuple[Path, Path]]:
     """(source, archive target) of each intake source of the Change that goes to docs/archive/intake/
-    with it (FL-14): a file or directory under docs/intake/ that `source.intake_refs` names, never
+    with it (FL-14): a file or directory under docs/intake/ that request.md's `sources` names, never
     over an existing archive entry, not while another active Change cites it, never Fuseback's
     working reports (A-7)."""
     from deltafuse.core.context import posix_relpath
@@ -82,8 +78,9 @@ def intake_moves(product_root: Path, change_data: dict[str, Any], change_dir: Pa
     intake_root = root / "docs" / "intake"
     archive_root = root / "docs" / "archive" / "intake"
     fuseback = root / FUSEBACK_REPORTS
-    source = change_data.get("source") if isinstance(change_data, dict) else None
-    refs = (source.get("intake_refs") if isinstance(source, dict) else None) or []
+    from deltafuse.core.model import request_sources
+
+    refs = request_sources(change_dir)
     still_cited = _other_active_refs(root, change_dir)
     out: list[tuple[Path, Path]] = []
     for ref in refs:

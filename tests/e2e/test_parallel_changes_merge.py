@@ -57,9 +57,10 @@ def _hooked(root: Path, label: str) -> None:
 def _new(root: Path, change_id: str, part: str) -> Path:
     change = root / "docs" / "changes" / change_id
     cli("new", root, change_id, "--title", f"Part {part}")
-    request = change / "request.md"
-    request.write_text(request.read_text(encoding="utf-8") + f"\nAdd {part}.\n\n## Provenance\n\nTest.\n\n"
-                       f"## Claims\n\n- CR-001 (expectation): the system offers {part}.\n", encoding="utf-8")
+    from deltafuse.core.writer import write_artifact
+
+    write_artifact(change, "request", fields={"claims": [{"kind": "expectation", "text": f"The system offers {part}."}]},
+                   body=f"Add {part}.\n\n## Provenance\n\nTest.")
     cli("done", change)  # Intake closes
     return change
 

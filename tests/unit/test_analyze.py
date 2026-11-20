@@ -264,11 +264,10 @@ def test_claim_trace_warnings_catches_a_claim_on_the_wrong_class(tmp_path: Path,
 
     builder = MockChangeBuilder(tmp_path, change_id="CHG-075", title="Wrong class")
     builder.change_dir.mkdir(parents=True, exist_ok=True)
-    (builder.change_dir / "request.md").write_text(
-        "# Request\n\n"
-        "- CR-006 (Expectation): `TokenBucketLimiter` must accept `reject_threshold`.\n",
-        encoding="utf-8",
-    )
+    from tests.fixtures.change_builder import request_text
+
+    (builder.change_dir / "request.md").write_text(request_text(builder.change_id, {
+        "CR-006": "`TokenBucketLimiter` must accept `reject_threshold`."}), encoding="utf-8")
     _routing(builder.change_dir, builder.change_id, {"CR-006": "system.core"})
     _slice(builder.change_dir, builder.change_id, "SLICE-01", "system.core", ["CR-006"])
 
@@ -298,11 +297,10 @@ def test_claim_trace_warnings_accepts_a_directly_taken_parameter(tmp_path: Path,
 
     builder = MockChangeBuilder(tmp_path, change_id="CHG-076", title="Right class")
     builder.change_dir.mkdir(parents=True, exist_ok=True)
-    (builder.change_dir / "request.md").write_text(
-        "# Request\n\n"
-        "- CR-001 (Expectation): `TokenBucketLimiter` must accept `penalty_seconds`.\n",
-        encoding="utf-8",
-    )
+    from tests.fixtures.change_builder import request_text
+
+    (builder.change_dir / "request.md").write_text(request_text(builder.change_id, {
+        "CR-001": "`TokenBucketLimiter` must accept `penalty_seconds`."}), encoding="utf-8")
     _routing(builder.change_dir, builder.change_id, {"CR-001": "system.core"})
     _slice(builder.change_dir, builder.change_id, "SLICE-01", "system.core", ["CR-001"])
 

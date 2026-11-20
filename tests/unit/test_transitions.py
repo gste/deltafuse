@@ -44,10 +44,10 @@ def test_record_trace_warnings_writes_the_p12_advisory_findings(tmp_path: Path, 
 
     builder = MockChangeBuilder(tmp_path, change_id="CHG-080", title="Recorded")
     builder.change_dir.mkdir(parents=True, exist_ok=True)
-    (builder.change_dir / "request.md").write_text(
-        "# Request\n\n- CR-001 (Expectation): `get_stats(key)` must return `total_calls`.\n",
-        encoding="utf-8",
-    )
+    from tests.fixtures.change_builder import request_text
+
+    (builder.change_dir / "request.md").write_text(request_text(builder.change_id, {
+        "CR-001": "`get_stats(key)` must return `total_calls`."}), encoding="utf-8")
     routing = {"change": builder.change_id, "claims": {"CR-001": {"primary_capability": "system.core"}}}
     (builder.change_dir / "routing.yaml").write_text(yaml.safe_dump(routing), encoding="utf-8")
     slices = builder.change_dir / "slices"

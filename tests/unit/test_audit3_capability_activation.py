@@ -132,9 +132,10 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     name = "CHG-312-draft"
     change = root / "docs" / "changes" / name
     cli("new", root, name, "--title", "Usage counters")
-    request = change / "request.md"
-    request.write_text(request.read_text(encoding="utf-8") + "\nCount calls.\n\n## Provenance\n\nTest.\n\n"
-                       "## Claims\n\n- CR-001 (expectation): the system counts calls.\n", encoding="utf-8")
+    from deltafuse.core.writer import write_artifact
+
+    write_artifact(change, "request", fields={"claims": [{"kind": "expectation", "text": "The system counts calls."}]},
+                   body="Count calls.\n\n## Provenance\n\nTest.")
     cli("done", change)  # Intake closes
     commit(root, "intake")
     cli("capability", "propose", "monitoring.usage_stats", "--summary", "Counters",

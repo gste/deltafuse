@@ -44,6 +44,10 @@ def test_the_archive_leaves_a_cited_fuseback_report_where_fuseback_reads_it(tmp_
     change = {"id": "CHG-001", "source": {"intake_refs": [
         "docs/intake/request.md", "docs/intake/fuseback/suspects.yaml", "docs/intake/fuseback",
     ]}}
+    # 3.4 П10: a Change's sources are request.md's; an archive of an earlier Core keeps change.yaml's.
+    import yaml
+
+    (archived / "change.yaml").write_text(yaml.safe_dump(change), encoding="utf-8")
     # 3.4 П9: the archive plans its intake moves before it records them (`archive` record first).
     moves = intake_moves(tmp_path, change, archived)
     assert [src.relative_to(tmp_path.resolve()).as_posix() for src, _ in moves] == ["docs/intake/request.md"]

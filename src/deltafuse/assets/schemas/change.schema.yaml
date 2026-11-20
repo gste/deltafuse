@@ -35,14 +35,6 @@ properties:
     - code
     - docs
     - ops
-  source:
-    type: object
-    additionalProperties: false
-    properties:
-      intake_refs:
-        type: array
-        items:
-          type: string
   deltas:
     type: array
     items:

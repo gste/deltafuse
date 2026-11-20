@@ -10,6 +10,16 @@ from deltafuse.core.frontmatter import parse_frontmatter
 REGRESSION_TEST = "tests.test_core::test_existing_behaviour"
 
 
+def request_text(change_id: str, claims: dict[str, str], body: str = "# Request\n", *, kind: str = "expectation",
+                 sources: list[str] | None = None) -> str:
+    """request.md as the Writer writes it from Intake's typed claims (3.4 П10): claim id -> text."""
+    meta: dict[str, Any] = {"change": change_id}
+    if sources:
+        meta["sources"] = list(sources)
+    meta["claims"] = {cid: {"kind": kind, "text": text} for cid, text in claims.items()}
+    return f"---\n{yaml.safe_dump(meta, sort_keys=False, allow_unicode=True)}---\n\n{body}"
+
+
 def red_test_id(task_id: str) -> str:
     """The test a fixture Red of *task_id* froze."""
     return f"tests.test_{task_id.lower()}::test_behaviour"
@@ -127,14 +137,16 @@ class MockChangeBuilder:
         if claims is None:
             claims = ["CR-001"]
         self.claims = list(claims)
-        claims_text = "\n".join(f"- {c}: Description for {c}" for c in self.claims)
-        (self.change_dir / "request.md").write_text(f"# Request\n{claims_text}\n", encoding="utf-8")
+        # 3.4 П10: the request kind's frontmatter, as the Writer writes it from Intake's typed claims.
+        request = {"change": self.change_id, "claims": {
+            c: {"kind": "expectation", "text": f"Description for {c}"} for c in self.claims}}
+        (self.change_dir / "request.md").write_text(
+            f"---\n{yaml.safe_dump(request, sort_keys=False)}---\n\n# Request\n", encoding="utf-8")
         change_yaml = {
             "schema_version": 3,
             "id": self.change_id,
             "title": self.title,
             "intent": intent,
-            "source": {"intake_refs": []},
             "deltas": [],
             "slices": [],
             "decisions": [],
@@ -144,6 +156,26 @@ class MockChangeBuilder:
         if self.route != "code":
             change_yaml["route"] = self.route
         (self.change_dir / "change.yaml").write_text(yaml.safe_dump(change_yaml, sort_keys=False), encoding="utf-8")
+        self.vouch("request", "request.md")
+        return self
+
+    def vouch(self, kind: str, *rels: str) -> MockChangeBuilder:
+        """The `write` record the Writer appends for these files of the Change, as they are now."""
+        from deltafuse.core import receipts
+
+        paths = {receipts.rel_to(self.root_dir, self.change_dir / rel): receipts.file_digest(self.change_dir / rel)
+                 for rel in rels}
+        record(self.change_dir, self.change_id, "write",
+               {"artifact": kind, "id": kind, "operation": "create", "fields": []}, paths)
+        return self
+
+    def set_sources(self, sources: list[str]) -> MockChangeBuilder:
+        """The intake files request.md names in `sources` (3.4 П10: the request kind's field)."""
+        request = self.change_dir / "request.md"
+        meta, body = parse_frontmatter(request.read_text(encoding="utf-8"))
+        meta = {"change": meta.get("change", self.change_id), "sources": list(sources),
+                **{k: v for k, v in meta.items() if k not in ("change", "sources")}}
+        request.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
         return self
 
     def step_analyze(self, slices: list[str] | None = None) -> MockChangeBuilder:

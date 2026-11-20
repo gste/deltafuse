@@ -15,6 +15,7 @@ ALL_TEN_SCHEMAS = [
     "change",
     "coverage",
     "decision",
+    "request",
     "evidence",
     "lock",
     "routing",
