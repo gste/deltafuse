@@ -872,8 +872,73 @@ def _core_check(change_path: Path, phase: str, task: str, repo_root: Path, templ
     return EvidenceOutcome(payload=payload, dest=dest, authentic=not found, errors=found)
 
 
-def _core_green(*args: Any, **kwargs: Any) -> EvidenceOutcome:  # 3.4 П3 step 5
-    raise EvidenceRunError("Green from the templates is not available yet")
+def _core_green(change_path: Path, task: str, repo_root: Path, templates: Any, route: str,
+                route_errs: list[str]) -> EvidenceOutcome:
+    """Green (section 5): `select` with the tests Red froze, and nothing else - the oracle's own run
+    (decision 4 of 3.4-java.md, for the JVM too) - and the product changed since Red (B-5)."""
+    from deltafuse.core import junit, manifest, test_runs
+
+    red_file = change_path / "evidence" / "red" / f"{task}.yaml"
+    red = _load_record(red_file)
+    frozen_ids = _red_failed_tests(change_path, task)
+    if not red or red.get("result") != "expected-failure" or not frozen_ids:
+        raise EvidenceRunError(
+            f"{task} has no authentic Red whose failed tests Green could run (evidence/red/{task}.yaml): Green "
+            "answers the tests Red froze. Nothing was run or recorded")
+    kind = str(templates.kind)
+    targets = test_runs.id_targets(kind, frozen_ids, red.get("red_oracle_tests"))
+    if not targets:
+        targets = test_runs.file_targets(repo_root, kind, [str(p) for p in red.get("test_files") or []])
+    timeout = test_runs.timeout_for(change_path, templates)
+    try:
+        run = test_runs.run(repo_root, test_runs.fill(templates.select, kind, targets), templates,
+                            timeout=timeout, label=f"green-{task}")
+    except test_runs.TestRunError as ex:
+        raise EvidenceRunError(f"{ex}; nothing was recorded") from ex
+    cases = {tid: run.cases[tid] for tid in frozen_ids if tid in run.cases}
+    cases.update(junit.absent_cases(frozen_ids, run.cases))
+    not_passing = sorted(tid for tid, case in cases.items() if case.red != "passed")
+    payload = _core_payload(
+        change_path, "green", task, run, result="passed" if not not_passing and not run.timed_out else "failed",
+        changed_paths=_posix_paths(_core_computed_changed_paths(repo_root, change_path)),
+        test_files=[str(p) for p in red.get("test_files") or []], tests=_tests_block(kind, cases),
+    )
+    payload["tree"] = manifest.record_tree(repo_root, change_path, sections=manifest.EVIDENCE_SECTIONS)
+    payload["base_revision"] = manifest.base_revision_of(payload["tree"])
+    payload["product_changed"] = product_changed(change_path, repo_root, task, red, payload)
+    errors: list[str] = []
+    if run.timed_out:
+        errors.append(test_runs.timeout_message(timeout, templates, change_path))
+    elif not run.reported:
+        errors.append(f"the run left no JUnit report; it exited {run.exit_code}: {run.log[-300:] or 'no output'}")
+    if errors:
+        payload["refused"] = errors
+    dest = change_path / "evidence" / "green" / f"{task}.yaml"
+    payload = write_stamped_evidence(dest, payload, repo_root)
+    found = list(route_errs) + errors
+    found.extend(f"evidence: {e}" for e in green_record_errors(
+        red_file, dest, repo_root, route=route, label=f"this Green ({task})"))
+    found.extend(_contract_errors_now(change_path, "green", dest, route))
+    return EvidenceOutcome(payload=payload, dest=dest, authentic=not found, errors=found)
+
+
+def product_changed(change_path: Path, repo_root: Path, task: str, red: dict[str, Any],
+                    green: dict[str, Any]) -> list[str]:
+    """The task's product paths whose content differs between its Red's and its Green's code manifest:
+    under the task's `allowed_paths` and not on the test side (section 5, step 3). A change another
+    task made under its own paths does not count."""
+    from deltafuse.core import test_runs
+    from deltafuse.core.context import path_is_listed
+    from deltafuse.core.product_layout import product_layout
+
+    before = test_runs.tree_code(change_path, red)
+    after = test_runs.tree_code(change_path, green)
+    if before is None or after is None:
+        return []
+    allowed = _task_allowed_paths(change_path, task)
+    layout = product_layout(repo_root)
+    return [rel for rel in test_runs.changed_since(before, after)
+            if path_is_listed(rel, allowed) and not layout.is_test(rel)]
 
 
 def _core_suite(*args: Any, **kwargs: Any) -> EvidenceOutcome:  # 3.4 П3 step 6

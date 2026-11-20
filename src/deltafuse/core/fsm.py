@@ -1046,6 +1046,13 @@ def green_record_errors(
     """
     if not red_file.is_file():
         return [f"{label} has no matching Red evidence"]
+    green = _load_mapping(green_file) or {}
+    if green.get("schema_version") == 4:
+        return (
+            _already_green_red_errors(red_file, label)
+            + frozen_oracle_errors(red_file, repo_root, label)
+            + green_v4_errors(red_file, green, repo_root, route=route, label=label)
+        )
     if route != "code":
         return []
     return (
@@ -1054,6 +1061,37 @@ def green_record_errors(
         + green_coverage_errors(red_file, green_file, label)
         + isolation_errors(red_file, green_file, label)
     )
+
+
+def green_v4_errors(red_file: Path, green: dict[str, Any], repo_root: Path, *, route: str, label: str) -> list[str]:
+    """A schema-4 Green (3.4 П3, section 5): the Core's own run of the tests Red froze passed them all,
+    and - on the code route - the task's product changed between the Red and this Green (B-5). The
+    change is computed again from the two records' manifests, not read from the record."""
+    from deltafuse.core.evidence import product_changed
+
+    red = _load_record(red_file)
+    task = str(green.get("task") or red.get("task") or "")
+    errors: list[str] = []
+    if green.get("result") != "passed":
+        not_passing = [str(t) for t in (_record_test_list(green, "failed") + _record_test_list(green, "not_run")
+                                        + _record_test_list(green, "skipped"))]
+        why = "; ".join(str(e) for e in green.get("refused") or [])
+        errors.append(
+            f"{label} did not pass the tests Red froze"
+            + (f": {not_passing[:5]}" if not_passing else "")
+            + (f" ({why})" if why else "")
+            + ". Make the product pass them - they ran on their own, so nothing else in a run helps them")
+    if route == "code":
+        missing = [t for t in _record_test_list(red, "failed") if t not in _record_tests(green, "passed")]
+        if missing and green.get("result") == "passed":
+            errors.append(f"{label} did not pass the tests Red recorded as failing: {missing[:5]}")
+        if not product_changed(red_file.parent.parent.parent, repo_root, task, red, green):
+            errors.append(
+                f"{label}: Green without a change of the product does not prove the implementation - no file of "
+                f"{task}'s allowed_paths outside the tests differs from what Red found, so the tests passed because "
+                "the environment or the test changed (B-5). Implement the behaviour in the task's product files, "
+                "and record Green again")
+    return errors
 
 
 def _already_green_red_errors(red_file: Path, label: str) -> list[str]:

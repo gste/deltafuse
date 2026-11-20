@@ -982,6 +982,8 @@ def _run_errors(ctx: Ctx, record: dict[str, Any], phase: str, label: str) -> lis
     from deltafuse.core.fsm import _ran_no_test, _runner_errors
     from deltafuse.core.test_reports import suite_errors
 
+    if record.get("schema_version") == 4:
+        return []  # 3.4 П3: the Core ran it from the templates; green_record_errors judges the run
     found: list[str] = [f"{label}: {e}" for e in _runner_errors(record, ctx.route, ctx.root)]
     if record.get("result") != "passed":
         found.append(f"{label}: {phase} evidence must have result 'passed' (got '{record.get('result')}')")
