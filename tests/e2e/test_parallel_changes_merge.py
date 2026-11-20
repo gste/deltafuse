@@ -64,10 +64,9 @@ def _new(root: Path, change_id: str, part: str) -> Path:
     return change
 
 
-def _to_declared(root: Path, change_id: str, part: str, *, label=None, extra: tuple[str, ...] = (),
-                 upto: str = "declared") -> Path:
+def _to_declared(root: Path, change_id: str, part: str, *, label=None, extra: tuple[str, ...] = ()) -> Path:
     """Intake .. declaring; ``label(stage)`` commits a stage when given (intermediate commits); ``extra``
-    are more `allowed_paths` of its task (a shared `pom.xml`); ``upto="decomposed"`` stops before Red."""
+    are more `allowed_paths` of its task (a shared `pom.xml`)."""
     step = label or (lambda stage: None)
     change = _new(root, change_id, part)
     step("intake")
@@ -95,8 +94,6 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None, extra: tu
         "body": f"Offer {part}. Oracle: tests/test_{part}.py."}, change=change)
     cli("done", change)  # Decompose closes
     step("decomposed")
-    if upto == "decomposed":
-        return change
     put(root, f"tests/test_{part}.py",
         f"from pathlib import Path\n\n\ndef test_{part}():\n"
         f"    assert Path('src/{part}.py').is_file() and 'OFFER' in Path('src/{part}.py').read_text()\n")
@@ -205,9 +202,9 @@ def test_active_changes_merge_mid_implement_and_both_go_on(tmp_path: Path):
     assert code == 0 and data["violations"] == [], data
 
     # Both Changes go on from where they were: the queue hands each its Implement step, and each
-    # records its Green on the merged tree, then - both Greens recorded, so neither regression runs a
-    # Red still red (a lagging Change's Red during regression is П3's) - both go to the archive in one
-    # tree: each gate judges its own write set (3.4 П2).
+    # records its Green on the merged tree, then both go to the archive in one tree: each gate judges its
+    # own write set (3.4 П2). A lagging Change's Red in the other's suite run is
+    # test_a_lagging_changes_red_is_expected_in_the_other_changes_suite.
     code, out = cli("next", root, "--json", check=False)
     answer = json.loads(out[out.index("{"):out.rindex("}") + 1])
     assert code == 0 and (answer["change"], answer["step"]) == ("CHG-002", "implement"), out
@@ -284,12 +281,36 @@ def test_decompose_warns_of_a_path_another_live_change_names(tmp_path: Path):
     set_workflow(root, code_roots=["src/**", "tests/**", "pom.xml"])
     put(root, "pom.xml", "<project/>\n")
     commit(root, "pom.xml is product code")
-    # 3.4 П3 at the merge: CHG-002's `done` of Decompose runs the baseline suite, so CHG-003 stops before
-    # its Red here; a lagging Change's Red in another's suite run is the next commit's (seam 2).
-    _to_declared(root, "CHG-003", "beta", extra=("pom.xml",), upto="decomposed")
+    _to_declared(root, "CHG-003", "beta", extra=("pom.xml",))
     change = _to_declared(root, "CHG-002", "alpha", extra=("pom.xml",))
     decomposed = [r for r in receipts.records(change) if r["kind"] == "gate" and r["act"]["gate"] == "decomposed"]
     assert decomposed[-1]["act"]["write_set_overlaps"] == {"CHG-003": ["pom.xml"]}, decomposed[-1]["act"]
+
+
+def test_a_lagging_changes_red_is_expected_in_the_other_changes_suite(tmp_path: Path):
+    """3.4 П2+П3: two live Changes in one tree, CHG-003 only Red, CHG-002 Green. The whole suite of
+    CHG-002 (its baseline, its `implemented` and `converged` runs) sees CHG-003's frozen Red failing:
+    expected, not a regression ("чужой Red ожидаем", П3 section 6), so CHG-002 goes to the archive while
+    CHG-003 is still in Implement - which then follows it."""
+    root = tmp_path / "p"
+    _base(root)
+    lagging = _to_declared(root, "CHG-003", "beta")  # its Red test fails until src/beta.py exists
+    change = _to_declared(root, "CHG-002", "alpha")
+    base = next(s for s in _suites(change) if s["role"] == "baseline")
+    assert base["expected"] == ["tests.test_beta::test_beta"] and base["unexpected"] == [], base
+    archived = _to_archive(root, change, "alpha")
+    runs = [s for s in _suites(archived) if s["role"] == "run"]
+    assert runs and all(s["expected"] == ["tests.test_beta::test_beta"] and s["unexpected"] == [] for s in runs), runs
+    from deltafuse.core.gates import fold
+
+    assert fold(lagging).last_gate == "declared"
+    _to_archive(root, lagging, "beta")
+    assert {"CHG-002", "CHG-003"} <= {cid for cid, d in _archived(root).items() if "archive" in d.parts}
+    _chains_intact(root)
+
+
+def _suites(change: Path) -> list[dict]:
+    return [yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted((change / "evidence" / "suite").glob("*.yaml"))]
 
 
 def test_one_change_number_on_two_branches_is_a_real_git_conflict(tmp_path: Path):

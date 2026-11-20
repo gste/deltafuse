@@ -630,9 +630,8 @@ def suite_records(change_dir: Path | str) -> list[Path]:
     return sorted(folder.glob("*.yaml")) if folder.is_dir() else []
 
 
-def expected_failures(change_dir: Path | str, product_root: Path | str) -> set[str]:
-    """Section 6: the frozen Red tests of the live `changes` tasks that have no authentic Green yet. A
-    task's Red test failing in the suite before its Green is expected, not a regression."""
+def lagging_reds(change_dir: Path | str, product_root: Path | str) -> set[str]:
+    """The frozen Red tests of one Change's live `changes` tasks that have no authentic Green yet."""
     import yaml
 
     from deltafuse.core.fsm import green_record_errors
@@ -657,6 +656,22 @@ def expected_failures(change_dir: Path | str, product_root: Path | str) -> set[s
                                                             label=f"green of {task}"):
             continue
         out.update(failed)
+    return out
+
+
+def expected_failures(change_dir: Path | str, product_root: Path | str, *, own: bool = True) -> set[str]:
+    """Section 6: the frozen Red tests of live `changes` tasks that have no authentic Green yet. A task's
+    Red test failing in the suite before its Green is expected, not a regression - also another live
+    Change's (3.4 П2+П3: two Changes share the tree, each judged by its own write set; "чужой Red
+    ожидаем"). *own*=False leaves this Change's own out (the baseline, before its Declare)."""
+    from deltafuse.core.receipts import change_dirs
+
+    change_dir = Path(change_dir)
+    out = lagging_reds(change_dir, product_root) if own else set()
+    here = change_dir.resolve()
+    for other in change_dirs(product_root, archived=False).values():
+        if Path(other).resolve() != here:
+            out |= lagging_reds(other, product_root)
     return out
 
 
@@ -685,7 +700,7 @@ def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templ
     change_dir, root = Path(change_dir), Path(product_root)
     timeout = timeout_for(change_dir, templates, baseline=role == "baseline")
     got = run(root, list(templates.suite), templates, timeout=timeout, label="suite")
-    expected = expected_failures(change_dir, root) if role != "baseline" else set()
+    expected = expected_failures(change_dir, root, own=role != "baseline")
     not_ok = [tid for tid, case in got.cases.items() if case.red not in ("passed", "skipped")]
     refused: list[str] = []
     if got.timed_out:
@@ -804,5 +819,5 @@ __all__ = [
     "KINDS", "Templates", "Target", "Run", "TestRunError", "config_errors", "templates_of", "load", "configured",
     "jvm_target", "tests_arguments", "fill", "report_options", "report_dirs", "clear_reports", "run", "run_check",
     "split_command", "missing_message", "declared_test_files", "file_targets", "id_targets", "in_files",
-    "timeout_for", "timeout_message", "baseline_record", "gate_code", "tree_code", "changed_since", "code_now",
+    "timeout_for", "timeout_message", "baseline_record", "lagging_reds", "gate_code", "tree_code", "changed_since", "code_now",
 ]

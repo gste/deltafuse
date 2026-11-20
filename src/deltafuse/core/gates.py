@@ -1177,7 +1177,7 @@ def frozen_test_errors(ctx: Ctx, record: dict[str, Any]) -> list[str]:
 
 
 def _suite_requirement(ctx: Ctx, gate: str) -> Outcome | None:
-    from deltafuse.core.test_runs import suite_failures
+    from deltafuse.core.test_runs import lagging_reds, suite_failures
 
     if ctx.route != "code" or _runner(ctx) is None:
         return None
@@ -1188,7 +1188,9 @@ def _suite_requirement(ctx: Ctx, gate: str) -> Outcome | None:
     if waiting is not None:
         return waiting
     found = suite_failures(record)
-    expected = [str(t) for t in record.get("expected") or []]
+    # Only this Change's own lagging Reds keep its gate open; another live Change's are its gates' (3.4 П2+П3).
+    own = lagging_reds(ctx.path, ctx.root)
+    expected = [str(t) for t in record.get("expected") or [] if str(t) in own]
     if expected:
         found.append(f"the suite on this tree ran while {expected[:5]} still failed as Red tests of tasks without a "
                      f"Green; record those Greens, or run the suite again (`deltafuse evidence {ctx.rel} --phase "
