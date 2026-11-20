@@ -123,9 +123,8 @@ class Selection:
         )
 
 
-# What a fix of the package's own files writes: the Change's artifacts, through the Writer.
+# What a fix of the package's own files writes: the Change's structural artifacts, through the Writer.
 CHANGE_FILES = (
-    "docs/changes/*/request.md",
     "docs/changes/*/change.yaml",
     "docs/changes/*/routing.yaml",
     "docs/changes/*/slices/**",
@@ -140,7 +139,7 @@ def _task_on(ctx: gates.Ctx, step: str) -> str | None:
     return next((t for t in live if ctx.task_state(t) in behind), live[-1] if live else None)
 
 
-# The Analyze and Specify passes the leash and the tests name (until the WorkItem goes, step 6).
+# The Analyze and Specify passes a step item names (the leash and the tests read them).
 _PASSES = {"analyzed.routing": "routing", "analyzed.gap": "gap", "analyzed.slices": "slice",
            "specified.slice": "slice"}
 
@@ -465,7 +464,7 @@ class Refused(Exception):
 
 
 def _gate_act(ctx: gates.Ctx, gate: str) -> dict[str, Any]:
-    act: dict[str, Any] = {"gate": _JOURNAL_GATE.get(gate, gate), "held": [r.id for r in gates.TABLE[gate]]}
+    act: dict[str, Any] = {"gate": gate, "held": [r.id for r in gates.TABLE[gate]]}
     if gate == "intake":
         # Intake's own facts, read by every later gate instead of change.yaml (FL-1); the
         # specification as Intake left it is the record's `tree.spec`.
@@ -474,10 +473,6 @@ def _gate_act(ctx: gates.Ctx, gate: str) -> dict[str, Any]:
     if gate == "specified" and ctx.specify_skipped:
         act["skipped"] = True
     return act
-
-
-# The name a gate is recorded under, while the journal is П1's (until step 6).
-_JOURNAL_GATE = {"declared": "declaring"}
 
 
 def _core_requirements(ctx: gates.Ctx, gate: str) -> None:
@@ -495,14 +490,19 @@ def _core_requirements(ctx: gates.Ctx, gate: str) -> None:
         _record_trace_warnings(ctx.path)
 
 
-def _record_gate(ctx: gates.Ctx, gate: str, *, by: str) -> dict[str, Any]:
+def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None = None) -> dict[str, Any]:
+    from deltafuse.core import manifest
     from deltafuse.core.leash_run import leash_at_advance
-    from deltafuse.core.transitions import GATE_TARGETS, record_status_move
 
     _core_requirements(ctx, gate)
     # The write envelope is checked here, not left to a command the Worker may never run (audit
     # F7): advisory reports, enforce refuses before any record.
     leash = leash_at_advance(ctx.path, ctx.root)
+    if notes is not None and leash is not None:
+        # What the leash found and did not refuse (advisory), or why it could not judge, is said.
+        notes += [f"leash ({leash['mode']}): {v}" for v in leash["violations"] if leash["mode"] != "enforce"]
+        if leash.get("checked") is False:
+            notes.append(f"leash not checked: {leash.get('reason')}")
     if leash is not None and leash["mode"] == "enforce" and leash["violations"]:
         raise Refused(
             f"gate '{gate}' refused by the write leash (workflow.leash: enforce): " + "; ".join(leash["violations"]),
@@ -517,12 +517,13 @@ def _record_gate(ctx: gates.Ctx, gate: str, *, by: str) -> dict[str, Any]:
 
         copies = record_declaring_snapshot(ctx.root, ctx.path)
         act["copied"] = declaring_paths(ctx.path)
-    journal_gate = act["gate"]
-    return record_status_move(ctx.path, kind="transition", status=GATE_TARGETS[journal_gate], act=act,
-                              paths=copies, by=by)
+    # Every gate record carries the manifest of the code, the specification and the Change (`tree`):
+    # what Specify accepted, what Declare found, what changed in a step (3.4 П1).
+    return receipts.append(ctx.path, change=ctx.change_id, kind="gate", act=act, paths=copies,
+                           tree=manifest.record_tree(ctx.root, ctx.path), by=by)
 
 
-def record_gates(change_dir: Path, *, by: str = "worker") -> list[str]:
+def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | None = None) -> list[str]:
     """While every requirement of the current gate holds: do its Core requirements, judge the write
     leash, record the gate, go on - the one loop `done` and the human's acceptance share. The caller
     holds the product mutation lock. Raises Refused when the leash (enforce) refuses a gate."""
@@ -534,19 +535,15 @@ def record_gates(change_dir: Path, *, by: str = "worker") -> list[str]:
             return recorded
         if gates.first_unmet(ctx) is not None:
             return recorded
-        _record_gate(ctx, gate, by=by)
+        _record_gate(ctx, gate, by=by, notes=notes)
         recorded.append(gate)
 
 
 def _record_bit(ctx: gates.Ctx, answer: gates.Answer) -> str:
-    """The step's `done` (П1's storage: a `state` record the fold reads as the bit)."""
+    """The step's `done` record: the step, and the slice for Specify."""
     step = answer.requirement.step
-    unit = answer.outcome.unit if answer.outcome is not None else None
-    if step == "specify" and unit:
-        act: dict[str, Any] = {"artifact": "slice", "id": unit, "to": "specified"}
-    else:
-        act = {"artifact": "step", "step": step}
-    receipts.append(ctx.path, change=ctx.change_id, kind="state", act=act)
+    unit = answer.outcome.unit if answer.outcome is not None and answer.requirement.unit == "slice" else None
+    receipts.append(ctx.path, change=ctx.change_id, kind="done", act={"step": step, "unit": unit})
     return f"done {step}" + (f" {unit}" if unit else "")
 
 
@@ -575,8 +572,8 @@ def _record_blocked(ctx: gates.Ctx, answer: gates.Answer | None, why: str) -> st
     no_attempt = green_attempt_error(ctx.path, ctx.root, task)
     if no_attempt:
         raise Refused(no_attempt)
-    receipts.append(ctx.path, change=ctx.change_id, kind="state",
-                    act={"artifact": "task", "id": task, "to": "blocked", "why": why.strip()})
+    receipts.append(ctx.path, change=ctx.change_id, kind="done",
+                    act={"step": answer.requirement.step, "unit": task, "blocked": why.strip()})
     return f"blocked {task}"
 
 
@@ -599,6 +596,7 @@ def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, An
         raise ProtocolError("the product's lock does not match: " + "; ".join(pin))
     recorded: list[str] = []
     refused: list[str] = []
+    notes: list[str] = []
     with ProductMutationLock(root):
         state = gates.fold(change_dir)
         if state.chain_errors:
@@ -622,7 +620,7 @@ def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, An
                     if answer is not None and answer.requirement.bit and answer.outcome is not None \
                             and answer.outcome.state == "missing":
                         recorded.append(_record_bit(ctx, answer))
-                    recorded += [f"gate {g}" for g in record_gates(change_dir)]
+                    recorded += [f"gate {g}" for g in record_gates(change_dir, notes=notes)]
                     if gates.fold(change_dir).current is None:
                         recorded += _finish_close(change_dir, gates.fold(change_dir))
             except Refused as ex:
@@ -635,6 +633,8 @@ def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, An
                 "instruction": f"{state.change_id} converged and is archived", "errors": [], "read": [],
                 "write": [], "do": [], "halt": None, "waiting": [], "warnings": []}
     data["recorded"] = recorded
+    if notes:
+        data["leash"] = notes
     if refused:
         data["errors"] = refused + list(data.get("errors") or [])
     if recorded and not refused:
@@ -646,7 +646,7 @@ def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, An
 
 
 def _finish_close(change_dir: Path, state: gates.Fold) -> list[str]:
-    """Move a converged or closed Change to the archive (the П1 archiver until the switch)."""
+    """Move a converged or closed Change to the archive (decision 1)."""
     from deltafuse.core.archiver import ArchivalError, archive_change
 
     if Path(change_dir).parent.name != "changes" or "archive" in Path(change_dir).parts[-4:-1]:

@@ -21,8 +21,7 @@ from deltafuse.core.evidence import run_evidence
 from deltafuse.core.installer import install
 from deltafuse.core import gates
 from deltafuse.core.protocol import exit_code, next_payload
-from deltafuse.core.transitions import TransitionError, set_artifact_status
-from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
+from tests.fixtures.change_builder import MockChangeBuilder, record, record_green_attempt
 
 
 def _decomposed(tmp_path: Path, repo_root: Path, *, delta: str) -> MockChangeBuilder:
@@ -71,17 +70,16 @@ def test_a_task_already_met_is_named_by_the_queue_and_superseded(tmp_path: Path,
 
 
 def test_superseded_needs_an_already_green_red(tmp_path: Path, repo_root: Path):
+    """3.4 П9: superseded is computed - without an already-green Red the task is not."""
     builder = _decomposed(tmp_path, repo_root, delta="none")
-    with pytest.raises(TransitionError, match="only when its Red record is already-green"):
-        set_artifact_status(builder.change_dir, status="superseded", task_id="TASK-001")
+    assert gates.Ctx(builder.change_dir).task_state("TASK-001") == "pending"
 
 
 def test_a_task_that_promised_a_delta_halts_for_the_human(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, delta="added")
     _already_green_red(tmp_path, builder)
 
-    with pytest.raises(TransitionError, match="the human's to settle"):
-        set_artifact_status(builder.change_dir, status="superseded", task_id="TASK-001")
+    assert gates.Ctx(builder.change_dir).task_state("TASK-001") != "superseded"
     data, code = next_payload(tmp_path)
     assert exit_code(data) == 1
     assert data["requirement"] == {"id": "declared.contradiction", "owner": "human", "unit": "TASK-001"}
@@ -95,7 +93,7 @@ def test_the_evidence_command_names_the_way_out(tmp_path: Path, repo_root: Path)
     builder = _decomposed(tmp_path, repo_root, delta="none")
     _already_green_red(tmp_path, builder)
     advice = already_green_advice(builder.change_dir, "TASK-001")
-    assert f"`deltafuse state {builder.change_dir} --task TASK-001 --status superseded`" in advice
+    assert "superseded by that fact" in advice and "deltafuse done" in advice
     assert advice.startswith("Red is already-green") and "Do not proceed to Implement" in advice
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(task.read_text(encoding="utf-8").replace("requirement_delta: none", "requirement_delta: added"),
@@ -109,7 +107,9 @@ def test_a_blocked_task_halts_the_queue_and_says_why(tmp_path: Path, repo_root: 
     Owner decision: the Worker marks such a task blocked and the human settles it."""
     builder = _decomposed(tmp_path, repo_root, delta="added")
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    # The Worker's `done --blocked` (its record; the Green-attempt rule has its own tests).
+    record(builder.change_dir, builder.change_id, "done",
+           {"step": "implement", "unit": "TASK-001", "blocked": "the oracle cannot pass"})
     data, _ = next_payload(tmp_path)
     assert exit_code(data) == 1 and data["requirement"]["id"] == "open.blocked"
     assert "waits for the human" in data["instruction"]
@@ -125,7 +125,7 @@ def test_red_is_not_taken_again_after_declare(tmp_path: Path, repo_root: Path):
     red.parent.mkdir(parents=True, exist_ok=True)
     red.write_text("frozen: true\n", encoding="utf-8")
     # 3.4 П9: past Declare is the `declared` gate in the Change's records, not a task status.
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     with pytest.raises(EvidenceRunError, match="Red is not taken again"):
         run_evidence(
@@ -144,7 +144,7 @@ def test_red_may_be_retaken_while_the_change_is_in_declare(tmp_path: Path, repo_
     # 3.4 П9: Declare is open while its gate is not recorded - the records say so, not a status.
     _refuse_red_after_declare(builder.change_dir, "TASK-001")  # allowed: no raise
 
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     from deltafuse.core.evidence import EvidenceRunError
 
     with pytest.raises(EvidenceRunError, match="Red is not taken again"):
@@ -169,11 +169,11 @@ def test_a_sibling_stub_in_a_red_record_is_inside_the_contract(tmp_path: Path, r
     (red / "TASK-001.yaml").write_text(
         _yaml.safe_dump({"task": "TASK-001", "changed_paths": ["tests/test_a.py", "src/shop/policy.py"]}),
         encoding="utf-8")
-    assert _validate_evidence_changed_paths_contract(change, "red", "declare", gate="declaring") == []
+    assert _validate_evidence_changed_paths_contract(change, "red", "declare", gate="declared") == []
 
     (red / "TASK-001.yaml").write_text(
         _yaml.safe_dump({"task": "TASK-001", "changed_paths": ["src/shop/core.py"]}), encoding="utf-8")
-    errors = _validate_evidence_changed_paths_contract(change, "red", "declare", gate="declaring")
+    errors = _validate_evidence_changed_paths_contract(change, "red", "declare", gate="declared")
     assert errors and "TASK-001.yaml" in errors[0] and "src/shop/core.py" in errors[0]
 
 
@@ -185,7 +185,6 @@ def test_a_superseded_task_has_no_green_and_its_green_does_not_block_the_gate(tm
 
     builder = _decomposed(tmp_path, repo_root, delta="none")
     _already_green_red(tmp_path, builder)
-    set_artifact_status(builder.change_dir, status="superseded", task_id="TASK-001")
 
     with pytest.raises(EvidenceRunError, match="has no Green"):
         run_evidence(builder.change_dir, phase="green", task="TASK-001",
@@ -206,7 +205,6 @@ def test_coverage_carries_the_cores_evidence_summary_per_task(tmp_path: Path, re
 
     builder = _decomposed(tmp_path, repo_root, delta="none")
     _already_green_red(tmp_path, builder)
-    set_artifact_status(builder.change_dir, status="superseded", task_id="TASK-001")
     write_coverage(builder.change_dir)
     doc = _yaml.safe_load((builder.change_dir / "coverage.yaml").read_text(encoding="utf-8"))
     row = doc["task_evidence"]["TASK-001"]
@@ -223,7 +221,7 @@ def test_the_advice_finds_a_task_file_named_with_a_slug(tmp_path: Path, repo_roo
     _already_green_red(tmp_path, builder)
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.rename(task.with_name("TASK-001-penalty-window.md"))
-    assert "--status superseded`" in already_green_advice(builder.change_dir, "TASK-001")
+    assert "superseded by that fact" in already_green_advice(builder.change_dir, "TASK-001")
 
 
 def test_the_coverage_summary_names_what_the_implemented_gate_refuses(tmp_path: Path, repo_root: Path):

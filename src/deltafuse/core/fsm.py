@@ -41,70 +41,6 @@ from deltafuse.core.receipts import TERMINAL_STATUSES
 from deltafuse.core.schemas import SchemaRegistry
 from deltafuse.core.test_reports import no_test_error, no_test_ran, suite_errors
 
-VALID_CHANGE_STATUSES = {
-    "normalized",
-    "analyzing",
-    "blocked-on-decision",
-    "analyzed",
-    "specification-proposed",
-    "specified",
-    "decomposed",
-    "declaring",
-    "declared",
-    "implementing",
-    "implemented",
-    "verifying",
-    "converged",
-    "archived",
-    "rejected",
-    "duplicate",
-    "superseded",
-    "not-reproduced",
-}
-
-# The human closes a Change that will not converge from any status before `converged`
-# (`deltafuse decide <change-dir> --close --status rejected|superseded`, owner decision R8):
-# a Change past Specify could be closed with no status at all, yet it blocked `init --force`.
-_HUMAN_CLOSE = {"rejected", "superseded"}
-
-ALLOWED_CHANGE_TRANSITIONS: dict[str, set[str]] = {
-    "normalized": {"analyzing", "duplicate"} | _HUMAN_CLOSE,
-    "analyzing": {"blocked-on-decision", "analyzed", "duplicate", "not-reproduced"} | _HUMAN_CLOSE,
-    "blocked-on-decision": {"analyzing"} | _HUMAN_CLOSE,
-    # decomposed: the bugfix path with the spec unchanged - the queue sends a
-    # bugfix from analyzed to decompose, GATE_ALLOWED_FROM and the receipt
-    # chain already allowed it, and the specified gate needs a spec-delta a
-    # bugfix does not write. Without it every bugfix Change stopped at
-    # `advance --gate decomposed` (found 2026-09-22 by a Core-only walk).
-    # duplicate: the human closes a Change whose analysis is done (owner, 2026-11-16).
-    "analyzed": {"specification-proposed", "specified", "decomposed", "duplicate"} | _HUMAN_CLOSE,
-    "specification-proposed": {"specified", "analyzed"} | _HUMAN_CLOSE,  # analyzed: DF3-004 spec rejection loop
-    # analyzed, from `specified` on: the human rejects the specification already accepted
-    # (`decide --spec --status rejected`, owner decision R8).
-    "specified": {"decomposed", "analyzed"} | _HUMAN_CLOSE,
-    "decomposed": {"declaring", "analyzed", "not-reproduced"} | _HUMAN_CLOSE,
-    "declaring": {"declared", "not-reproduced", "analyzed"} | _HUMAN_CLOSE,
-    # not-reproduced, through Implement: every task turned out closed - its Red already-green
-    # and superseded, or cancelled - so nothing is left to implement (the no-op path, FL-4).
-    "declared": {"implementing", "analyzed", "not-reproduced"} | _HUMAN_CLOSE,
-    "implementing": {"implemented", "analyzed", "not-reproduced"} | _HUMAN_CLOSE,
-    # declared, from `implemented` on: the human reopens a task blocked after the gate (FL-8).
-    "implemented": {"verifying", "analyzed", "declared", "not-reproduced"} | _HUMAN_CLOSE,
-    "verifying": {"converged", "analyzing", "not-reproduced", "analyzed", "declared"} | _HUMAN_CLOSE,
-    "converged": {"archived"},
-    "archived": set(),
-    "rejected": set(),
-    "duplicate": set(),
-    "superseded": set(),
-    "not-reproduced": set(),
-}
-
-
-def can_transition(from_status: str, to_status: str) -> bool:
-    """Checks if a transition between two Change lifecycle statuses is canonically allowed."""
-    return to_status in ALLOWED_CHANGE_TRANSITIONS.get(from_status, set())
-
-
 def find_repo_root(start_path: Path) -> Path:
     """Finds repository root by searching upward for .deltafuse or docs directory."""
     cur = start_path.resolve()
@@ -374,7 +310,7 @@ def _validate_package(
                             )
                     # On a code route a task proves itself through tests: declare
                     # writes the Red test under tests/**. Forbidding it made declare
-                    # impossible, and it surfaced only at the declaring gate, where
+                    # impossible, and it surfaced only at the declared gate, where
                     # the task file is outside the envelope and the Worker cannot
                     # fix it (q0 run 20260921T081038Z). Refuse it here, where
                     # decompose still can.
@@ -579,7 +515,7 @@ def declared_red_errors(change_path: Path, task_id: str, repo_root: Path) -> lis
     was in the table. A task was set `declared` with no Red, or right after `deltafuse evidence`
     refused its Red; from `declared` (a reopened task's, once the Change has left Declare) Red is
     not taken again, so only the human's cancel got the task out. Declared now means what the
-    declaring gate reads it to mean: an authentic Red record of this task - a behavioural failure,
+    declared gate reads it to mean: an authentic Red record of this task - a behavioural failure,
     or an already-green run - stamped by the Core and inside the Declare contract.
     """
     from deltafuse.core.evidence import evidence_stamp_error
@@ -589,7 +525,7 @@ def declared_red_errors(change_path: Path, task_id: str, repo_root: Path) -> lis
     record = _load_mapping(red_file)
     record_red = (
         f"record Red with `deltafuse evidence {Path(change_path).as_posix()} --phase red --task {task_id} "
-        "-- <test command>` until the Core calls it authentic, then set the task declared"
+        "-- <test command>` until the Core calls it authentic, then `deltafuse done <change-dir>`"
     )
     if record is None:
         return [f"task {task_id} cannot be declared: it has no Red record ({rel}); {record_red}"]
@@ -752,7 +688,6 @@ def _task_frontmatter_by_id(change_path: Path) -> dict[str, dict[str, Any]]:
     }
 
 
-
 VERIFICATION_OUTCOMES = (
     "converged",
     "tasks-missing",
@@ -885,9 +820,9 @@ def frozen_oracle_errors(red_file: Path, repo_root: Path, label: str) -> list[st
         f"{what}. "
         "Implement may add tests but must not edit the one Red was taken against: rewriting the "
         "oracle so it passes leaves the product unchanged and proves nothing. Restore the "
-        "declared test; if the oracle itself is wrong, record Green against it as declared, mark "
-        "the task blocked (`deltafuse state <change-dir> --task <task-id> --status blocked`), say "
-        "why and stop - the human reopens it for Declare (Red is not taken in Implement)"
+        "declared test; if the oracle itself is wrong, record Green against it as declared, say "
+        "`deltafuse done <change-dir> --blocked \"<why>\"` and stop - the human reopens it for Declare "
+        "(Red is not taken in Implement)"
     ]
 
 
@@ -1131,7 +1066,7 @@ def _already_green_red_errors(red_file: Path, label: str) -> list[str]:
 
 # Evidence phase -> (the phase whose write contract its changed_paths must keep, its gate).
 CONTRACT_GATES = {
-    "red": ("declare", "declaring"),
+    "red": ("declare", "declared"),
     "green": ("implement", "implemented"),
     "regression": ("implement", "implemented"),
 }
@@ -1424,25 +1359,6 @@ def _draft_capability_errors(gate: str, change_path: Path, repo_root: Path) -> l
     ]
 
 
-def missing_analyze_artifacts(change_path: Path | str) -> list[str]:
-    """Analyze substeps not yet on disk. `analyzed` requires this list to be empty.
-
-    A Change cannot close Analyze without routing.yaml, slices/, and coverage.yaml.
-    One slice file does not cover two routing primary capabilities; that is a
-    separate `analyzed` error from `uncovered_primary_capabilities`.
-    """
-    path = Path(change_path)
-    missing: list[str] = []
-    if not (path / "routing.yaml").is_file():
-        missing.append("routing.yaml")
-    slices = path / "slices"
-    if not slices.is_dir() or not any(slices.glob("*.md")):
-        missing.append("slices/")
-    if not (path / "coverage.yaml").is_file():
-        missing.append("coverage.yaml")
-    return missing
-
-
 def coverage_claim_errors(
     change_path: Path, route: str, *, document: dict[str, Any] | None = None
 ) -> list[str]:
@@ -1615,7 +1531,7 @@ def _bugfix_intake_spec_errors(repo_root: Path) -> list[str]:
 
     The intake receipt records `docs/spec/**` as the tree a Change that skips Specify must leave
     untouched. Intake is a Worker step: a requirement written into the specification before
-    `advance --gate intake` became part of that record, and the Change converged with no Human
+    Intake closed became part of that record, and the Change converged with no Human
     Gate. Where git can tell, an uncommitted specification change stops the intake of a bugfix.
     """
     import subprocess
@@ -1637,7 +1553,7 @@ def _bugfix_intake_spec_errors(repo_root: Path) -> list[str]:
         f"Gate intake: docs/spec/** has uncommitted changes - {', '.join(dirty[:5])}{more} - and this "
         "Change is a bugfix, which changes no specification and skips its Human Gate. Revert them, "
         "or have the human commit them if they are not this Change's; a Change that changes the "
-        "specification takes another intent (`deltafuse state <change-dir> --change --intent feature`)"
+        "specification is opened with another intent (`deltafuse new <product-root> <CHG-NNN> --intent feature`)"
     ]
 
 
@@ -1657,7 +1573,7 @@ def _unaccepted_spec_tree_errors(
     if changed is None:
         return [
             f"Gate {gate}: the Core has no record of docs/spec/** at this Change's Intake (its first "
-            "transition was not applied by `deltafuse advance`), so it cannot show the specification "
+            "gate was not recorded by `deltafuse done`), so it cannot show the specification "
             f"is unchanged; this Change goes through the specification Human Gate: {_PROPOSE}"
         ]
     if not changed:

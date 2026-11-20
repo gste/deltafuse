@@ -11,10 +11,8 @@ from deltafuse.core.artifacts import ArtifactService, ArtifactServiceError
 from deltafuse.core.artifact_policy import ArtifactPolicyError, create_authorization_context
 from deltafuse.core.decide import apply_decision, DecideError
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import (
-    advance_change,
-    receipt_chain_errors,
-)
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import done
 from tests.fixtures.change_builder import MockChangeBuilder, flat_records
 
 
@@ -67,35 +65,26 @@ def test_nested_status_smuggling_rejected(tmp_path: Path, repo_root: Path):
     assert exc_info.value is not None
 
 
-def test_crash_recovery_between_journal_and_status_write(tmp_path: Path, repo_root: Path):
-    """Simulate a crash after appending transition receipt to journal before change.yaml update."""
+def test_a_gate_is_one_record_and_done_twice_records_it_once(tmp_path: Path, repo_root: Path):
+    """3.4 П9 (section 3.6): a gate's record is the act's only write - no status follows it, so there
+    is no crash window between the two to resume (`resume_incomplete` is gone). Asked again, `done`
+    records nothing it already recorded."""
     b = _builder(tmp_path, repo_root, "CHG-132").step_intake().step_analyze()
-    b._update_change_yaml({"status": "analyzing"})
 
-    first = advance_change(b.change_dir, "analyzed")
-    assert first["ok"] is True
-    assert first["to"] == "analyzed"
+    first, code = done(b.change_dir)
+    assert code == 0 and first["recorded"] == ["gate analyzed"]
+    again, _ = done(b.change_dir)
+    assert "gate analyzed" not in again["recorded"]  # the next `done` is Specify's bit, not the gate again
 
-    # Simulate crash: status write lost, reset change.yaml back to 'analyzing'
-    b._update_change_yaml({"status": "analyzing"})
-
-    # Advancing again resumes the pending transition without duplicate receipt entries
-    resumed = advance_change(b.change_dir, "analyzed")
-    assert resumed["ok"] is True
-    assert resumed["resumed"] is True
-    assert resumed["receipt"] == first["receipt"]
-
-    receipts = flat_records(b.change_dir)
-    # Total 2 transition receipts: 1 for intake, 1 for analyzed (resumed without duplicate)
-    assert len(receipts) == 2
-    assert receipt_chain_errors(tmp_path, b.change_dir) == []
+    gates_recorded = [r["gate"] for r in flat_records(b.change_dir) if r["kind"] == "gate"]
+    assert gates_recorded == ["intake", "analyzed"]
+    assert fold(b.change_dir).chain_errors == []
 
 
 def test_duplicated_human_gate_action_fails(tmp_path: Path, repo_root: Path):
     """Applying decide twice on an already accepted decision fails cleanly without receipt corruption."""
     b = _builder(tmp_path, repo_root, "CHG-133").step_intake()
     b._core_advance("intake")
-    b._update_change_yaml({"status": "blocked-on-decision"})
 
     dec_file = tmp_path / "docs" / "decisions" / "DEC-0133-test.md"
     dec_file.parent.mkdir(parents=True, exist_ok=True)

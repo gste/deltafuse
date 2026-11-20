@@ -88,18 +88,20 @@ def test_the_leash_accepts_writer_output_and_refuses_a_hand_edit(tmp_path: Path,
     assert errors and "deltafuse artifact write --kind task" in errors[0]
 
 
-def test_a_core_status_write_is_vouched_by_its_receipt(tmp_path: Path, repo_root: Path):
+def test_a_core_write_is_vouched_by_its_record(tmp_path: Path, repo_root: Path):
+    """The bytes a record of the Core names are not a hand edit (3.4 П9: no status write is left -
+    here the human's `decide` record names the file it wrote)."""
     from deltafuse.core.receipts import content_digest
     from tests.fixtures.change_builder import record
 
     install(target_dir=tmp_path, framework_root=repo_root)
     task = tmp_path / "docs" / "changes" / "CHG-603-x" / "tasks" / "TASK-001.md"
     task.parent.mkdir(parents=True)
-    task.write_bytes(b"---\nid: TASK-001\nstatus: declaring\n---\n")
+    task.write_bytes(b"---\nid: TASK-001\n---\n")
 
-    record(task.parent.parent, "CHG-603-x", "state",
-           {"artifact": "task", "id": "TASK-001", "from": "pending", "to": "declaring"},
-           {"docs/changes/CHG-603-x/tasks/TASK-001.md": content_digest(task.read_bytes())})
+    record(task.parent.parent, "CHG-603-x", "decide",
+           {"verdict": "task", "status": "reopened", "id": "TASK-001"},
+           {"docs/changes/CHG-603-x/tasks/TASK-001.md": content_digest(task.read_bytes())}, by="human")
     rel = "docs/changes/CHG-603-x/tasks/TASK-001.md"
     assert hand_written_errors(tmp_path, rel, head=None, vouched=vouched_digests(tmp_path)) == []
 

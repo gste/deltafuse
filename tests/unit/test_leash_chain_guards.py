@@ -32,7 +32,7 @@ def _declared(tmp_path: Path, repo_root: Path) -> tuple[Path, MockChangeBuilder]
         {"id": "TASK-002", "slice": "SLICE-01", "depends_on": ["TASK-001"], "allowed_paths": ["src/other.py"]},
     ])
     builder.step_declare("TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     git(root, "init", "-q")
     git(root, "add", "-A")
     git(root, "commit", "-q", "--no-verify", "-m", "base")
@@ -125,10 +125,7 @@ def test_a_declared_task_keeps_its_allowed_paths(tmp_path: Path, repo_root: Path
 
     from deltafuse.core.artifact_write import write_artifact
     from deltafuse.core.artifacts import ArtifactServiceError
-    from deltafuse.core.transitions import set_artifact_status
-
     root, builder = _declared(tmp_path, repo_root)
-    set_artifact_status(builder.change_dir, status="implementing", task_id="TASK-001")
     for field, value in (("allowed_paths", ["src/core.py", "src/billing.py"]), ("forbidden_paths", [])):
         with pytest.raises(ArtifactServiceError, match=field):
             write_artifact(builder.change_dir, "task", identity="TASK-001", fields={field: value})
@@ -140,8 +137,10 @@ def test_the_implement_envelope_is_the_declared_tasks(tmp_path: Path, repo_root:
     root, builder = _declared(tmp_path, repo_root)
     task = builder.change_dir / "tasks" / "TASK-001.md"
     text = task.read_text(encoding="utf-8")
-    assert "- src/core.py\n" in text, text
-    task.write_text(text.replace("- src/core.py\n", "- src/core.py\n- src/billing.py\n"), encoding="utf-8")
+    # 3.4 П9: no status write rewrites the task file, so it keeps the flow style the fixture wrote.
+    assert "allowed_paths: [src/core.py]" in text, text
+    task.write_text(text.replace("allowed_paths: [src/core.py]", "allowed_paths: [src/core.py, src/billing.py]"),
+                    encoding="utf-8")
     (root / "src").mkdir(exist_ok=True)
     (root / "src" / "billing.py").write_text("PRICE = 0\n", encoding="utf-8")
     payload = run_leash(root)

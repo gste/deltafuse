@@ -3,7 +3,8 @@ really writes are step boundaries for the leash and for `advance` under `leash: 
 
 The leash branch tested its rewind rule with receipts it wrote itself, by literals copied from
 core/transitions.py. Here the human's real commands write them (FL-6, FL-8), every step is
-committed through the pre-commit hook, and the Worker's rework passes the leash at `advance`.
+committed through the pre-commit hook, and the Worker's rework passes the leash at `done`.
+3.4 П9: the verdicts carry `void_from`; the leash folds the journal as `next` does.
 """
 
 from __future__ import annotations
@@ -23,6 +24,15 @@ def _hooked(root, label: str) -> None:
     assert proc.returncode == 0, f"{label}: the hook refused\n{proc.stdout}\n{proc.stderr}"
 
 
+def _blocked(change) -> None:
+    """The Worker's `done --blocked` for TASK-001, as the record it writes. Once `implemented` is
+    recorded `done --blocked` itself is refused (it answers a task's Green, section 4.2), so the
+    walk writes the record the way the Core does."""
+    from tests.fixtures.change_builder import record
+
+    record(change, CHANGE, "done", {"step": "implement", "unit": "TASK-001", "blocked": "the banner oracle is wrong"})
+
+
 def _clean(root) -> None:
     code, payload = leash(root)
     assert code == 0 and not payload.get("violations"), payload.get("violations") or payload
@@ -35,20 +45,20 @@ def _steps(root, dirty: list[str]) -> list[str]:
 
 
 def test_the_leash_reads_the_rewind_marks_from_the_receipt_chain():
-    """One source: what `decide` writes, the chain replays and the leash reads are the same names."""
-    from deltafuse.core import leash as leash_mod, transitions
+    """One source: what `decide` writes (`void_from`), the fold reads and the leash reads are the
+    same names (3.4 П9: gates.void_from_of)."""
+    from deltafuse.core import gates, leash as leash_mod
 
     assert not hasattr(leash_mod, "REWIND_TASK_REOPEN") and not hasattr(leash_mod, "SPEC_REJECTED_GAP")
-    reopen = {"kind": "decide", "act": {"rewind": transitions.REWIND_TASK_REOPEN}}
-    # 3.4 П9: the gate the rewind leaves standing (void_from declared -> decomposed).
-    assert transitions.rewind_of(reopen) and leash_mod.rewind_gate(reopen) == "decomposed"
-    reject = {"kind": "decide", "act": {"rewind": transitions.REWIND_SPEC_REJECTED}}
-    assert leash_mod.rewind_gate(reject) == "analyzed"
+    for void_from, standing in (("declared", "decomposed"), ("specified", "analyzed"), ("analyzed", "intake")):
+        row = {"kind": "decide", "act": {"void_from": void_from}}
+        assert gates.void_from_of(row) == void_from and leash_mod.rewind_gate(row) == standing
+    assert leash_mod.rewind_gate({"kind": "decide", "act": {"verdict": "spec", "status": "accepted"}}) is None
 
 
 def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(product_at):
     root, change = product_at("implemented")
-    cli("state", change, "--task", "TASK-001", "--status", "blocked")
+    _blocked(change)
     _hooked(root, "the Worker blocks the task")
     cli("decide", change, "--task", "TASK-001", "--status", "reopened", "--note", "the banner is wrong")
     _clean(root)
@@ -83,7 +93,7 @@ def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(pr
 def test_a_write_outside_the_reopened_task_is_still_refused(product_at):
     """The bypass: the rewind opens the reopened task's step, not the product."""
     root, change = product_at("implemented")
-    cli("state", change, "--task", "TASK-001", "--status", "blocked")
+    _blocked(change)
     commit(root, "blocked")
     cli("decide", change, "--task", "TASK-001", "--status", "reopened")
     commit(root, "reopened")

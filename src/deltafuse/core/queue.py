@@ -50,12 +50,6 @@ class WorkItem:
         return asdict(self)
 
 
-@dataclass
-class WorkQueue:
-    ready: list[WorkItem] = field(default_factory=list)
-    blocked: list[WorkItem] = field(default_factory=list)
-
-
 def _rel(root: Path, path: Path) -> str:
     return path.resolve().relative_to(root.resolve()).as_posix()
 
@@ -206,46 +200,6 @@ def skill_file(product_root: Path, skill: str | None) -> str | None:
         if candidate.is_file():
             return candidate.relative_to(product_root).as_posix()
     return None
-
-
-def _name_skill_files(queue: "WorkQueue", product_root: Path) -> None:
-    cache: dict[str, str | None] = {}
-    for item in [*queue.ready, *queue.blocked]:
-        if item.skill and item.skill not in cache:
-            cache[item.skill] = skill_file(product_root, item.skill)
-        if item.skill:
-            item.skill_path = cache[item.skill]
-
-
-def build_work_queue(
-    start: Path | str,
-    *,
-    only_change: Path | None = None,
-) -> WorkQueue:
-    """Every active Change's step as `next` reads it from the gate table (core/protocol.py): the
-    Worker's in `ready`, the human's in `blocked`."""
-    from deltafuse.core.protocol import pick, selections
-
-    product_root = load_product_root(start)
-    queue = WorkQueue()
-    found = selections(product_root, Path(only_change).resolve() if only_change is not None else None)
-    first = pick(found)
-    for sel in sorted(found, key=lambda s: (s is not first, s.ctx.change_id)):
-        item = sel.item()
-        (queue.ready if item.kind == "ready" else queue.blocked).append(item)
-    if not found:
-        queue.ready.append(
-            _item_for_step(
-                "intake", change_id=None, path=None, reason="No active Change; start /intake",
-                intake_pending=intake_sources_pending(product_root),
-            )
-        )
-    _name_skill_files(queue, product_root)
-    return queue
-
-
-def select_next(queue: WorkQueue) -> WorkItem | None:
-    return queue.ready[0] if queue.ready else None
 
 
 def _choice(choice_id: str, label: str, command: str | None) -> dict[str, Any]:

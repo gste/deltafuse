@@ -16,7 +16,6 @@ import pytest
 from deltafuse.core import test_reports as reports
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.evidence_kit import (
     CALC_DONE,
     MAVEN_TIMEOUT,
@@ -145,9 +144,8 @@ def test_the_honest_cycle_of_a_display_named_junit5_class(tmp_path: Path, repo_r
     assert "demo.CalcTest::adds" in failed and "demo.CalcTest$Inner::nested" in failed and "demo.CalcTest::deep" in failed
     assert len(failed) == 6, failed
     assert [f["path"] for f in red.payload["red_oracle_tests"]["files"]] == [TEST_REL]
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    assert check_gate(builder.change_dir, "declaring") == []
-    builder._core_advance("declaring")
+    assert check_gate(builder.change_dir, "declared") == []
+    builder._core_advance("declared")
     write(tmp_path / CODE_REL, CALC_DONE)
     paths = [TEST_REL, CODE_REL]
     green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=argv, changed_paths=paths,
@@ -156,5 +154,4 @@ def test_the_honest_cycle_of_a_display_named_junit5_class(tmp_path: Path, repo_r
     reg = run_evidence(builder.change_dir, phase="regression", task="TASK-001", argv=mvn("test"), changed_paths=paths,
                        timeout=MAVEN_TIMEOUT)
     assert reg.authentic, reg.errors
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert check_gate(builder.change_dir, "implemented") == []

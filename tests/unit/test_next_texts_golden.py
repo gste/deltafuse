@@ -19,7 +19,6 @@ from typing import Callable
 
 from deltafuse.cli import main
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder, record, record_green_attempt
 from tests.unit.test_queue import _write_proposed_dec
 
@@ -49,15 +48,13 @@ def _analyzed(root: Path) -> None:
 def _spec_proposed(root: Path) -> None:
     builder = _builder(root, "CHG-304").step_intake().step_analyze()
     builder._core_advance("analyzed")
-    # Every slice's Specify bit (on the П1 storage a slice `state` record) and a spec delta: the
-    # human's verdict is what is left (3.4 П9).
+    # Every slice's Specify `done` and a spec delta: the human's verdict is what is left (3.4 П9).
     (builder.change_dir / "spec-delta.md").write_text(
         "---\nchange: CHG-304\nstatus: proposed\nslices: [SLICE-01]\nadded: []\nmodified: []\n"
         "removed: []\n---\n\n# Spec Delta\n",
         encoding="utf-8",
     )
-    record(builder.change_dir, "CHG-304", "state",
-           {"artifact": "slice", "id": "SLICE-01", "from": "draft", "to": "specified"})
+    record(builder.change_dir, "CHG-304", "done", {"step": "specify", "unit": "SLICE-01"})
 
 
 def _decision(root: Path) -> None:
@@ -94,7 +91,8 @@ def _verified(root: Path) -> None:
 def _blocked(root: Path) -> None:
     builder = _builder(root, "CHG-311").step_through_decompose()
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    record(builder.change_dir, "CHG-311", "done",
+           {"step": "implement", "unit": "TASK-001", "blocked": "the oracle cannot pass"})
 
 
 def _gap(root: Path) -> None:

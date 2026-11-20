@@ -17,7 +17,6 @@ import pytest
 from deltafuse.core import test_reports as reports
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.evidence_kit import (
     CALC_DONE,
     MAVEN_TIMEOUT,
@@ -75,9 +74,8 @@ def _cycle(builder, root: Path, module: str, test_class: str, goal: str):
                        changed_paths=paths, timeout=MAVEN_TIMEOUT)
     assert red.authentic, red.errors
     assert red.payload["tests"]["failed"] == [f"{pre}demo.{test_class}::adds"]
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    assert check_gate(builder.change_dir, "declaring") == []
-    builder._core_advance("declaring")
+    assert check_gate(builder.change_dir, "declared") == []
+    builder._core_advance("declared")
     write(root / code_rel, CALC_DONE)
     green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=mvn(goal, *select),
                          changed_paths=paths, timeout=MAVEN_TIMEOUT)
@@ -85,7 +83,6 @@ def _cycle(builder, root: Path, module: str, test_class: str, goal: str):
     reg = run_evidence(builder.change_dir, phase="regression", task="TASK-001", argv=mvn(goal),
                        changed_paths=paths, timeout=MAVEN_TIMEOUT)
     assert reg.authentic, reg.errors
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert check_gate(builder.change_dir, "implemented") == []
     return red, green, reg
 

@@ -17,7 +17,6 @@ from deltafuse.core.fsm import check_gate
 from deltafuse.core.hasher import compute_red_oracle_digest
 from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
 from deltafuse.core.product_layout import ProductLayout, product_layout
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.evidence_kit import only, product, pytest_argv, write
 
 
@@ -89,8 +88,7 @@ def test_red_freezes_a_test_outside_tests_and_a_rewritten_oracle_is_refused(tmp_
     assert red.authentic, red.errors
     frozen = red.payload.get("red_oracle_tests")
     assert frozen and [t["path"] for t in frozen["tests"]] == [test_rel]
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     # Implement rewrites the oracle instead of the product.
     write(tmp_path / test_rel, head + "def test_cooldown():\n    assert cooldown() >= 0\n")
     green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=pytest_argv(test_rel), changed_paths=[test_rel])
@@ -98,7 +96,6 @@ def test_red_freezes_a_test_outside_tests_and_a_rewritten_oracle_is_refused(tmp_
     assert only(green.errors, "frozen Red oracle"), green.errors
     run_evidence(builder.change_dir, phase="regression", task="TASK-001", argv=pytest_argv(test_rel.split("/")[0]),
                  changed_paths=[test_rel])
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert only(check_gate(builder.change_dir, "implemented"), "frozen Red oracle")
 
 
@@ -126,14 +123,12 @@ def test_green_goes_stale_when_code_under_a_code_root_moves(tmp_path: Path, repo
     builder, _ = _limiter(tmp_path, repo_root, code_rel, test_rel, {"code_roots": roots})
     red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv(test_rel), changed_paths=[test_rel])
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     write(tmp_path / code_rel, "def cooldown():\n    return 30\n")
     paths = [test_rel, code_rel]
     green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=pytest_argv(test_rel), changed_paths=paths)
     reg = run_evidence(builder.change_dir, phase="regression", task="TASK-001", argv=pytest_argv(), changed_paths=paths)
     assert green.authentic and reg.authentic, (green.errors, reg.errors)
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert check_gate(builder.change_dir, "implemented") == []
     write(tmp_path / code_rel, "def cooldown():\n    return 0\n")  # the product is broken again
     # 3.4 П9: a Green and regression on an older tree are `implemented.current`'s to name.

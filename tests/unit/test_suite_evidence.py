@@ -17,7 +17,6 @@ from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
 from deltafuse.core.test_reports import suite_errors, suite_subset
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
 HEADER = "import sys\nsys.path.insert(0, 'src')\nfrom calc import add, sub\n"
@@ -50,8 +49,7 @@ def _implementing(tmp_path: Path, repo_root: Path, change_id: str) -> MockChange
     red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=_pytest("tests/test_add.py"),
                        changed_paths=["tests/test_add.py"])
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     (tmp_path / "src" / "calc.py").write_text(
         "def add(a, b):\n    return a + b\n\n\ndef sub(a, b):\n    return a + b\n", encoding="utf-8"
     )
@@ -62,7 +60,6 @@ def _implementing(tmp_path: Path, repo_root: Path, change_id: str) -> MockChange
 
 
 def _gate(builder: MockChangeBuilder) -> list[str]:
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     return check_gate(builder.change_dir, "implemented")
 
 

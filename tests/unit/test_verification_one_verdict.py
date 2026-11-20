@@ -13,8 +13,8 @@ import pytest
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.fsm import check_gate, verification_gap
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import TransitionError, advance_change
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import done, next_payload
 from tests.fixtures.change_builder import MockChangeBuilder
 
 TWO = (
@@ -39,16 +39,14 @@ def test_converged_first_and_a_gap_after_does_not_converge(tmp_path: Path, repo_
     errors = check_gate(change, "converged")
     # 3.4 П9: a gap anywhere in the file is its verdict - the gate halts for the human on it.
     assert any("recorded the gap 'spec-gap'" in e for e in errors), errors
-    with pytest.raises(TransitionError, match="spec-gap"):
-        advance_change(change, "converged")
+    data, code = done(change)  # `done` records nothing: the gap is the human's
+    assert code == 1 and data["recorded"] == [] and fold(change).last_gate == "implemented"
 
     # The queue and the human's way back read the same verdict.
     assert verification_gap(change) == "spec-gap"
-    reason = build_work_queue(tmp_path).blocked[0].reason
+    reason = next_payload(tmp_path)[0]["instruction"]
     assert "Verify recorded the gap 'spec-gap'" in reason
     assert apply_decision(change, status="reopened", gap="spec-gap", note="REQ-02")["ok"]
-    from deltafuse.core.gates import fold
-
     assert fold(change).current == "analyzed"  # void_from analyzed
 
 
@@ -71,4 +69,5 @@ def test_no_arrangement_of_a_second_verdict_converges(tmp_path: Path, repo_root:
 def test_one_verdict_said_twice_is_still_that_verdict(tmp_path: Path, repo_root: Path):
     change = _verified(tmp_path, repo_root, "CHG-822", "# V\n\n- Outcome: converged\n\n## Overall\n\n- Outcome: `converged`\n")
     assert check_gate(change, "converged") == []
-    assert advance_change(change, "converged")["to"] == "converged"
+    data, code = done(change)
+    assert code == 0 and data["recorded"][0] == "gate converged", data

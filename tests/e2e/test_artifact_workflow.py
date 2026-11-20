@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 
 from deltafuse.cli import main
-from deltafuse.core.archiver import archive_change
+from deltafuse.core.protocol import done
 from deltafuse.core.fsm import check_gate, validate_change_package
 from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
@@ -56,7 +56,7 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
 
     # Gate 5: Declare (TDD Red evidence)
     builder.step_declare("TASK-001")
-    assert check_gate(change_dir, "declaring") == []
+    assert check_gate(change_dir, "declared") == []
 
     # Gate 6: Implement (TDD Green evidence)
     builder.step_implement("TASK-001")
@@ -67,10 +67,11 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
     assert check_gate(change_dir, "converged") == []
     assert validate_change_package(change_dir) == []
 
-    # Archival
-    archived_path = archive_change(change_dir, repo_root=tmp_path)
-    assert archived_path.is_dir()
+    # Archival: `done` closes a converged Change (3.4 П9, decision 1)
+    data, code = done(change_dir)
+    assert code == 0 and data['recorded'][0].startswith('archive '), data
     assert not change_dir.exists()
+    assert list((tmp_path / 'docs' / 'archive' / 'changes').glob('*-CHG-165'))
 
 
 def test_e2e_artifact_writer_workflow_docs_route(tmp_path: Path, repo_root: Path):

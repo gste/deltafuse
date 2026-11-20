@@ -147,8 +147,8 @@ def test_a_feature_goes_from_intake_to_the_archive_by_next_and_done(tmp_path: Pa
     assert code == 0 and data["recorded"][0] == "gate converged" and data["recorded"][1].startswith("archive ")
     assert not change.exists()
     archived = next((tmp_path / "docs" / "archive" / "changes").glob("*-CHG-950"))
-    gates_in_order = [r["act"]["gate"] for r in records(archived) if r["kind"] == "transition"]
-    assert gates_in_order == ["intake", "analyzed", "specified", "decomposed", "declaring", "implemented", "converged"]
+    gates_in_order = [r["act"]["gate"] for r in records(archived) if r["kind"] == "gate"]
+    assert gates_in_order == ["intake", "analyzed", "specified", "decomposed", "declared", "implemented", "converged"]
     # One form, ten times (section 7): not 16 commands in 14 forms.
     assert calls == 10
 
@@ -174,7 +174,7 @@ def test_done_exits_1_on_errors_and_on_a_human_halt_and_records_nothing(tmp_path
 def test_done_blocked_needs_a_green_attempt_and_halts_for_the_human(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-952").step_through_decompose().step_declare()
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     change = builder.change_dir.as_posix()
     code, data = _cli(capsys, "done", change, "--blocked", "the oracle cannot pass")
     assert code == 1 and "Green attempt" in " ".join(data["errors"])

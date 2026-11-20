@@ -1,4 +1,7 @@
-"""DF3-002: full lifecycle to archive for code, docs and ops routes."""
+"""DF3-002: full lifecycle to archive for code, docs and ops routes.
+
+3.4 П9: there is no `archive` command - `done` closes a Change whose `converged` gate is recorded,
+`decide --close` one the human closes; the archive reads the records, never a status."""
 
 from __future__ import annotations
 
@@ -36,11 +39,14 @@ def test_route_reaches_archive_with_passing_converged_gate(
 
     assert check_gate(builder.change_dir, "converged") == []
 
-    dest = archive_change(builder.change_dir, repo_root=tmp_path)
-    assert dest.is_dir()
-    assert any(p.name.endswith(f"-{change_id}") for p in (tmp_path / "docs" / "archive" / "changes").iterdir())
-    data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
-    assert data["status"] == "archived"
+    from deltafuse.core.gates import fold
+    from deltafuse.core.protocol import done
+
+    data, code = done(builder.change_dir)
+    assert code == 0 and data["recorded"][0].startswith("archive "), data
+    [dest] = (tmp_path / "docs" / "archive" / "changes").glob(f"*-{change_id}")
+    assert not builder.change_dir.exists()
+    assert ((fold(dest).archived or {}).get("act") or {}).get("reason") == "converged"
 
 
 def test_hand_set_terminal_rejected_does_not_archive(tmp_path: Path, repo_root: Path):
@@ -53,7 +59,7 @@ def test_hand_set_terminal_rejected_does_not_archive(tmp_path: Path, repo_root: 
 
     # 3.4 П9: the status is not read; neither `converged` nor the human's close is recorded.
     with pytest.raises(Exception, match="converged` gate is not recorded"):
-        archive_change(builder.change_dir, repo_root=tmp_path)
+        archive_change(builder.change_dir)
     assert builder.change_dir.is_dir()
 
 
@@ -76,11 +82,11 @@ def test_human_rejected_archives_without_converged_gate(tmp_path: Path, repo_roo
     assert state.closed is not None and state.archived is not None and state.held.get("converged") is None
 
 
-def test_force_cannot_skip_converged_gate_on_hand_set_converged(
+def test_a_hand_set_converged_does_not_archive(
     tmp_path: Path, repo_root: Path
 ):
-    """`force` bypasses only the archive-immutability refusal, never the gate:
-    a hand-set `converged` without evidence must not archive even with force."""
+    """A hand-set `converged` without its gate must not archive (there is no `--force` any more:
+    the archive is the Core's own step)."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-950", title="Force")
@@ -89,4 +95,4 @@ def test_force_cannot_skip_converged_gate_on_hand_set_converged(
     builder._update_change_yaml({"status": "converged"})
 
     with pytest.raises(Exception, match="converged` gate is not recorded"):
-        archive_change(builder.change_dir, repo_root=tmp_path, force=True)
+        archive_change(builder.change_dir)

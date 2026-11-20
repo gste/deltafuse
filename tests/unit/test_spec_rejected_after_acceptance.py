@@ -17,10 +17,8 @@ from deltafuse.core.decide import apply_decision
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue, select_next
 from deltafuse.core.gates import fold
-from deltafuse.core.protocol import done
-from deltafuse.core.transitions import TransitionError, advance_change
+from deltafuse.core.protocol import done, next_payload
 from tests.fixtures.change_builder import MockChangeBuilder
 
 SPEC = (
@@ -42,6 +40,10 @@ def _specified(tmp_path: Path, repo_root: Path, cid: str) -> MockChangeBuilder:
     spec.parent.mkdir(parents=True, exist_ok=True)
     spec.write_text(SPEC, encoding="utf-8")
     return MockChangeBuilder(tmp_path, change_id=cid, title="Text").step_intake().step_analyze().step_specify()
+
+
+def _next(product: Path) -> dict:
+    return next_payload(product)[0]
 
 
 def _moved(errors: list[str]) -> bool:
@@ -74,19 +76,18 @@ def test_rejecting_after_decompose_returns_the_change_to_analyzed(tmp_path: Path
     assert state.bit("specify", "SLICE-01") is None
     assert not state.chain_errors
     # No gate ahead opens on the rejected specification.
-    with pytest.raises(TransitionError):
-        advance_change(change, "decomposed")
-    selected = select_next(build_work_queue(tmp_path))
-    assert (selected.step, selected.specify_pass) == ("specify", "slice")
+    assert check_gate(change, "decomposed")  # its specification is not the accepted one
+    selected = _next(tmp_path)
+    assert (selected["step"], selected["requirement"]["id"]) == ("specify", "specified.slice")
 
     accepted = _accept_again(builder)
     assert accepted["ok"], accepted
     # The acceptance records `specified`; Decompose was voided too, so the Worker says `done` there.
     assert fold(change).last_gate == "specified"
-    assert select_next(build_work_queue(tmp_path)).step == "decompose"
+    assert _next(tmp_path)["step"] == "decompose"
     _, code = done(change)
     assert code == 0 and fold(change).last_gate == "decomposed"
-    assert select_next(build_work_queue(tmp_path)).step == "declare"
+    assert _next(tmp_path)["step"] == "declare"
 
 
 def test_rejecting_after_implement_takes_the_evidence_of_the_rejected_spec_along(tmp_path: Path, repo_root: Path):
@@ -102,17 +103,16 @@ def test_rejecting_after_implement_takes_the_evidence_of_the_rejected_spec_along
     assert (archive / "evidence" / "green" / "TASK-001.yaml").is_file()
     assert not (change / "evidence" / "green" / "TASK-001.yaml").exists()
     assert not fold(change).chain_errors
-    with pytest.raises(TransitionError):
-        advance_change(change, "converged")
-    assert select_next(build_work_queue(tmp_path)).step == "specify"
+    assert check_gate(change, "converged")
+    assert _next(tmp_path)["step"] == "specify"
 
     assert _accept_again(builder)["ok"]
     # The Worker's `done` in Decompose: decomposed and declared hold on what is on disk (the Red
     # stands); implemented waits for a fresh Green.
     _, code = done(change)
     assert code == 0 and fold(change).last_gate == "declared"
-    selected = select_next(build_work_queue(tmp_path))
-    assert (selected.step, selected.task) == ("implement", "TASK-001")
+    selected = _next(tmp_path)
+    assert (selected["step"], selected["requirement"]["unit"]) == ("implement", "TASK-001")
 
 
 def test_a_rejection_before_any_acceptance_still_only_records_the_verdict(tmp_path: Path, repo_root: Path):

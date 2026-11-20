@@ -15,7 +15,7 @@ def _journal(tmp_path: Path, n: int = 3, change: str = "CHG-001") -> Path:
     change_dir = tmp_path / "docs" / "changes" / change
     change_dir.mkdir(parents=True)
     for i in range(n):
-        record(change_dir, change, "state", {"artifact": "task", "id": f"TASK-00{i}", "from": "pending", "to": "declared"})
+        record(change_dir, change, "done", {"step": "declare", "unit": f"TASK-00{i}"})
     return change_dir
 
 
@@ -86,7 +86,7 @@ def test_a_crlf_checkout_is_the_same_journal(tmp_path: Path):
     _put(change_dir, _lines(change_dir), newline="\r\n")
     assert [r["digest"] for r in receipts.records(change_dir)] == before
     assert receipts.chain_errors(change_dir, "CHG-001") == []
-    record(change_dir, "CHG-001", "state", {"artifact": "slice", "id": "SLICE-01", "from": "draft", "to": "specified"})
+    record(change_dir, "CHG-001", "done", {"step": "specify", "unit": "SLICE-01"})
     assert receipts.chain_errors(change_dir, "CHG-001") == []
     assert len(receipts.records(change_dir)) == 4
 
@@ -96,7 +96,7 @@ def test_a_damaged_journal_takes_no_new_record(tmp_path: Path):
     lines = _lines(change_dir)
     _put(change_dir, [lines[0], lines[2]])
     with pytest.raises(receipts.ReceiptError, match="damaged"):
-        record(change_dir, "CHG-001", "state", {"artifact": "task", "id": "TASK-009", "from": "a", "to": "b"})
+        record(change_dir, "CHG-001", "done", {"step": "implement", "unit": "TASK-009"})
 
 
 def test_product_level_records_are_files_named_by_their_digest(tmp_path: Path):

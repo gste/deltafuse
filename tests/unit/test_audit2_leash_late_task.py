@@ -87,12 +87,11 @@ def test_a_hand_written_late_task_opens_no_envelope(product_at):
 
 
 def test_a_late_task_does_not_become_the_ready_envelope_either(product_at, monkeypatch):
-    """With TASK-001 implemented the queue's next ready item is the new pending task's Declare."""
+    """With TASK-001 implemented `next`'s next Worker step is the new pending task's Declare."""
     root, change = product_at("declared")
     put(root, "src/app.py", "BANNER = 'hello'\n")
     for phase in ("green", "regression"):
         cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", sys.executable, "tests/test_banner.py")
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
     commit(root, "task 1 implemented")
     _late_task_through_the_writer(root, monkeypatch)
     commit(root, "late task")  # --no-verify: the task file is at HEAD now, and still not declared in time
@@ -107,17 +106,15 @@ def test_decompose_declare_and_implement_in_one_uncommitted_diff_stay_inside(pro
     base is before Decompose closed - its envelope opens."""
     root, change = product_at("specified")
     write(root, "task", {"identity": "TASK-001", "fields": TASK_FIELDS, "body": "Print the banner."})
-    cli("advance", change, "--gate", "decomposed")
+    cli("done", change)  # Decompose closes
     put(root, "tests/test_banner.py", ORACLE)
     run = [sys.executable, "tests/test_banner.py"]
     cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "declared")
-    cli("advance", change, "--gate", "declaring")
+    cli("done", change)  # the declared gate
     put(root, "src/app.py", "BANNER = 'hello'\n")
     for phase in ("green", "regression"):
         cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
-    cli("advance", change, "--gate", "implemented")
+    cli("done", change)  # the implemented gate
     code, data = leash(root)
     assert code == 0 and data["violations"] == [], data
     assert commit(root, "three steps", verify=True).returncode == 0

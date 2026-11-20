@@ -15,15 +15,14 @@ from tests.unit.test_queue import _write_proposed_dec
 
 
 def _specify_done(builder: MockChangeBuilder) -> None:
-    """Every slice specified (its Specify bit, on the П1 storage a slice `state` record) and a
-    spec delta proposed: what the human's verdict waits for."""
+    """Every slice specified (its Specify `done`) and a spec delta written: what the human's verdict
+    waits for."""
     (builder.change_dir / "spec-delta.md").write_text(
         f"---\nchange: {builder.change_id}\nstatus: proposed\nslices: [SLICE-01]\nadded: []\n"
         "modified: []\nremoved: []\n---\n\n# Spec Delta\nDetails\n",
         encoding="utf-8",
     )
-    record(builder.change_dir, builder.change_id, "state",
-           {"artifact": "slice", "id": "SLICE-01", "from": "draft", "to": "specified"})
+    record(builder.change_dir, builder.change_id, "done", {"step": "specify", "unit": "SLICE-01"})
 
 
 def _halt_schema(repo_root: Path) -> dict:
@@ -104,10 +103,9 @@ def test_next_json_spec_halt_matches_contract(tmp_path: Path, repo_root: Path, c
 def test_next_json_blocked_halt_matches_contract(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-083", title="Halt blocked").step_through_decompose()
-    # A task is blocked by the Worker's record (`done --blocked`; on the П1 storage a task `state`
-    # record), not by a status in its file (3.4 П9).
-    record(builder.change_dir, builder.change_id, "state",
-           {"artifact": "task", "id": "TASK-001", "from": "pending", "to": "blocked"})
+    # A task is blocked by the Worker's `done --blocked` record, not by a status in its file (3.4 П9).
+    record(builder.change_dir, builder.change_id, "done",
+           {"step": "implement", "unit": "TASK-001", "blocked": "the oracle cannot pass"})
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 1
     assert data["requirement"]["id"] == "open.blocked"

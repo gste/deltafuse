@@ -33,7 +33,7 @@ def _offered(errors: list[str]) -> list[str]:
 
 def test_a_bugfix_with_no_spec_delta_is_offered_the_close(tmp_path: Path, repo_root: Path, capsys):
     builder = _bugfix_past_decompose(tmp_path, repo_root)
-    errors = check_gate(builder.change_dir, "declaring")
+    errors = check_gate(builder.change_dir, "declared")
     offered = _offered(errors)
     assert offered and all("--spec" not in cmd for cmd in offered), errors
     (command,) = {cmd for cmd in offered}
@@ -49,7 +49,7 @@ def test_a_bugfix_with_a_spec_delta_is_offered_the_rejection_and_it_works(tmp_pa
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
         encoding="utf-8",
     )
-    errors = check_gate(builder.change_dir, "declaring")
+    errors = check_gate(builder.change_dir, "declared")
     offered = _offered(errors)
     assert any("--spec --status rejected" in cmd for cmd in offered), errors
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0, capsys.readouterr()

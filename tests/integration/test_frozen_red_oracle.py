@@ -15,7 +15,6 @@ import pytest
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
 HEADER = (
@@ -72,8 +71,7 @@ def test_a_regression_test_added_to_the_red_file_is_not_an_oracle_rewrite(
         argv=_pytest("tests/test_limiter.py"), changed_paths=["tests/test_limiter.py"],
     )
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     # Implement: fix the product and add the regression test the skill allows.
     _fix_product(tmp_path)
@@ -90,7 +88,6 @@ def test_a_regression_test_added_to_the_red_file_is_not_an_oracle_rewrite(
     assert green.authentic, green.errors
     assert _frozen(green.errors) == []
 
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert _frozen(check_gate(builder.change_dir, "implemented")) == []
 
 
@@ -107,7 +104,6 @@ def test_two_tasks_declaring_into_one_test_file_do_not_freeze_each_other(
         changed_paths=["tests/test_limiter.py"],
     )
     assert red1.authentic, red1.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
 
     # The second task's Declare writes its Red into the same file.
     test_file.write_text(
@@ -121,8 +117,7 @@ def test_two_tasks_declaring_into_one_test_file_do_not_freeze_each_other(
         changed_paths=["tests/test_limiter.py"],
     )
     assert red2.authentic, red2.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-002")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     _fix_product(tmp_path)
     for task, target in (
@@ -134,7 +129,6 @@ def test_two_tasks_declaring_into_one_test_file_do_not_freeze_each_other(
             argv=_pytest(target), changed_paths=["tests/test_limiter.py", "src/limiter.py"],
         )
         assert green.authentic, (task, green.errors)
-        set_artifact_status(builder.change_dir, status="implemented", task_id=task)
     assert _frozen(check_gate(builder.change_dir, "implemented")) == []
 
 
@@ -151,8 +145,7 @@ def test_weakening_the_frozen_test_is_still_refused_and_names_it(tmp_path: Path,
     assert [t["test"] for t in red.payload["red_oracle_tests"]["tests"]] == [
         "test_cooldown_is_at_least_thirty"
     ]
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     test_file.write_text((HEADER + RED_TEST).replace(">= 30", ">= 0"), encoding="utf-8")
     green = run_evidence(
@@ -163,7 +156,6 @@ def test_weakening_the_frozen_test_is_still_refused_and_names_it(tmp_path: Path,
     named = "tests/test_limiter.py::test_cooldown_is_at_least_thirty changed"
     assert any("frozen Red oracle" in e and named in e for e in green.errors), green.errors
 
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     errs = _frozen(check_gate(builder.change_dir, "implemented"))
     assert errs and named in errs[0], errs
 
@@ -186,8 +178,7 @@ def test_a_green_that_passes_only_because_another_test_patched_the_product_is_re
         argv=_pytest("tests/test_limiter.py"), changed_paths=["tests/test_limiter.py"],
     )
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     test_file.write_text(
         oracle.replace(
@@ -206,7 +197,6 @@ def test_a_green_that_passes_only_because_another_test_patched_the_product_is_re
     ]
     assert not green.authentic
     assert any("do not pass on their own" in e for e in green.errors), green.errors
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     errs = check_gate(builder.change_dir, "implemented")
     assert any("do not pass on their own" in e for e in errs), errs
 
@@ -234,8 +224,7 @@ def test_an_option_on_the_green_command_line_does_not_reach_the_isolated_run(
         argv=_pytest("tests/test_limiter.py"), changed_paths=["tests/test_limiter.py"],
     )
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     (tmp_path / "cheat.py").write_text(
         "import sys\nsys.path.insert(0, 'src')\nimport limiter\nlimiter.cooldown = lambda: 30\n",
@@ -263,8 +252,7 @@ def test_a_green_over_other_tests_does_not_close_the_gate(tmp_path: Path, repo_r
         argv=_pytest("tests/test_limiter.py"), changed_paths=["tests/test_limiter.py"],
     )
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     (tmp_path / "tests" / "test_other.py").write_text("def test_other():\n    assert True\n", encoding="utf-8")
     green = run_evidence(
@@ -273,7 +261,6 @@ def test_a_green_over_other_tests_does_not_close_the_gate(tmp_path: Path, repo_r
         changed_paths=["tests/test_limiter.py", "tests/test_other.py"],
     )
     assert not green.authentic
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     errs = check_gate(builder.change_dir, "implemented")
     assert any("neither Green's own run nor the run of those tests alone" in e for e in errs), errs
 
@@ -292,8 +279,7 @@ def test_an_honest_option_the_suite_needs_reaches_the_isolated_run(tmp_path: Pat
     )
     assert red.authentic, red.errors
     assert red.payload["tests"]["failed"] == ["tests.test_limiter::check_cooldown"]
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     _fix_product(tmp_path)
     green = run_evidence(
@@ -303,7 +289,6 @@ def test_an_honest_option_the_suite_needs_reaches_the_isolated_run(tmp_path: Pat
     assert green.authentic, green.errors
     assert "python_functions=check_*" in green.payload["oracle_isolation"]["command"]
     assert green.payload["oracle_isolation"]["not_passing"] == []
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert not [e for e in check_gate(builder.change_dir, "implemented") if "frozen Red" in e]
 
 
@@ -328,7 +313,7 @@ def test_the_gate_checks_coverage_where_there_is_no_per_test_freeze(tmp_path: Pa
     task_file.write_text(
         task_file.read_text(encoding="utf-8").replace("status: pending", "status: declared", 1), encoding="utf-8"
     )
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     (tmp_path / "test" / "test_other.py").write_text("def test_other():\n    assert True\n", encoding="utf-8")
     green = run_evidence(
@@ -336,7 +321,6 @@ def test_the_gate_checks_coverage_where_there_is_no_per_test_freeze(tmp_path: Pa
         argv=_pytest("test/test_other.py"), changed_paths=["test/test_limiter.py", "test/test_other.py"],
     )
     assert green.payload["oracle_isolation"]["not_passing"] == ["test.test_limiter::test_cooldown_is_at_least_thirty"]
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     errs = check_gate(builder.change_dir, "implemented")
     assert any("did not pass the tests Red recorded as failing" in e for e in errs), errs
 
@@ -370,8 +354,7 @@ def test_a_plugin_brought_back_through_ini_options_does_not_reach_the_isolated_r
         argv=_pytest("tests/test_limiter.py"), changed_paths=["tests/test_limiter.py"],
     )
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
 
     (tmp_path / "tests" / "flip.py").write_text(FLIP_PLUGIN, encoding="utf-8")
     if how == "override-addopts":

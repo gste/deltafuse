@@ -3,7 +3,7 @@
 FL-10: past Specify no status closed a Change (`decide --close` refused every one), yet the
 Change blocked `deltafuse init --force`, and docs/using.md said "explicitly close the Change".
 FL-4: on the no-op path - every task superseded on an already-green Red - `next` answered
-"done", `advance --gate declaring` moved the Change to `declared`, and nothing led out of it:
+"done", the declaring gate moved the Change to `declared`, and nothing led out of it:
 no Green would ever be recorded, and close was refused from `declared`.
 """
 
@@ -16,9 +16,8 @@ import yaml
 
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import _active_change_ids, install
-from deltafuse.core.queue import build_work_queue
 from deltafuse.core.gates import fold
-from deltafuse.core.transitions import TransitionError, advance_change, set_artifact_status
+from deltafuse.core.protocol import done, next_payload, selections
 from tests.fixtures.change_builder import MockChangeBuilder
 
 # Where each fixture stage leaves the Change, by the gate its records hold last (3.4 П9).
@@ -28,6 +27,12 @@ _LAST_GATE = {"analyzing": "intake", "specified": "specified", "decomposed": "de
 
 def _last_gate(change: Path) -> str | None:
     return fold(change).last_gate
+
+
+def _queue(root: Path) -> tuple[list, list]:
+    """(the Worker's selections, the human's) of every active Change."""
+    found = selections(root)
+    return [s for s in found if s.owner == "worker"], [s for s in found if s.owner == "human"]
 
 
 def _archived(root: Path, cid: str) -> Path:
@@ -50,7 +55,7 @@ def _at(tmp_path: Path, repo_root: Path, status: str, cid: str = "CHG-780") -> M
         return builder
     builder.step_declare()
     if status == "declared":
-        advance_change(builder.change_dir, "declaring")
+        builder._core_advance("declared")
         return builder
     builder.step_implement()
     if status == "implemented":
@@ -75,8 +80,8 @@ def test_the_human_closes_a_change_from_any_status_before_converged(tmp_path: Pa
     state = fold(archived)
     assert not state.chain_errors and state.closed is not None and state.archived is not None
     assert _active_change_ids(tmp_path) == []
-    queue = build_work_queue(tmp_path)
-    assert not queue.blocked and not any(item.change_id == "CHG-780" for item in queue.ready)
+    ready, blocked = _queue(tmp_path)
+    assert not blocked and not any(sel.ctx.change_id == "CHG-780" for sel in ready)
 
 
 def test_the_other_verdicts_keep_their_conditions(tmp_path: Path, repo_root: Path):
@@ -93,10 +98,10 @@ def test_the_other_verdicts_keep_their_conditions(tmp_path: Path, repo_root: Pat
         apply_decision(change, status="not-reproduced", close=True, note="it works")
     assert _last_gate(change) == "declared" and fold(change).closed is None
 
-    done =MockChangeBuilder(tmp_path, change_id="CHG-781", title="Done").step_through_decompose()
-    done.step_declare().step_implement().step_verify()
+    finished = MockChangeBuilder(tmp_path, change_id="CHG-781", title="Done").step_through_decompose()
+    finished.step_declare().step_implement().step_verify()
     with pytest.raises(DecideError, match="cannot be closed as 'rejected': it converged"):
-        apply_decision(done.change_dir, status="rejected", close=True, note="too late")
+        apply_decision(finished.change_dir, status="rejected", close=True, note="too late")
 
 
 @pytest.mark.parametrize("close_gate_first", [
@@ -110,14 +115,14 @@ def test_the_no_op_path_halts_with_a_command_that_closes_it(tmp_path: Path, repo
 
     if close_gate_first:
         # What the audit did next: the declaring gate closed, and the Change sat in `declared` (E6).
-        # 3.4 П9: `declared.live` refuses that gate now, so the record is the fixture's own.
-        with pytest.raises(TransitionError, match="every task is closed"):
-            advance_change(change, "declaring")
-        builder._core_advance("declaring")
-    queue = build_work_queue(tmp_path)
-    assert not queue.ready, [item.reason for item in queue.ready]
-    assert "every task is closed" in queue.blocked[0].reason
-    from deltafuse.core.protocol import next_payload
+        # 3.4 П9: `declared.live` refuses that gate now - `done` records nothing - so the record is
+        # the fixture's own.
+        data, _ = done(change)
+        assert data["recorded"] == [] and data["requirement"]["id"] == "declared.live"
+        builder._core_advance("declared")
+    ready, blocked = _queue(tmp_path)
+    assert not ready, [sel.instruction() for sel in ready]
+    assert "every task is closed" in blocked[0].instruction()
 
     halt = next_payload(tmp_path)[0]["halt"]
     assert any("--close --status not-reproduced" in (c["command"] or "") for c in halt["choices"])
@@ -125,11 +130,12 @@ def test_the_no_op_path_halts_with_a_command_that_closes_it(tmp_path: Path, repo
     closed = apply_decision(change, status="not-reproduced", close=True, note="the behaviour already exists")
     assert closed["change_status"] == "not-reproduced"
     assert not change.exists() and fold(_archived(tmp_path, "CHG-782")).archived is not None
-    assert not build_work_queue(tmp_path).blocked
+    assert not _queue(tmp_path)[1]
 
 
 def test_superseding_the_last_task_through_the_core_reaches_the_same_halt(tmp_path: Path, repo_root: Path):
-    """The path a Worker walks: `deltafuse state --status superseded`, then `next`."""
+    """The path a Worker walks: an already-green Red on a task that changes no requirement - the
+    task is superseded by that fact (3.4 П9, nothing is set) - then `next`."""
     from deltafuse.core.evidence import write_stamped_evidence
     from deltafuse.core.frontmatter import parse_frontmatter
 
@@ -149,6 +155,5 @@ def test_superseding_the_last_task_through_the_core_reaches_the_same_halt(tmp_pa
         },
         tmp_path,
     )
-    set_artifact_status(change, status="superseded", task_id="TASK-001")
-    queue = build_work_queue(tmp_path)
-    assert not queue.ready and "every task is closed" in queue.blocked[0].reason
+    ready, blocked = _queue(tmp_path)
+    assert not ready and "every task is closed" in blocked[0].instruction()

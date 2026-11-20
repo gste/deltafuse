@@ -17,7 +17,6 @@ from deltafuse.core.evidence import write_stamped_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import next_payload
-from deltafuse.core.transitions import TASK_STATUS_TRANSITIONS, TransitionError, advance_change, set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
@@ -34,15 +33,11 @@ def _already_green(builder: MockChangeBuilder, task_id: str = "TASK-001") -> Non
     )
 
 
-@pytest.mark.parametrize("task_status", ["pending", "declaring", "declared"])
-def test_the_already_green_halt_names_a_cancel_that_works(tmp_path: Path, repo_root: Path, task_status: str):
+def test_the_already_green_halt_names_a_cancel_that_works(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-790", title="Green").step_through_decompose()
     change = builder.change_dir
-    # The already-green Red first: since audit 3 (A-13) `declared` needs the task's Red.
-    _already_green(builder)
-    if task_status != "pending":
-        set_artifact_status(change, status=task_status, task_id="TASK-001")
+    _already_green(builder)  # 3.4 П9: the Red is what the task is; no status is set
 
     data, _ = next_payload(tmp_path)
     assert data["requirement"]["id"] == "declared.contradiction" and data["halt"]["kind"] == "blocked"
@@ -50,34 +45,34 @@ def test_the_already_green_halt_names_a_cancel_that_works(tmp_path: Path, repo_r
     assert any("--task TASK-001 --status cancelled" in c for c in commands)
 
     result = apply_decision(change, status="cancelled", task="TASK-001")
-    # 3.4 П9: `from` is the task's computed state - its Red stands, whatever status the file says.
+    # `from` is the task's computed state: its Red stands.
     assert result["ok"] and result["from"] == "declared"
     from deltafuse.core.gates import Ctx
 
     assert Ctx(change).task_state("TASK-001") == "cancelled"
-    assert not any("TASK-001 is 'cancelled'" in e for e in check_gate(change, "declaring"))
+    assert not any("TASK-001 is 'cancelled'" in e for e in check_gate(change, "declared"))
 
 
-def test_the_human_cancels_a_task_in_any_state_the_worker_can_leave_it_in(tmp_path: Path, repo_root: Path):
-    """The twin: `implementing`, where the cancel hint of `deltafuse state` sends the human too.
-    Every status that is not final offers the human a cancel, directly or through `blocked`."""
+def test_the_human_cancels_a_task_in_Implement(tmp_path: Path, repo_root: Path):
+    """The twin: a task the Worker left in Implement (past the `declared` gate)."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-791", title="Impl").step_through_decompose().step_declare()
     change = builder.change_dir
-    advance_change(change, "declaring")
-    set_artifact_status(change, status="implementing", task_id="TASK-001")
-    # 3.4 П9: the task is `declared` by its Red (no status is read); the human cancels it all the same.
+    builder._core_advance("declared")
+    # The task is `declared` by its Red (no status is read); the human cancels it all the same.
     assert apply_decision(change, status="cancelled", task="TASK-001")["from"] == "declared"
 
-    for status, targets in TASK_STATUS_TRANSITIONS.items():
-        assert "cancelled" in targets or "blocked" in targets, status
 
+def test_the_worker_has_no_command_that_cancels(tmp_path: Path, repo_root: Path):
+    """3.4 П9: only `decide` cancels; `done` takes no task and no status, and `state` is gone."""
+    from deltafuse.cli import main
 
-def test_the_worker_still_cannot_cancel(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-792", title="No").step_through_decompose()
-    set_artifact_status(builder.change_dir, status="declaring", task_id="TASK-001")
-    with pytest.raises(TransitionError, match="human's decision"):
-        set_artifact_status(builder.change_dir, status="cancelled", task_id="TASK-001")
-    meta = (builder.change_dir / "tasks" / "TASK-001.md").read_text(encoding="utf-8")
-    assert yaml.safe_load(meta.split("---")[1])["status"] == "declaring"
+    with pytest.raises(SystemExit):
+        main(["state", str(builder.change_dir), "--task", "TASK-001", "--status", "cancelled"])
+    with pytest.raises(SystemExit):
+        main(["done", str(builder.change_dir), "--task", "TASK-001"])
+    from deltafuse.core.gates import Ctx
+
+    assert Ctx(builder.change_dir).task_state("TASK-001") == "pending"

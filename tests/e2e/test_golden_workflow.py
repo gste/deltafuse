@@ -32,11 +32,11 @@ def test_golden_lifecycle_flow(tmp_path: Path, repo_root: Path):
         "depends_on": [],
     }])
     assert check_gate(builder.change_dir, "decomposed") == []
-    assert len(check_gate(builder.change_dir, "declaring")) > 0
+    assert len(check_gate(builder.change_dir, "declared")) > 0
 
     # Gate 5: Targeting (TDD Red)
     builder.step_declare("TASK-001")
-    assert check_gate(builder.change_dir, "declaring") == []
+    assert check_gate(builder.change_dir, "declared") == []
     assert len(check_gate(builder.change_dir, "implemented")) > 0
 
     # Gate 6: Implemented (TDD Green + Regression)
@@ -49,11 +49,12 @@ def test_golden_lifecycle_flow(tmp_path: Path, repo_root: Path):
     assert check_gate(builder.change_dir, "converged") == []
     assert validate_change_package(builder.change_dir) == []
 
-    # Step 8: Archival (Roadmap 4.2)
-    import yaml
-    from deltafuse.core.archiver import archive_change
-    archived_path = archive_change(builder.change_dir, repo_root=tmp_path)
-    assert archived_path.is_dir()
+    # Step 8: Archival (Roadmap 4.2) - 3.4 П9: `done` closes a converged Change to the archive.
+    from deltafuse.core.gates import fold
+    from deltafuse.core.protocol import done
+
+    data, code = done(builder.change_dir)
+    assert code == 0 and data["recorded"][0].startswith("archive ")
+    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob(f"*-{builder.change_id}")
     assert not builder.change_dir.exists()
-    archived_yaml = yaml.safe_load((archived_path / "change.yaml").read_text(encoding="utf-8"))
-    assert archived_yaml["status"] == "archived"
+    assert fold(archived_path).archived["act"]["reason"] == "converged"

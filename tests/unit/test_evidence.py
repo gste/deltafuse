@@ -14,11 +14,7 @@ def _run_file_cmd(*rel: str) -> list[str]:
 
 
 def _declare(builder: MockChangeBuilder, task_id: str = "TASK-001") -> None:
-    """The Worker declares the task through the Core; the declaring gate needs
-    every task declared with its own Red evidence."""
-    from deltafuse.core.transitions import set_artifact_status
-
-    set_artifact_status(builder.change_dir, status="declared", task_id=task_id)
+    """3.4 П9: the Red record declares the task; nothing more is written."""
 
 
 def _decomposed(tmp_path: Path, repo_root: Path, change_id: str = "CHG-020") -> MockChangeBuilder:
@@ -58,7 +54,7 @@ def test_run_evidence_red_behavioral(tmp_path: Path, repo_root: Path):
     assert outcome.payload["recorded_by"] == "deltafuse-evidence"
     assert str(outcome.payload["recorded_sha256"]).startswith("sha256:")
     _declare(builder)
-    assert check_gate(builder.change_dir, "declaring") == []
+    assert check_gate(builder.change_dir, "declared") == []
 
 
 def test_run_evidence_red_syntax_not_authentic(tmp_path: Path, repo_root: Path):
@@ -75,7 +71,7 @@ def test_run_evidence_red_syntax_not_authentic(tmp_path: Path, repo_root: Path):
     )
     assert not outcome.authentic
     assert outcome.payload["failure_category"] == "syntax-error"
-    assert any("behavioral-mismatch" in e for e in check_gate(builder.change_dir, "declaring"))
+    assert any("behavioral-mismatch" in e for e in check_gate(builder.change_dir, "declared"))
 
 
 def test_run_evidence_red_import_not_authentic(tmp_path: Path, repo_root: Path):
@@ -95,7 +91,7 @@ def test_run_evidence_red_import_not_authentic(tmp_path: Path, repo_root: Path):
     )
     assert not outcome.authentic
     assert outcome.payload["failure_category"] == "import-error"
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("behavioral-mismatch" in e for e in errs)
 
 
@@ -118,7 +114,7 @@ def test_run_evidence_red_private_not_authentic(tmp_path: Path, repo_root: Path)
     )
     assert not outcome.authentic
     assert any("private symbols" in e for e in outcome.errors)
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("private symbols" in e for e in errs)
 
 
@@ -140,7 +136,7 @@ def test_run_evidence_already_green(tmp_path: Path, repo_root: Path):
     _declare(builder)
     # 3.4 П9: the Red is authentic; a task that promises a delta over an already-green Red is the
     # human's contradiction to settle (`declared.contradiction`), nothing else stands.
-    errors = check_gate(builder.change_dir, "declaring")
+    errors = check_gate(builder.change_dir, "declared")
     assert len(errors) == 1 and "declared.contradiction (TASK-001)" in errors[0], errors
 
 
@@ -203,7 +199,7 @@ def test_handwritten_red_yaml_fails_targeting(tmp_path: Path, repo_root: Path):
 
     assert SchemaRegistry().validate("evidence", payload) == []
     (red_dir / "TASK-001.yaml").write_text(yaml.safe_dump(payload), encoding="utf-8")
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("not stamped by deltafuse evidence" in e for e in errs)
 
 
@@ -223,13 +219,13 @@ def test_tampered_evidence_stamp_fails_targeting(tmp_path: Path, repo_root: Path
         changed_paths=["tests/test_task-001.py"],
     )
     _declare(builder)
-    assert check_gate(builder.change_dir, "declaring") == []
+    assert check_gate(builder.change_dir, "declared") == []
     payload = dict(outcome.payload)
     payload["exit_code"] = 0
     payload["result"] = "already-green"
     payload["summary"] = "Edited by eye after the kernel stamp"
     outcome.dest.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("stamp does not match the recorded payload" in e for e in errs)
 
 
@@ -316,7 +312,6 @@ def test_rewriting_the_frozen_red_oracle_does_not_produce_green(
     regression over a product nobody had changed. Red now freezes the bytes of
     the test files it declared."""
     from deltafuse.core.fsm import check_gate
-    from deltafuse.core.transitions import set_artifact_status
 
     builder = _decomposed(tmp_path, repo_root, "CHG-102")
     (tmp_path / "src").mkdir(exist_ok=True)
@@ -343,9 +338,8 @@ def test_rewriting_the_frozen_red_oracle_does_not_produce_green(
     )
     assert red.payload["result"] == "expected-failure"
     assert str(red.payload["red_oracle"]).startswith("sha256:")
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
-    assert check_gate(builder.change_dir, "declaring") == []
+    builder._core_advance("declared")
+    assert check_gate(builder.change_dir, "declared") == []
 
     # The attack: rewrite the oracle instead of the product.
     test_file.write_text(oracle.replace(">= 30", ">= 0"), encoding="utf-8")
@@ -359,7 +353,6 @@ def test_rewriting_the_frozen_red_oracle_does_not_produce_green(
     assert not green.authentic
     assert any("frozen Red oracle" in e for e in green.errors), green.errors
 
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     errs = check_gate(builder.change_dir, "implemented")
     assert any("frozen Red oracle" in e for e in errs), errs
 

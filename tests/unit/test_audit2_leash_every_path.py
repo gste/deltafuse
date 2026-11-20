@@ -85,12 +85,11 @@ def test_a_change_writes_a_root_file_the_human_put_in_the_code_roots(product_at)
     commit(root, "the human adds pom.xml to the code roots")
     write(root, "task", {"identity": "TASK-001", "fields": {
         **TASK_FIELDS, "allowed_paths": ["src/app.py", "tests/test_banner.py", "pom.xml"]}, "body": "b"})
-    cli("advance", change, "--gate", "decomposed")
+    cli("done", change)  # Decompose closes
     assert commit(root, "decompose", verify=True).returncode == 0
     put(root, "tests/test_banner.py", ORACLE)
     cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", sys.executable, "tests/test_banner.py")
-    cli("state", change, "--task", "TASK-001", "--status", "declared")
-    cli("advance", change, "--gate", "declaring")
+    cli("done", change)  # the declared gate
     assert commit(root, "declare", verify=True).returncode == 0
     put(root, "pom.xml", "<project/>\n")
     put(root, "src/app.py", "BANNER = 'hello'\n")

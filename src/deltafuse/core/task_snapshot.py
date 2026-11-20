@@ -1,4 +1,4 @@
-"""The product files of a Change's tasks as the `declaring` gate found them.
+"""The product files of a Change's tasks as the `declared` gate found them.
 
 ref-m04-363-2 (2026-10-11): in Implement the reference wrote TASK-002 to the accepted spec, proved
 four of its own frozen tests contradictory and blocked the task, leaving its code in
@@ -6,13 +6,13 @@ four of its own frozen tests contradictory and blocked the task, leaving its cod
 so the corrected oracle passed on it - Red `already-green` for a task promising a delta - and the
 run ended. A reopened task is declared again against the product as it was before Implement.
 
-The `declaring` gate - every Red taken, no product code written for the tasks yet - records the
+The `declared` gate - every Red taken, no product code written for the tasks yet - records the
 manifest of the code and the specification in its record (`tree`, core/manifest.py) and copies
 each task's product files (its `allowed_paths` outside Declare's test globs, stubs included) into
 the Change: `<change>/snapshots/<sha256>`, named by line-ending-normalised content, so the copies
 go to the archive with the Change and a deep source path does not make a long one (Fuse-Back,
 Gradle J01, 2026-10-21: "Filename too long"). The record names the paths it covered
-(`act.copied`). Reopening a task restores each of its files to what the first `declaring` gate that
+(`act.copied`). Reopening a task restores each of its files to what the first `declared` gate that
 covered the path recorded (FL-9: the gate is passed again after a rewind, with the tasks' code
 already written; a path a task gained later is taken by the gate that first saw it). A path the manifest does not cover - outside the code roots,
 the ops roots and the specification - is not restored (3.4 П2 adds the Change's write set to the
@@ -66,7 +66,7 @@ def _tasks(change_path: Path) -> list[dict[str, Any]]:
 
 
 def declaring_paths(change_path: Path) -> list[str]:
-    """The product files of the Change's live tasks: what a `declaring` gate covers (`act.copied`)."""
+    """The product files of the Change's live tasks: what a `declared` gate covers (`act.copied`)."""
     return sorted({rel for meta in _tasks(Path(change_path)) for rel in task_product_paths(meta)})
 
 
@@ -95,14 +95,14 @@ def record_declaring_snapshot(product_root: Path, change_path: Path) -> dict[str
 def _declaring_records(change_path: Path) -> list[dict[str, Any]]:
     return [
         row for row in receipts.records(change_path)
-        if row.get("kind") in ("gate", "transition") and (row.get("act") or {}).get("gate") in ("declaring", "declared")
+        if row.get("kind") == "gate" and (row.get("act") or {}).get("gate") == "declared"
         and isinstance(row.get("tree"), dict)
     ]
 
 
 def declaring_snapshot(change_path: Path, meta: dict[str, Any] | None = None) -> dict[str, str] | None:
     """{path: digest or `absent`} of the product files of the Change's live tasks (or of one task,
-    ``meta``) as its first `declaring` gate found them; None before that gate."""
+    ``meta``) as its first `declared` gate found them; None before that gate."""
     change_path = Path(change_path)
     gates = _declaring_records(change_path)
     if not gates:
@@ -145,7 +145,7 @@ def restore_plan(
         for section in ("code", "spec"):
             digest = gate["tree"].get(section)
             if digest and manifest.load(change_path, digest) is None:
-                problems.append(f"the {section} manifest a declaring gate recorded ({digest[:12]}) is missing or altered")
+                problems.append(f"the {section} manifest a declared gate recorded ({digest[:12]}) is missing or altered")
     if problems:
         return [], sorted(set(problems))
     plan: list[tuple[str, bytes | None]] = []
@@ -156,7 +156,7 @@ def restore_plan(
         copy = snapshot_copy(change_path, digest)
         data = copy.read_bytes() if copy.is_file() else None
         if data is None or receipts.content_digest(data) != digest:
-            problems.append(f"the copy of {rel} taken at the declaring gate is missing or altered ({copy})")
+            problems.append(f"the copy of {rel} taken at the declared gate is missing or altered ({copy})")
             continue
         plan.append((rel, data))
     return plan, problems

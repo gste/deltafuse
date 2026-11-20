@@ -21,8 +21,8 @@ from deltafuse.core.evidence import write_stamped_evidence
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import TransitionError, advance_change, set_artifact_status
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import done, next_payload
 from tests.fixtures.change_builder import MockChangeBuilder
 
 TWO = [
@@ -64,13 +64,14 @@ def test_a_task_closed_by_hand_stops_the_gates_and_the_queue(tmp_path: Path, rep
 
     builder.step_declare("TASK-001")
     # 3.4 П9: a status written by hand closes nothing - `next` still sends TASK-002 to Declare.
-    ready = build_work_queue(tmp_path).ready
-    assert ready and (ready[0].step, ready[0].task) == ("declare", "TASK-002")
-    errors = check_gate(change, "declaring")
+    answer = next_payload(tmp_path)[0]
+    assert (answer["step"], answer["requirement"]["id"], answer["requirement"]["unit"]) == (
+        "declare", "declared.red", "TASK-002")
+    errors = check_gate(change, "declared")
     # The gate asks TASK-002 for its Red as of any open task: the status is not read.
     assert any("TASK-002" in e and "declared.red" in e for e in errors), errors
-    with pytest.raises(TransitionError, match="TASK-002"):
-        advance_change(change, "declaring")
+    data, _ = done(change)  # `done` records nothing: TASK-002's Red is still owed
+    assert data["recorded"] == [] and fold(change).last_gate == "decomposed"
 
     builder.step_implement("TASK-001")  # receipts forged past the gates: the later ones still see it
     builder.step_verify()
@@ -86,7 +87,7 @@ def test_superseded_by_hand_over_a_real_already_green_red_is_still_not_the_cores
     _hand_set(change / "tasks" / "TASK-002.md", requirement_delta="none", status="superseded")
     _already_green_red(builder, "TASK-002")
     builder.step_declare("TASK-001")
-    assert check_gate(change, "declaring") == []
+    assert check_gate(change, "declared") == []
     from deltafuse.core.gates import task_states
 
     assert task_states(change)["TASK-002"] == "superseded"
@@ -97,14 +98,13 @@ def test_a_superseded_task_whose_red_is_no_longer_already_green_is_refused(tmp_p
     builder = _decomposed(tmp_path, repo_root, "CHG-752")
     change = builder.change_dir
     _hand_set(change / "tasks" / "TASK-002.md", requirement_delta="none")
-    _already_green_red(builder, "TASK-002")
-    set_artifact_status(change, status="superseded", task_id="TASK-002")
+    _already_green_red(builder, "TASK-002")  # superseded by the fact (3.4 П9), nothing is set
     builder.step_declare("TASK-001")
-    assert check_gate(change, "declaring") == []
+    assert check_gate(change, "declared") == []
 
     (change / "evidence" / "red" / "TASK-002.yaml").unlink()
     # No longer already-green: TASK-002 is open again and owes its Red.
-    assert any("TASK-002" in e and "declared.red" in e for e in check_gate(change, "declaring"))
+    assert any("TASK-002" in e and "declared.red" in e for e in check_gate(change, "declared"))
 
 
 def test_the_humans_cancel_and_the_cores_supersede_close_a_task(tmp_path: Path, repo_root: Path):
@@ -112,8 +112,8 @@ def test_the_humans_cancel_and_the_cores_supersede_close_a_task(tmp_path: Path, 
     change = builder.change_dir
     apply_decision(change, status="cancelled", task="TASK-002")
     builder.step_declare("TASK-001")
-    assert check_gate(change, "declaring") == []
-    assert build_work_queue(tmp_path).ready
+    assert check_gate(change, "declared") == []
+    assert next_payload(tmp_path)[0]["halt"] is None  # the Worker's `done` records the gate
 
 
 def test_a_cancel_in_another_change_does_not_vouch_for_this_one(tmp_path: Path, repo_root: Path):
@@ -123,7 +123,7 @@ def test_a_cancel_in_another_change_does_not_vouch_for_this_one(tmp_path: Path, 
     second.step_decompose(tasks=TWO)
     _hand_set(second.change_dir / "tasks" / "TASK-002.md", status="cancelled")
     second.step_declare("TASK-001")
-    assert any("TASK-002" in e for e in check_gate(second.change_dir, "declaring"))
+    assert any("TASK-002" in e for e in check_gate(second.change_dir, "declared"))
 
 
 def test_the_writer_does_not_create_a_task_already_closed(tmp_path: Path, repo_root: Path, capsys):

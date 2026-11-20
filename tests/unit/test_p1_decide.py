@@ -7,7 +7,7 @@ from pathlib import Path
 from deltafuse.core import receipts
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import receipt_chain_errors, verdict_stands
+from deltafuse.core.transitions import verdict_stands
 from tests.fixtures.change_builder import MockChangeBuilder
 
 

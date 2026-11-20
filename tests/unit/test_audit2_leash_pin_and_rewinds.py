@@ -79,12 +79,9 @@ def _rewind(root, **act) -> None:
     record(root / "docs" / "changes" / CHANGE, CHANGE, "decide", act, by="human")
 
 
-TASK_REOPEN = {"verdict": "task", "status": "reopened", "rewind": "task-reopen", "from": "implemented",
-               "to": "declared"}
-SPEC_REJECTED = {"verdict": "spec", "status": "rejected", "rewind": "spec-rejected", "gap": "spec-rejected",
-                 "from": "implemented", "to": "analyzed"}
-GAP = {"verdict": "gap", "status": "reopened", "rewind": "gap", "gap": "spec-gap", "from": "verifying",
-       "to": "analyzing"}
+TASK_REOPEN = {"verdict": "task", "status": "reopened", "id": "TASK-001", "void_from": "declared"}
+SPEC_REJECTED = {"verdict": "spec", "status": "rejected", "void_from": "specified"}
+GAP = {"verdict": "gap", "status": "reopened", "gap": "spec-gap", "void_from": "analyzed"}
 
 
 TASK_FILE = f"docs/changes/{CHANGE}/tasks/TASK-001.md"
@@ -103,13 +100,12 @@ def _steps(root, base="HEAD") -> list[str]:
 def test_a_rewind_receipt_sets_the_last_gate(entry, gate):
     from deltafuse.core.leash import last_gate
 
-    passed = ("intake", "analyzed", "specified", "decomposed", "declaring", "implemented")
-    rows = [{"kind": "transition", "change": CHANGE, "act": {"gate": g}} for g in passed]
+    passed = ("intake", "analyzed", "specified", "decomposed", "declared", "implemented")
+    rows = [{"kind": "gate", "change": CHANGE, "act": {"gate": g}} for g in passed]
     rows.append({"kind": "decide", "change": CHANGE, "act": entry})
     assert last_gate(rows) == gate
-    # an ordinary status record of the Change is not a rewind
-    rows.append({"kind": "state", "change": CHANGE, "act": {"artifact": "change", "from": "analyzed",
-                                                            "to": "specification-proposed"}})
+    # a verdict that voids nothing (a Decision's) is not a rewind
+    rows.append({"kind": "decide", "change": CHANGE, "act": {"verdict": "decision", "status": "accepted"}})
     assert last_gate(rows) == gate
 
 

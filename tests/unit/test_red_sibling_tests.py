@@ -16,7 +16,7 @@ import pytest
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core import test_reports as reports
-from deltafuse.core.transitions import TransitionError, set_artifact_status
+from deltafuse.core.gates import Ctx
 from tests.fixtures.evidence_kit import git_init, only, product, pytest_argv, write
 
 HEAD = "import sys\nsys.path.insert(0, 'src')\nimport limiter\n\n\n"
@@ -43,7 +43,6 @@ def test_a_siblings_failing_test_is_not_this_tasks_red(tmp_path: Path, repo_root
     write(tmp_path / "tests/test_cooldown.py", HEAD + COOLDOWN)
     red1 = _red(builder, "TASK-001", "tests/test_cooldown.py")
     assert red1.authentic, red1.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
 
     write(tmp_path / "tests/test_burst.py", HEAD + BURST)  # the behaviour is already there
     red2 = _red(builder, "TASK-002", *targets)
@@ -52,11 +51,10 @@ def test_a_siblings_failing_test_is_not_this_tasks_red(tmp_path: Path, repo_root
     assert red2.payload["tests"]["failed"] == []
     assert "red_oracle_tests" not in red2.payload
     assert only(red2.errors, "TASK-001's Red"), red2.errors
-    # ... and so the chain that closed `implemented` with no delta stops at Declare.
-    # Since audit 3 (A-13) `state --status declared` refuses it for the gate's own reason.
-    with pytest.raises(TransitionError, match="not-the-tasks-tests"):
-        set_artifact_status(builder.change_dir, status="declared", task_id="TASK-002")
-    assert any("not-the-tasks-tests" in e for e in check_gate(builder.change_dir, "declaring"))
+    # ... and so the chain that closed `implemented` with no delta stops at Declare: the task is
+    # not declared by that Red (3.4 П9: the Red is the declaration, judged as the gate judges it).
+    assert Ctx(builder.change_dir).task_state("TASK-002") == "pending"
+    assert any("not-the-tasks-tests" in e for e in check_gate(builder.change_dir, "declared"))
 
 
 def test_a_siblings_test_in_the_same_file_is_not_this_tasks_red(tmp_path: Path, repo_root: Path):
@@ -64,7 +62,6 @@ def test_a_siblings_test_in_the_same_file_is_not_this_tasks_red(tmp_path: Path, 
     builder = _two_tasks(tmp_path, repo_root)
     write(tmp_path / "tests/test_shared.py", HEAD + COOLDOWN)
     assert _red(builder, "TASK-001", "tests/test_shared.py").authentic
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
     write(tmp_path / "tests/test_shared.py", HEAD + COOLDOWN + "\n\n" + BURST)
     red2 = _red(builder, "TASK-002", "tests/test_shared.py")
     assert not red2.authentic
@@ -75,7 +72,6 @@ def test_the_tasks_own_failing_test_is_red_beside_a_siblings(tmp_path: Path, rep
     builder = _two_tasks(tmp_path, repo_root)
     write(tmp_path / "tests/test_cooldown.py", HEAD + COOLDOWN)
     assert _red(builder, "TASK-001", "tests/test_cooldown.py").authentic
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
     write(tmp_path / "tests/test_burst.py", HEAD + "def test_burst():\n    assert limiter.burst() == 9\n")
     red2 = _red(builder, "TASK-002", "tests")
     assert red2.authentic, red2.errors

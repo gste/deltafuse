@@ -287,7 +287,7 @@ def _launch(
 def _contract_errors_now(change_path: Path, phase: str, dest: Path, route: str) -> list[str]:
     """The gate's changed_paths check on this record, now rather than at the gate.
 
-    Fuse-Back shopkit (2026-10-08): evidence said "authentic" and the `declaring` gate refused the
+    Fuse-Back shopkit (2026-10-08): evidence said "authentic" and the `declared` gate refused the
     record a step later, when it could no longer be retaken.
     """
     if phase not in CONTRACT_GATES:
@@ -787,7 +787,7 @@ def _run_evidence(
         # runner's own report. The two must not disagree: in the runs of
         # 2026-09-25/26, 23 of 44 Red records whose report said "the tests ran
         # and failed" were still recorded `fixture-error` (the log had no
-        # `assert `), and the `declaring` gate refused them.
+        # `assert `), and the `declared` gate refused them.
         ok, why = red_is_authentic(task_report)
         others = [t for t in report.ids(FAILED) + report.ids(NOT_RUN) if t not in task_report.outcomes]
         if ok:

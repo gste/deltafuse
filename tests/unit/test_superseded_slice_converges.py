@@ -17,7 +17,6 @@ import yaml
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate, coverage_claim_errors
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 from tests.fixtures.evidence_kit import only, pytest_argv, write
 
@@ -48,14 +47,12 @@ def _implement_task_2(b: MockChangeBuilder, tmp_path: Path) -> None:
     red2 = run_evidence(b.change_dir, phase="red", task="TASK-002", argv=pytest_argv("tests/test_limiter.py"),
                         changed_paths=["tests/test_limiter.py"])
     assert red2.authentic, red2.errors
-    set_artifact_status(b.change_dir, status="declared", task_id="TASK-002")
-    assert check_gate(b.change_dir, "declaring") == []
-    b._core_advance("declaring")
+    assert check_gate(b.change_dir, "declared") == []
+    b._core_advance("declared")
     write(tmp_path / "src/limiter.py", "def cooldown():\n    return 30\n\n\ndef burst():\n    return 5\n")
     green = run_evidence(b.change_dir, phase="green", task="TASK-002", argv=pytest_argv("tests/test_limiter.py"), changed_paths=PATHS)
     reg = run_evidence(b.change_dir, phase="regression", task="TASK-002", argv=pytest_argv(), changed_paths=PATHS)
     assert green.authentic and reg.authentic, (green.errors, reg.errors)
-    set_artifact_status(b.change_dir, status="implemented", task_id="TASK-002")
     assert check_gate(b.change_dir, "implemented") == []
     b._core_advance("implemented")
 
@@ -64,7 +61,10 @@ def _supersede_task_1(b: MockChangeBuilder) -> None:
     red1 = run_evidence(b.change_dir, phase="red", task="TASK-001", argv=pytest_argv("tests/test_met.py"),
                         changed_paths=["tests/test_met.py"])
     assert red1.payload["result"] == "already-green"
-    set_artifact_status(b.change_dir, status="superseded", task_id="TASK-001")
+    # 3.4 П9: superseded by that fact - an already-green Red on a task that changes no requirement.
+    from deltafuse.core.gates import Ctx
+
+    assert Ctx(b.change_dir).task_state("TASK-001") == "superseded"
 
 
 def test_a_slice_whose_only_task_is_superseded_converges(tmp_path: Path, repo_root: Path):

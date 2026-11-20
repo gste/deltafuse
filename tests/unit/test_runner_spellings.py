@@ -27,7 +27,6 @@ from deltafuse.core.test_reports import (
     suite_subset,
     wants_junit_flag,
 )
-from deltafuse.core.transitions import TransitionError, set_artifact_status
 from tests.fixtures.evidence_kit import product, write
 
 LIMITER_TESTS = (
@@ -100,8 +99,7 @@ def test_a_declared_wrapper_still_links_green_to_red(tmp_path: Path, repo_root: 
     assert red.authentic, red.errors
     assert red.payload["tests"]["failed"] == ["tests.test_limiter::test_cooldown"]  # the report was read
     assert red.payload["red_oracle_tests"]["tests"]
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     green = run_evidence(builder.change_dir, phase="green", task="TASK-001",
                          argv=[*wrapper, "tests/test_limiter.py::test_unrelated"], changed_paths=paths)
     assert not green.authentic
@@ -110,7 +108,6 @@ def test_a_declared_wrapper_still_links_green_to_red(tmp_path: Path, repo_root: 
     ver = run_evidence(builder.change_dir, phase="verification", argv=leave_out, changed_paths=paths)
     assert not reg.authentic and not ver.authentic
     assert any("selects part of the suite" in e or "--deselect" in e for e in reg.errors), reg.errors
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert check_gate(builder.change_dir, "implemented")
 
 
@@ -148,10 +145,8 @@ def test_the_gate_refuses_a_record_taken_through_an_unread_wrapper(tmp_path: Pat
                                 changed_paths=["tests/test_limiter.py"])
     assert not red.authentic
     assert any("cannot read" in e for e in red.errors), red.errors
-    # Since audit 3 (A-13) `state --status declared` refuses it for the gate's own reason.
-    with pytest.raises(TransitionError, match="cannot read"):
-        set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    assert any("cannot read" in e for e in check_gate(builder.change_dir, "declaring"))
+    # 3.4 П9: the Red record declares the task; the declared gate refuses it for its own reason.
+    assert any("cannot read" in e for e in check_gate(builder.change_dir, "declared"))
 
 
 # --- FE-12: ordinary spellings of the interpreter ---------------------------------------------------

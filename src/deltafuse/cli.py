@@ -9,20 +9,15 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from deltafuse.core.installer import install, InstallationError
-from deltafuse.core.fsm import check_gate
-from deltafuse.core.archiver import archive_change, ArchivalError
 from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.layout import validate_product_layout
 from deltafuse.core.board import BoardError, build_board_snapshot
-from deltafuse.core.analyze import CoverageError, claim_trace_warnings, write_coverage
 from deltafuse.core.queue import QueueError, load_product_root
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core import gate_password
-from deltafuse.core.transitions import TransitionError, advance_change, gate_order_errors
-from deltafuse.core.transitions import already_green_advice, set_artifact_status
+from deltafuse.core.transitions import already_green_advice
 from deltafuse.core.leash import LeashError, load_leash_mode
 from deltafuse.core.leash_run import run_leash
-from deltafuse.core.context import tokenizer_config
 
 
 class _HintingParser(argparse.ArgumentParser):
@@ -98,7 +93,7 @@ def _fail(start: Path, what: str, error: object, code: int, **event: object) -> 
 
 def _pin_refusal(change_dir: Path, cmd: str, **event: object) -> int | None:
     """Exit code 2 and the reason when this Core is not the one the product pins, else None
-    (audit 2026-11, FL-11, FW-10). `advance`, `state` and `next` ask in the Core itself."""
+    (audit 2026-11, FL-11, FW-10). `next` and `done` ask in the Core itself."""
     from deltafuse.core.fsm import find_repo_root, product_pin_errors
 
     try:
@@ -391,49 +386,17 @@ def _main(argv: list[str] | None = None) -> int:
     init_parser.add_argument("--agents-md", choices=["prompt", "bridge", "preserve", "replace"], default=None,
                              help="Host instruction integration: prompt (TTY), bridge, preserve, or replace")
 
-    # check-gate command
-    gate_parser = subparsers.add_parser("check-gate", help="Check lifecycle gate preconditions")
-    gate_parser.add_argument("change_path", help="Path to Change package directory")
-    gate_parser.add_argument("--gate", "-g", required=True, help="Target gate (intake, analyzed, specified, decomposed, declaring, implemented, converged)")
-
-    # archive command
-    arch_parser = subparsers.add_parser("archive", help="Archive a converged Change package")
-    arch_parser.add_argument("change_path", help="Path to Change package directory")
-    arch_parser.add_argument("--force", "-f", action="store_true", help="Accepted for compatibility; archive always requires status 'converged' (or a terminal status) and never skips the gate")
-
-    # advance command (DF3-004): Core-owned gate validation + transition
-    advance_parser = subparsers.add_parser(
-        "advance", help="Apply a gate transition: Core validates, writes status, records a receipt"
-    )
-    advance_parser.add_argument("change_path", help="Path to Change package directory")
-    advance_parser.add_argument(
-        "--gate", "-g", required=True,
-        help="Gate to apply (intake, analyzed, specified, decomposed, declaring, implemented, converged)",
-    )
-    advance_parser.add_argument("--json", action="store_true", help="Write JSON result to stdout")
-
-    # V3-FIX-010: Core-owned artifact status writes
-    state_parser = subparsers.add_parser(
-        "state", help="Set a Core-owned task/slice/Change in-flight status (never hand-edit status)"
-    )
-    state_parser.add_argument("change_path", help="Path to Change package directory")
-    group = state_parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--task", help="Task id like TASK-001")
-    group.add_argument("--slice", dest="slice_id", help="Slice id like SLICE-01")
-    group.add_argument("--change", action="store_true", help="Target the Change itself (in-flight status)")
-    state_parser.add_argument("--status", default=None, help="New status")
-    state_parser.add_argument(
-        "--intent", default=None,
-        help="With --change, before Intake closes: feature, bugfix, refactor, maintenance, documentation or unknown",
-    )
-    state_parser.add_argument("--json", action="store_true", help="Write JSON result to stdout")
-
     # new command (DF3-005 / C-03): deterministic Change scaffolding
     new_parser = subparsers.add_parser("new", help="Scaffold a minimal Change package (does not close Intake)")
     new_parser.add_argument("product_path", nargs="?", default=".", help="Product root (default: current dir)")
     new_parser.add_argument("change_id", help="Change id like CHG-101 or CHG-101-auth")
     new_parser.add_argument("--route", default="code", choices=["code", "docs", "ops"], help="Change route")
     new_parser.add_argument("--title", default="", help="Short Change title")
+    new_parser.add_argument(
+        "--intent", default="feature",
+        choices=["feature", "bugfix", "refactor", "maintenance", "documentation", "unknown"],
+        help="What the Change is (fixed when Intake closes; the Writer may correct it until then)",
+    )
     new_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
 
     layout_parser = subparsers.add_parser("validate-layout", help="Validate product repository layout, locks, and adapters")
@@ -453,10 +416,6 @@ def _main(argv: list[str] | None = None) -> int:
                            help="Relative path written by the Worker (repeatable)")
     ev_parser.add_argument("--timeout", type=int, default=None,
                            help="Command timeout in seconds (default: workflow.evidence_timeout, else 90)")
-
-    cov_parser = subparsers.add_parser("coverage",
-                                       help="Write coverage.yaml from routing and slices (no LLM)")
-    cov_parser.add_argument("change_path", help="Path to Change package directory")
 
     # next / work queue (WK-003)
     next_parser = subparsers.add_parser(
@@ -615,114 +574,6 @@ def _main(argv: list[str] | None = None) -> int:
             print(f"Unexpected error during installation: {e}", file=sys.stderr)
             return 2
 
-    elif args.command == "check-gate":
-        target = Path(args.change_path)
-        # A gate whose turn has not come must not read as "passed": advance
-        # would refuse it a moment later.
-        errors = gate_order_errors(target, args.gate) + check_gate(target, args.gate)
-        # P12 (workflow.trace_claims: warn, default off): advisory only - never in
-        # `errors`, never affects the exit code. `off` costs nothing here (empty list).
-        warnings = claim_trace_warnings(target) if args.gate == "converged" else []
-        # Q0-2: a gate verdict that rests on a token budget must say how that
-        # budget was counted; the configuration is what the campaign pins.
-        tokenizer = tokenizer_config()
-        _journal(
-            target,
-            cmd="check-gate",
-            gate=args.gate,
-            ok=not errors,
-            errors=errors,
-            n_errors=len(errors),
-            **({"warnings": warnings} if warnings else {}),
-            token_endpoint=tokenizer["endpoint"],
-            token_required=tokenizer["required"],
-            token_heuristic=tokenizer["heuristic"],
-        )
-        if errors:
-            _print_errors(f"Gate {args.gate} check failed for {target}:", errors)
-            return 1
-        for warning in warnings:
-            print(f"Gate {args.gate} (advisory): {warning}", file=sys.stderr)
-        print(f"Gate {args.gate} passed for {target}.")
-        return 0
-
-    elif args.command == "archive":
-        target = Path(args.change_path)
-        try:
-            dest = archive_change(target, force=args.force)
-            _journal(target, cmd="archive", ok=True)
-            print(f"Change package {target.name} successfully archived to {dest}")
-            return 0
-        except ArchivalError as ae:
-            return _fail(target, "Archival failed", ae, 1, cmd="archive")
-        except Exception as ex:
-            return _fail(target, "Unexpected error during archival", ex, 2, cmd="archive")
-
-    elif args.command == "advance":
-        target = Path(args.change_path)
-        try:
-            result = advance_change(target, args.gate)
-        except TransitionError as te:
-            # One journal error per gate finding, as `check-gate` writes them: the bench reads
-            # gate retries (T3) and waits for the human from these lines.
-            _journal(target, cmd="advance", gate=args.gate, ok=False, errors=te.errors, n_errors=len(te.errors))
-            print(f"advance failed: {te}", file=sys.stderr)
-            return 1
-        receipt = dict(result)
-        receipt.pop("ok", None)
-        # P12: `advance --gate converged` is the one call a Worker makes now, so the
-        # advisory claim-to-test findings that `check-gate` printed are printed here.
-        warnings = claim_trace_warnings(target) if args.gate == "converged" else []
-        if warnings:
-            receipt["warnings"] = warnings
-        _journal(target, cmd="advance", ok=True, errors=[], n_errors=0, **receipt)
-        for warning in warnings:
-            print(f"Gate {args.gate} (advisory): {warning}", file=sys.stderr)
-        if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-        else:
-            for finding in (result.get("leash") or {}).get("violations") or []:
-                print(f"advance: leash ({result['leash']['mode']}): {finding}", file=sys.stderr)
-            if (result.get("leash") or {}).get("checked") is False:
-                print(f"advance: leash not checked: {result['leash']['reason']}", file=sys.stderr)
-            print(f"advance: gate '{result['gate']}' applied: {result['from']} -> {result['to']} "
-                  f"(receipt {result['receipt'][:12]})")
-        return 0
-
-    elif args.command == "state":
-        target = Path(args.change_path)
-        if (args.status is None) == (args.intent is None):
-            print("state failed: pass exactly one of --status or --intent", file=sys.stderr)
-            return 1
-        if args.intent is not None and not args.change:
-            print("state failed: --intent goes with --change", file=sys.stderr)
-            return 1
-        try:
-            if args.intent is not None:
-                from deltafuse.core.transitions import set_change_intent
-
-                result = set_change_intent(target, args.intent)
-            else:
-                result = set_artifact_status(
-                    target, status=args.status, task_id=args.task, slice_id=args.slice_id,
-                    change_status=args.change,
-                )
-        except TransitionError as te:
-            return _fail(target, "state failed", te, 1, cmd="state", status=args.status, intent=args.intent)
-        _journal(target, cmd="state", status=args.status, ok=True, errors=[], n_errors=0,
-                 **({"intent": args.intent} if args.intent is not None else {}))
-        if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-        elif args.intent is not None:
-            print(f"state: change intent {result['from']} -> {result['to']}"
-                  + (" (nothing written)" if result.get("unchanged") else f" (receipt {result['receipt'][:12]})"))
-        elif result.get("unchanged"):
-            print(f"state: {result['artifact']} status is already {result['to']} (nothing written)")
-        else:
-            print(f"state: {result['artifact']} status {result['from']} -> {result['to']} "
-                  f"(receipt {result['receipt'][:12]})")
-        return 0
-
     elif args.command == "new":
         from deltafuse.core.scaffold import ScaffoldError, scaffold_change
 
@@ -732,12 +583,13 @@ def _main(argv: list[str] | None = None) -> int:
             return refused
         try:
             change_dir = scaffold_change(
-                Path(args.product_path), args.change_id, route=args.route, title=args.title
+                Path(args.product_path), args.change_id, route=args.route, title=args.title, intent=args.intent
             )
         except ScaffoldError as se:
             print(f"new failed: {se}", file=sys.stderr)
             return 1
-        payload = {"ok": True, "change": args.change_id, "path": str(change_dir), "route": args.route}
+        payload = {"ok": True, "change": args.change_id, "path": str(change_dir), "route": args.route,
+                   "intent": args.intent}
         if args.json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
@@ -791,20 +643,6 @@ def _main(argv: list[str] | None = None) -> int:
         _print_errors("Evidence is not authentic:", outcome.errors)
         return 1
 
-    elif args.command == "coverage":
-        target = Path(args.change_path)
-        refused = _pin_refusal(target, "coverage")
-        if refused is not None:
-            return refused
-        try:
-            dest = write_coverage(target)
-        except Exception as ex:
-            code = 1 if isinstance(ex, CoverageError) else 2
-            return _fail(target, "Coverage failed", ex, code, cmd="coverage")
-        _journal(target, cmd="coverage", ok=True)
-        print(f"Wrote {dest}")
-        return 0
-
     elif args.command == "next":
         from deltafuse.core.protocol import ProtocolError, exit_code, explain, next_payload, render_explain, render_text
 
@@ -857,6 +695,8 @@ def _main(argv: list[str] | None = None) -> int:
         else:
             for warning in data.get("warnings") or []:
                 print(f"deltafuse: warning: {warning}", file=sys.stderr)
+            for note in data.get("leash") or []:
+                print(f"done: {note}", file=sys.stderr)
             print(render_text(data))
         return code
 

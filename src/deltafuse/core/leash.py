@@ -758,10 +758,10 @@ def task_at_decompose(
         return False, None  # Decompose is open: tasks are being written now
     digest = None
     for row in rows:
-        if row.get("kind") in ("gate", "transition") and (row.get("act") or {}).get("gate") == "decomposed":
+        if row.get("kind") == "gate" and (row.get("act") or {}).get("gate") == "decomposed":
             digest = row.get("digest") if isinstance(row.get("digest"), str) else digest
     if digest is None:
-        return False, None  # no decomposed record to date it by: receipt_chain_errors' business
+        return False, None  # no decomposed record to date it by
     # The Change journal moves with its Change: look in every Change home.
     found = _git(root, "log", "--reverse", "--format=%H", "-S", digest, rev or "HEAD", "--", *CHANGE_HOMES)
     commit = next((line.strip() for line in (found.stdout or "").splitlines() if line.strip()), None)
@@ -964,7 +964,7 @@ ARCHIVE_HOME = "docs/archive/changes"
 def _archived_in_diff(product_root: Path, changed: set[str]) -> dict[str, Path]:
     """Change id -> archive directory, for every Change the judged diff archives (FW-4, R6).
 
-    `deltafuse archive` moves a Change to docs/archive/changes/<date>-<id>/. A range that holds
+    Closing (`done` after `converged`, `decide --close`) moves a Change to docs/archive/changes/<date>-<id>/. A range that holds
     the Change's work and that move - a whole Change in one pull request - found no Change under
     docs/changes/, so nothing covered the product files it wrote. Its receipts are still in the
     journal and its tasks in the archive: they count as an active Change's do."""
@@ -982,7 +982,7 @@ def _archived_in_diff(product_root: Path, changed: set[str]) -> dict[str, Path]:
 
 
 def archive_move_judge(product_root: Path, *, base: str | None, head: str | None) -> Callable[[str], bool]:
-    """Whether a missing file of a Change was moved by `deltafuse archive`, not deleted.
+    """Whether a missing file of a Change was moved to the archive with its Change, not deleted.
 
     True for `docs/changes/<dir>/<file>` absent from the judged tree when the Change that held it
     at the base is archived there (same id, its journal holds the `archive` record) and the archive
@@ -1077,7 +1077,7 @@ def core_record_errors(
     head: str | None = None,
     moved: Callable[[str], bool] | None = None,
 ) -> list[str]:
-    """Why a Change journal, manifest, declaring-gate copy or product-level record in the diff is
+    """Why a Change journal, manifest, declared-gate copy or product-level record in the diff is
     not what the Core writes (empty = valid). 3.4 П1: the journal at the base is a prefix of the
     journal now and its chain is intact; a manifest or a copy is named by its content; a
     product-level record is only ever added."""
@@ -1097,7 +1097,7 @@ def core_record_errors(
         return receipts.product_record_errors(rel.rsplit("/", 1)[-1], data)
     if data is None:
         if moved is not None and moved(rel):
-            return []  # moved with its Change by `deltafuse archive`
+            return []  # moved with its Change to the archive
         return ["removed; the Core's records of a Change go to the archive with it, never away"]
     if kind == "journal":
         rows, problems = receipts.parse_journal(data.decode("utf-8", errors="replace"))
@@ -1122,7 +1122,7 @@ def core_record_errors(
 
         return manifest_module.file_errors(name, read)
     if receipts.content_digest(data) != name:
-        return [f"'{name}' is not the digest of its content: a declaring-gate copy was edited"]
+        return [f"'{name}' is not the digest of its content: a declared-gate copy was edited"]
     return []
 
 
@@ -1190,7 +1190,7 @@ def collect_chain_envelopes(
             # (`step_after` of the last gate is the last step, so its envelope stayed open for good.)
             continue
         if high < low:
-            continue  # a rewound chain is receipt_chain_errors' business, not a wider fence
+            continue  # nothing to judge: not a wider fence
         rel_dir = change_dir.relative_to(root).as_posix()
         for step in STEP_ORDER[low : high + 1]:
             items: list[WorkItem] = []
@@ -1275,7 +1275,7 @@ def check_paths(
         # whole, so checking it second would make the Core-owned guard dead code.
         top, _, tail = posix_relpath(raw).partition("/")
         if product_root is not None and receipts.record_path_kind(raw) is not None:
-            # 3.4 П1: a Change journal, a manifest, a declaring-gate copy, a product-level record.
+            # 3.4 П1: a Change journal, a manifest, a declared-gate copy, a product-level record.
             reasons = core_record_errors(product_root, posix_relpath(raw), base=base, head=head, moved=archived)
             errors.extend(f"leash: '{raw}' is not what the Core writes: {reason} (DF3-007)" for reason in reasons)
             continue
@@ -1301,6 +1301,16 @@ def check_paths(
                 f"{CORE_OWNED_WRITER.get(tail, 'the deltafuse CLI')} (DF3-007)"
             )
             continue
+        rel_raw = posix_relpath(raw)
+        if product_root is not None and rel_raw.startswith(ARCHIVE_HOME + "/") and len(rel_raw.split("/")) > 4:
+            # FW-11 (3.4 П9: a converged Change goes to the archive at once): an archived Change is
+            # closed. Its files come with its move - the Change was not archived at the base - and are
+            # never written after; only the Core's records of it are (judged above).
+            home = "/".join(rel_raw.split("/")[:4])
+            if _bytes_at(Path(product_root), f"{home}/change.yaml", head=base or "HEAD") is not None:
+                errors.append(f"leash: '{raw}' belongs to the archived Change {home}; an archived Change is "
+                              "closed and its files are not written (FW-11)")
+                continue
         if raw.startswith(".git/") or is_exempt_path(raw):
             continue
         if product_root is not None and vouched_path(product_root, raw, head=head, vouched=vouched):
@@ -1308,7 +1318,7 @@ def check_paths(
             # human cancelled, reopened, archived, restored), ...
             continue
         if archived is not None and archived(raw):
-            continue  # moved by `deltafuse archive`: the file is in the Change's archive
+            continue  # moved to the archive: the file is in the Change's archive
         if _covered_by(raw, env_list) is not None:
             if product_root is not None:
                 errors.extend(hand_written_errors(product_root, raw, head=head, vouched=vouched))
@@ -1487,7 +1497,7 @@ def step_base(product_root: Path, change_dir: Path) -> str | None:
         return None
     digest = None
     for row in receipts.records(change_dir):
-        if row.get("kind") in ("gate", "transition") or rewind_gate(row):
+        if row.get("kind") == "gate" or rewind_gate(row):
             digest = row.get("digest") if isinstance(row.get("digest"), str) else digest
     if digest:
         journal = (Path(change_dir).resolve() / receipts.JOURNAL).relative_to(root.resolve()).as_posix()

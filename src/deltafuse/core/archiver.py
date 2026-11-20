@@ -27,7 +27,7 @@ def _inside(path: Path, parent: Path) -> bool:
 def _move_package(cpath: Path, dest_dir: Path, product_root: Path) -> None:
     """Move the package in one step, or not at all (FL-15).
 
-    `deltafuse archive .` run from inside the Change directory on Windows exited 2 with
+    An archive run from inside the Change directory on Windows exited 2 with
     WinError 32: `shutil.move` could not rename a directory that was a process's working
     directory, fell back to copying it, and then failed to delete the source - the package
     archived, an empty `docs/changes/<id>/` left behind. The Core leaves the directory itself
@@ -47,7 +47,7 @@ def _move_package(cpath: Path, dest_dir: Path, product_root: Path) -> None:
         raise ArchivalError(
             f"Cannot move {cpath} to the archive ({ex}); nothing was archived. The directory is in use: "
             "leave it in every shell and editor (a terminal whose current directory is inside it holds "
-            "it on Windows) and run `deltafuse archive <change-dir>` again from the product root"
+            "it on Windows) and run `deltafuse done <change-dir>` again from the product root"
         ) from ex
 
 
@@ -70,26 +70,22 @@ def _other_active_refs(product_root: Path, archived: Path) -> set[str]:
     return out
 
 
-def archive_intake_sources(product_root: Path, change_data: dict[str, Any], archived: Path) -> list[str]:
-    """Move the Change's intake sources from docs/intake/ to docs/archive/intake/ (FL-14).
-
-    docs/workflow.md says archiving does this; nothing did, and the intake skill left the move
-    to the Worker. Only a file or directory under docs/intake/ that `source.intake_refs` names is
-    moved, never over an existing archive entry, and not while another active Change cites it.
-    Returns the paths moved, relative to the product root.
-    """
+def intake_moves(product_root: Path, change_data: dict[str, Any], change_dir: Path) -> list[tuple[Path, Path]]:
+    """(source, archive target) of each intake source of the Change that goes to docs/archive/intake/
+    with it (FL-14): a file or directory under docs/intake/ that `source.intake_refs` names, never
+    over an existing archive entry, not while another active Change cites it, never Fuseback's
+    working reports (A-7)."""
     from deltafuse.core.context import posix_relpath
+    from deltafuse.core.product_layout import FUSEBACK_REPORTS
 
     root = Path(product_root).resolve()
     intake_root = root / "docs" / "intake"
     archive_root = root / "docs" / "archive" / "intake"
-    from deltafuse.core.product_layout import FUSEBACK_REPORTS
-
     fuseback = root / FUSEBACK_REPORTS
     source = change_data.get("source") if isinstance(change_data, dict) else None
     refs = (source.get("intake_refs") if isinstance(source, dict) else None) or []
-    still_cited = _other_active_refs(root, archived)
-    moved: list[str] = []
+    still_cited = _other_active_refs(root, change_dir)
+    out: list[tuple[Path, Path]] = []
     for ref in refs:
         if not isinstance(ref, str) or not ref.strip():
             continue
@@ -98,128 +94,86 @@ def archive_intake_sources(product_root: Path, change_data: dict[str, Any], arch
             src = (root / rel).resolve()
         except OSError:
             continue
-        if src == intake_root or not _inside(src, intake_root) or not src.exists():
+        if src == intake_root or not _inside(src, intake_root) or not src.exists() or _inside(src, fuseback):
             continue
-        if _inside(src, fuseback):
-            continue  # Fuseback reads its reports where they are, cited or not (A-7)
         if src.name.lower() in {"readme.md", ".gitkeep"} or rel in still_cited:
             continue
         target = archive_root / src.relative_to(intake_root)
-        if target.exists():
-            continue  # archive entries are never overwritten; the source stays where it is
+        if not target.exists():
+            out.append((src, target))
+    return out
+
+
+def _moved_paths(root: Path, moves: list[tuple[Path, Path]]) -> dict[str, str]:
+    """`paths` of the intake moves, before they are made: each source file `deleted`, its copy by
+    the content it will have."""
+    out: dict[str, str] = {}
+    for src, target in moves:
+        files = [src] if src.is_file() else sorted(p for p in src.rglob("*") if p.is_file())
+        for path in files:
+            inside = path.relative_to(src).as_posix() if path != src else ""
+            dest = target / inside if inside else target
+            out[path.relative_to(root).as_posix()] = receipts.DELETED
+            out[dest.relative_to(root).as_posix()] = receipts.file_digest(path)
+    return out
+
+
+def archive_change(change_path: Path | str) -> Path:
+    """Close a Change into docs/archive/changes/<date>-<id>/ (3.4 П9: `done` after `converged`,
+    `decide --close`; there is no `archive` command).
+
+    The Change's records decide (core/gates.py): its `converged` gate is recorded, or the human
+    closed it. The `archive` record goes into the Change's journal first - its `dest`, its `reason`
+    (`converged` or the close status), and the intake sources it moves - then the directory is
+    renamed in one step and the sources follow (FL-14). A rename that fails leaves the record: the
+    Change is closed, and `deltafuse done <change-dir>` finishes the move (FL-15). The archive is
+    never overwritten.
+    """
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.gates import GATES, fold
+
+    cpath = Path(change_path).resolve()
+    if not (cpath / "change.yaml").is_file():
+        raise ArchivalError(f"Change directory does not exist: {cpath}")
+    try:
+        change_data = yaml.safe_load((cpath / "change.yaml").read_text(encoding="utf-8")) or {}
+    except Exception as ex:  # noqa: BLE001
+        raise ArchivalError(f"Failed to read change.yaml: {ex}") from ex
+    root = find_repo_root(cpath).resolve()
+    state = fold(cpath)
+    cid = state.change_id
+    if state.chain_errors:
+        raise ArchivalError(f"Cannot archive Change '{cid}': its journal is damaged: {'; '.join(state.chain_errors)}")
+    if state.archived is not None:
+        dest_dir = root / str((state.archived.get("act") or {}).get("dest"))
+        if dest_dir.exists():
+            raise ArchivalError(f"Archive directory already exists: '{dest_dir.name}'; the move is not finished by hand")
+        moves = intake_moves(root, change_data, cpath)
+    else:
+        if state.closed is None and state.current is not None:
+            raise ArchivalError(
+                f"Cannot archive Change '{cid}': its `converged` gate is not recorded (the last gate it holds is "
+                f"{state.last_gate!r}) and the human did not close it (`deltafuse decide <change-dir> --close`)"
+            )
+        dest_dir = root / "docs" / "archive" / "changes" / f"{datetime.date.today().isoformat()}-{cid}"
+        if dest_dir.exists():
+            raise ArchivalError(
+                f"Archive directory already exists: '{dest_dir.name}'. "
+                "Overwriting historical archive records is strictly prohibited."
+            )
+        moves = intake_moves(root, change_data, cpath)
+        reason = str((state.closed.get("act") or {}).get("status")) if state.closed is not None else GATES[-1]
+        receipts.append(
+            cpath, change=cid, kind="archive",
+            act={"dest": dest_dir.relative_to(root).as_posix(), "reason": reason},
+            paths=_moved_paths(root, moves),
+        )
+    dest_dir.parent.mkdir(parents=True, exist_ok=True)
+    _move_package(cpath, dest_dir, root)
+    for src, target in moves:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(target))
         except OSError:
             continue  # the Change is archived either way; the source is still cited by it
-        moved.append(src.relative_to(root).as_posix())
-    return moved
-
-
-def archive_change(
-    change_path: Path | str,
-    repo_root: Path | str | None = None,
-    force: bool = False,
-) -> Path:
-    """Safely archives a Change package after convergence or terminal status.
-
-    1. Requires the Change to be *at* `converged` - the receipted transition,
-       not merely the gate's content - unless it holds an explicit non-converged
-       terminal status (DF3-002); `force` never bypasses either check.
-    2. Enforces archive immutability: fails if target archive destination already exists.
-    3. Moves package to docs/archive/changes/YYYY-MM-DD-<change_id>/ in one rename.
-    4. Records the archive receipt and updates status in change.yaml to 'archived'.
-    5. Moves the Change's intake sources to docs/archive/intake/.
-    """
-    cpath = Path(change_path).resolve()
-    if not cpath.is_dir():
-        raise ArchivalError(f"Change directory does not exist: {cpath}")
-
-    change_yaml_file = cpath / "change.yaml"
-    if not change_yaml_file.is_file():
-        raise ArchivalError(f"change.yaml missing in {cpath}")
-
-    try:
-        change_data = yaml.safe_load(change_yaml_file.read_text(encoding="utf-8"))
-    except Exception as ex:
-        raise ArchivalError(f"Failed to read change.yaml: {ex}")
-
-    cid = change_data.get("id", cpath.name)
-
-    # 3.4 П9: where the Change stands is folded from its records (core/gates.py), not read from a
-    # status. It archives once its `converged` gate is recorded, or once the human closed it
-    # (`decide --close`); a recorded `archive` is an archive interrupted after its record (FL-12,
-    # FL-15) - only the move is left. A recorded gate is not checked again.
-    from deltafuse.core.gates import fold
-    from deltafuse.core.transitions import find_repo_root as _find_repo_root
-
-    product_root = _find_repo_root(cpath)
-    state = fold(cpath)
-    if state.chain_errors:
-        raise ArchivalError(
-            f"Cannot archive Change '{cid}': its journal is damaged: {'; '.join(state.chain_errors)}"
-        )
-    interrupted = state.archived is not None
-    if not interrupted and state.closed is None and state.current is not None:
-        raise ArchivalError(
-            f"Cannot archive Change '{cid}': its `converged` gate is not recorded (the last gate it holds is "
-            f"{state.last_gate!r}) and the human did not close it (`deltafuse decide <change-dir> --close`)"
-        )
-
-    # Determine repo_root
-    if repo_root is None:
-        cur = cpath.parent
-        while cur != cur.parent:
-            if (cur / "docs").is_dir() or (cur / ".deltafuse").is_dir():
-                repo_root = cur
-                break
-            cur = cur.parent
-        if repo_root is None:
-            repo_root = cpath.parent.parent
-
-    archive_dir = Path(repo_root) / "docs" / "archive" / "changes"
-    archive_dir.mkdir(parents=True, exist_ok=True)
-
-    today_str = datetime.date.today().isoformat()
-    dest_name = f"{today_str}-{cid}"
-    dest_dir = archive_dir / dest_name
-
-    # Check archive immutability invariant (P2: NO rmtree, refuse to overwrite)
-    if dest_dir.exists():
-        raise ArchivalError(
-            f"Archive directory already exists: '{dest_name}'. "
-            "Overwriting historical archive records is strictly prohibited."
-        )
-
-    # The move comes first and is one rename: a directory that cannot be moved leaves the
-    # Change exactly as it was, status included (FL-15).
-    _move_package(cpath, dest_dir, Path(repo_root))
-
-    if not interrupted:
-        root = Path(repo_root).resolve()
-        moved_sources: dict[str, str] = {}
-        for src in archive_intake_sources(Path(repo_root), change_data, dest_dir):
-            target = root / "docs" / "archive" / "intake" / Path(src).relative_to("docs/intake")
-            files = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.is_file())
-            for path in files:
-                inside = path.relative_to(target).as_posix()
-                moved_sources[src if inside == "." else f"{src}/{inside}"] = receipts.DELETED
-                moved_sources[path.relative_to(root).as_posix()] = receipts.file_digest(path)
-        # The record goes into the journal the package took with it, then the status (FL-12):
-        # `archived` is then the Core's write, the record its proof.
-        from deltafuse.core.transitions import record_status_move
-
-        from deltafuse.core.transitions import ARCHIVED_STATUS
-
-        record_status_move(
-            dest_dir,
-            kind="archive",
-            status=ARCHIVED_STATUS,
-            act={"dest": receipts.rel_to(root, dest_dir)},
-            paths=moved_sources,
-            data=change_data,
-        )
-    else:
-        archive_intake_sources(Path(repo_root), change_data, dest_dir)
-
     return dest_dir

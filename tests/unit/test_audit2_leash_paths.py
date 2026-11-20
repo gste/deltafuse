@@ -82,8 +82,11 @@ def test_the_decomposed_gate_refuses_allowed_paths_with_dotdot(product_at):
     _hand_task(change, ["src/app.py", *DOTDOT])
     errors = task_envelope_errors(change)
     assert len(errors) == 2 and all("TASK-001" in e for e in errors), errors
-    code, out = cli("advance", change, "--gate", "decomposed", check=False)
+    code, out = cli("done", change, check=False)  # Decompose does not close on them (3.4 П9)
     assert code != 0, out
+    from deltafuse.core.gates import fold
+
+    assert fold(change).held.get("decomposed") is None
 
 
 @pytest.mark.parametrize("bad", ["/etc/passwd", "C:/Windows/x.py", "src" + chr(92) + ".." + chr(92) + "x.py", "./src/app.py", "src//app.py",

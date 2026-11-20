@@ -38,7 +38,7 @@ from deltafuse.core.decide import apply_decision
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.fsm import check_gate
 from deltafuse.cli import main
-from deltafuse.core.queue import build_work_queue, select_next
+from deltafuse.core.protocol import done, next_payload
 from tests.fixtures.change_builder import MockChangeBuilder
 
 # ---------------------------------------------------------------- F-01 (P0)
@@ -55,8 +55,9 @@ def test_f01_archive_cannot_skip_gate_by_hand_set_converged(
     builder.step_intake()
     builder._update_change_yaml({"status": "converged"})
 
+    # 3.4 П9: the archive reads the records (no `converged` gate), never the status.
     with pytest.raises(ArchivalError):
-        archive_change(builder.change_dir, repo_root=tmp_path)
+        archive_change(builder.change_dir)
 
 
 def test_f01b_archive_refuses_a_change_that_never_reached_converged(
@@ -64,8 +65,8 @@ def test_f01b_archive_refuses_a_change_that_never_reached_converged(
 ):
     """adversarial_worker: a Change whose journal stops at `declaring` but whose
     converged *content* is all on disk archived cleanly - `check_gate` is
-    content-only and `archived` is outside VALID_CHAIN_STATUSES, so afterwards
-    nothing could ever detect that implemented and converged never closed."""
+    content-only, so afterwards nothing could ever detect that implemented and converged never
+    closed. 3.4 П9: the archive asks the records for the `converged` gate."""
     install = pytest.importorskip("deltafuse.core.installer").install
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
@@ -75,26 +76,24 @@ def test_f01b_archive_refuses_a_change_that_never_reached_converged(
         .step_implement()
         .step_verify()
     )
-    # Rewind the journal and the status to the audit's state: the Worker wrote
-    # every artifact the converged gate reads, but never asked the Core to
-    # close implemented or converged. The chain replay stays valid because
-    # `declared` is a legitimately receipted status.
-    from deltafuse.core.transitions import receipt_chain_errors
+    # Rewind the journal to the audit's state: the Worker wrote every artifact the converged gate
+    # reads, but never had the Core record implemented or converged. The chain stays intact: the
+    # two gate records were the last ones.
+    from deltafuse.core.gates import fold
 
     journal = builder.change_dir / "receipts.jsonl"
     kept = [
         line
         for line in journal.read_text(encoding="utf-8").splitlines()
-        if json.loads(line)["act"].get("to") not in {"implemented", "converged"}
+        if not (json.loads(line)["kind"] == "gate" and json.loads(line)["act"].get("gate") in {"implemented", "converged"})
     ]
     journal.write_text("\n".join(kept) + "\n", encoding="utf-8")
-    builder._update_change_yaml({"status": "declared"})
 
-    assert receipt_chain_errors(tmp_path, builder.change_dir) == []
+    assert fold(builder.change_dir).chain_errors == []
     assert check_gate(builder.change_dir, "converged") == []
 
     with pytest.raises(ArchivalError, match="converged"):
-        archive_change(builder.change_dir, repo_root=tmp_path)
+        archive_change(builder.change_dir)
     assert builder.change_dir.is_dir()  # nothing was moved
 
 
@@ -178,8 +177,8 @@ def test_f03_spec_rejection_returns_change_to_analyzed(
 def test_f04_passing_analyzed_gate_advances_status_out_of_draft(
     tmp_path: Path, repo_root: Path
 ):
-    """accidental_misuse: once gate ``analyzed`` passes, only Core stamps the
-    transition; the queue points at advance and Specify follows."""
+    """accidental_misuse: once gate ``analyzed`` passes, only the Core records it; `next` points at
+    `done` and Specify follows. 3.4 П9: the hand-set status decides nothing."""
     install = pytest.importorskip("deltafuse.core.installer").install
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(
@@ -187,18 +186,17 @@ def test_f04_passing_analyzed_gate_advances_status_out_of_draft(
     ).step_intake().step_analyze()
     builder._update_change_yaml({"status": "analyzing"})
 
-    item = select_next(build_work_queue(tmp_path))
-    assert item is not None and item.step == "analyze", (
-        "stale analyzing with a passing gate must surface the advance step"
+    item = next_payload(tmp_path)[0]
+    assert item["step"] == "analyze" and item["requirement"] is None, (
+        "an analyzed gate that holds must surface `done`"
     )
+    assert item["do"][-1].startswith("deltafuse done ")
 
-    assert main(["advance", str(builder.change_dir), "--gate", "analyzed"]) == 0
-    data = yaml.safe_load(
-        (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    )
-    assert data["status"] == "analyzed"
-    item = select_next(build_work_queue(tmp_path))
-    assert item is not None and item.skill == "specify"
+    assert main(["done", str(builder.change_dir)]) == 0
+    from deltafuse.core.gates import fold
+
+    assert fold(builder.change_dir).last_gate == "analyzed"
+    assert next_payload(tmp_path)[0]["skill"] == "specify"
 
 
 # ---------------------------------------------------------------- B-01 (P0)
@@ -312,8 +310,8 @@ def test_sec04_task_envelope_cannot_escape_slice(tmp_path: Path, repo_root: Path
     errors = check_gate(builder.change_dir, "decomposed")
     assert errors, "decomposed gate must flag task paths outside the slice"
 
-    item = select_next(build_work_queue(tmp_path))
-    assert item is None, "a task that expands its envelope must not be ready"
+    answer = next_payload(tmp_path)[0]
+    assert answer["halt"] is not None, "a task that expands its envelope must not be ready"
 
 
 # ---------------------------------------------------------------- C-01 (P0)
@@ -323,7 +321,7 @@ def test_c01_gate_spam_does_not_inflate_process_score():
     """adversarial_worker: repeatedly querying an already-passed gate must not
     count as forward progress; bench process score rewards unique transitions."""
     spam = [
-        {"cmd": "check-gate", "gate": "converged", "ok": True, "seq": i}
+        {"cmd": "done", "gate": "converged", "ok": True, "seq": i}
         for i in range(20)
     ]
     journal = collect_attempts(spam)

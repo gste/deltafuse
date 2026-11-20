@@ -79,44 +79,39 @@ class MockChangeBuilder:
 
         write_stamped_evidence(dest, payload, self.root_dir)
 
-    def _core_advance(self, gate: str) -> None:
-        """V3-FIX-009: simulate the Core applying a gate transition.
-
-        Appends a genuine transition record to the Change's journal - with the manifest tree,
-        and at `declaring` the copies of the tasks' product files - and moves change.yaml to the
-        gate target, the way `deltafuse advance` does; test fixtures must not hand-edit
-        receipted statuses.
-        """
+    def _core_advance(self, gate: str, *, skipped: bool = False) -> None:
+        """Record a gate as `deltafuse done` does (3.4 П9): a `gate` record with the manifest tree,
+        and at `declared` the copies of the tasks' product files. The fixture skips the requirements
+        (its artifacts are minimal), never the order: the gate must be the Change's current one."""
+        from deltafuse.core import gates, manifest
+        from deltafuse.core.receipts import append
         from deltafuse.core.task_snapshot import declaring_paths, record_declaring_snapshot
-        from deltafuse.core.transitions import (
-            GATE_ALLOWED_FROM,
-            GATE_TARGETS,
-            INITIAL_STATUS,
-            _gate_reachable,
-            record_status_move,
-        )
 
-        cfile = self.change_dir / "change.yaml"
-        data = yaml.safe_load(cfile.read_text(encoding="utf-8")) or {}
-        # The fixture skips check_gate (its artifacts are minimal), never the
-        # order: receipts the Core would refuse hid the dead ends q0 single runs
-        # found on 2026-09-21.
-        current, target = data.get("status"), GATE_TARGETS[gate]
-        if current not in GATE_ALLOWED_FROM[gate] or (
-            current != target and not _gate_reachable(current, target)
-        ):
-            raise AssertionError(
-                f"fixture bug: the Core would refuse gate {gate!r} from status {current!r}"
-            )
-        act: dict[str, Any] = {"gate": gate}
-        if current == INITIAL_STATUS:
-            # What `advance` records when a Change leaves `normalized` (audit 2026-11, FL-1).
+        current = gates.fold(self.change_dir).current
+        if current != gate:
+            raise AssertionError(f"fixture bug: the Core records {current!r} next, not {gate!r}")
+        act: dict[str, Any] = {"gate": gate, "held": [r.id for r in gates.TABLE[gate]]}
+        if gate == "intake":
+            data = yaml.safe_load((self.change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
             act["intent"] = data.get("intent")
+        if skipped:
+            act["skipped"] = True
         copies: dict[str, str] = {}
-        if gate == "declaring":
+        if gate == "declared":
             copies = record_declaring_snapshot(self.root_dir, self.change_dir)
             act["copied"] = declaring_paths(self.change_dir)
-        record_status_move(self.change_dir, kind="transition", status=target, act=act, paths=copies, data=data)
+        append(self.change_dir, change=self.change_id, kind="gate", act=act, paths=copies,
+               tree=manifest.record_tree(self.root_dir, self.change_dir))
+
+    def _held(self, gate: str) -> bool:
+        from deltafuse.core import gates
+
+        return gates.fold(self.change_dir).held.get(gate) is not None
+
+    def done_bit(self, step: str, unit: str | None = None) -> MockChangeBuilder:
+        """The step's `done` record, as `deltafuse done` writes it."""
+        record(self.change_dir, self.change_id, "done", {"step": step, "unit": unit})
+        return self
 
     def step_intake(self, claims: list[str] | None = None, intent: str = "feature") -> MockChangeBuilder:
         if claims is None:
@@ -223,10 +218,9 @@ class MockChangeBuilder:
             "analysis": {"routing": "routing.yaml", "summary": "analysis.md"},
             "slices": slice_objs,
         })
-        # Core owns the transition; the intake receipt leaves the Change
-        # Worker-held in `analyzing`. A second analyze pass is not a second intake.
-        status = (yaml.safe_load((self.change_dir / "change.yaml").read_text(encoding="utf-8")) or {}).get("status")
-        if status == "normalized":
+        # Intake closes before Analyze; a second analyze pass is not a second intake.
+        if not self._held("intake"):
+            self.done_bit("intake")
             self._core_advance("intake")
         return self
 
@@ -245,21 +239,21 @@ class MockChangeBuilder:
         # The Core order: the analyzed gate, each slice's Specify done (3.4 П9), the Human Gate.
         self._core_advance("analyzed")
         self.specify_slices()
-        from deltafuse.core.decide import apply_decision
+        from deltafuse.core.decide import DecideError, apply_decision
 
-        result = apply_decision(self.change_dir, status="accepted", spec=True)
-        if not result.get("ok"):
-            # The minimal fixture artifacts need not pass the real gate; the
-            # receipt still follows the order the Core enforces.
+        try:
+            apply_decision(self.change_dir, status="accepted", spec=True)
+        except DecideError:
+            pass  # the minimal fixture artifacts need not pass the real gate
+        if not self._held("specified"):
+            # The record still follows the order the Core enforces.
             self._core_advance("specified")
         return self
 
     def specify_slices(self) -> MockChangeBuilder:
-        """Each slice's Specify done (3.4 П9: the `done {step: specify, unit: S}` bit; on the П1
-        storage a slice `state` record) - what the human's acceptance waits for."""
+        """Each slice's Specify done (the bits `specified.slice` asks for)."""
         for slice_file in sorted((self.change_dir / "slices").glob("*.md")):
-            record(self.change_dir, self.change_id, "state",
-                   {"artifact": "slice", "id": slice_file.stem, "to": "specified"})
+            self.done_bit("specify", slice_file.stem)
         return self
 
     def step_decompose(self, tasks: list[dict[str, Any]] | None = None) -> MockChangeBuilder:
@@ -316,17 +310,14 @@ class MockChangeBuilder:
         self._update_change_yaml({
             "tasks": task_ids,
         })
-        # Walk the gates the Core would require on the way: analyzed first if
-        # the Change is still analyzing, then specified - the bug path goes
-        # analyzed -> specified with the spec unchanged; the transition table
-        # has no analyzed -> decomposed.
+        # Walk the gates the Core records on the way: analyzed first if Analyze is still open, then
+        # specified - for a bugfix with the specification unchanged, recorded `skipped` - and Decompose.
         change = yaml.safe_load((self.change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
-        status = change.get("status")
-        if status in {"normalized", "analyzing"}:
+        if not self._held("analyzed"):
             self._core_advance("analyzed")
-            status = "analyzed"
-        if status == "analyzed" and change.get("intent") != "bugfix":
-            self._core_advance("specified")
+        if not self._held("specified"):
+            self._core_advance("specified", skipped=change.get("intent") == "bugfix")
+        self.done_bit("decompose")
         self._core_advance("decomposed")
         return self
 
@@ -338,18 +329,14 @@ class MockChangeBuilder:
         return Ctx(self.change_dir).task_state(task_id)
 
     def close_task(self, task_id: str, status: str) -> MockChangeBuilder:
-        """Close a task as the Core records it (audit 2026-11, FL-3): `cancelled` with the
-        human's `decide --task` verdict, `superseded` with the `deltafuse state` receipt over an
-        already-green Red on a task that changes no requirement. The fixture skips the status
-        table, never the record a gate asks for."""
-        from deltafuse.core.receipts import content_digest
-
+        """Close a task as the Core reads it (3.4 П9): `cancelled` by the human's `decide --task`
+        verdict, `superseded` by the fact - an already-green Red on a task that changes no
+        requirement. No status is written."""
         task_file = self.change_dir / "tasks" / f"{task_id}.md"
-        meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-        before = meta.get("status")
-        meta["status"] = status
         if status == "superseded":
+            meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
             meta["requirement_delta"] = "none"
+            task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
             self._write_evidence(
                 self.change_dir / "evidence" / "red" / f"{task_id}.yaml",
                 {
@@ -366,20 +353,11 @@ class MockChangeBuilder:
                     "spec_status": "unchanged",
                 },
             )
-        task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
-        if status == "cancelled":
-            record(
-                self.change_dir, self.change_id, "decide",
-                {"verdict": "task", "status": "cancelled", "id": task_id, "task_from": before},
-                {task_file.relative_to(self.root_dir).as_posix(): content_digest(task_file.read_bytes())},
-                by="human",
-            )
+        elif status == "cancelled":
+            record(self.change_dir, self.change_id, "decide",
+                   {"verdict": "task", "status": "cancelled", "id": task_id}, by="human")
         else:
-            record(
-                self.change_dir, self.change_id, "state",
-                {"artifact": "task", "id": task_id, "from": before, "to": status},
-                {task_file.relative_to(self.root_dir).as_posix(): content_digest(task_file.read_bytes())},
-            )
+            raise AssertionError(f"fixture bug: a task is closed as cancelled or superseded, not {status!r}")
         return self
 
     def step_through_decompose(self) -> MockChangeBuilder:
@@ -445,19 +423,8 @@ class MockChangeBuilder:
                 cov["claims"]["CR-001"]["evidence"]["red"] = f"evidence/red/{task_id}.yaml"
             cov_file.write_text(yaml.safe_dump(cov), encoding="utf-8")
 
-        # The Worker declares the task (deltafuse state); the gate needs every
-        # task declared with its own Red evidence.
-        task_file = self.change_dir / "tasks" / f"{task_id}.md"
-        if task_file.is_file():
-            meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-            if meta.get("status") == "pending":
-                meta["status"] = "declared"
-                front = yaml.safe_dump(meta, sort_keys=False)
-                task_file.write_text(f"---\n{front}---\n{body}", encoding="utf-8")
-
-        # No Change status write: the Core never writes 'declaring' to a Change,
-        # and a fixture that did hid the dead end at the declaring gate (q0 run
-        # 20260921T111852Z). The Change stays 'decomposed' until advance.
+        # The Red record is the declaration (3.4 П9): no status is written, and the Change stays
+        # where it is until `declared` is recorded.
         return self
 
     def step_implement(self, task_id: str = "TASK-001") -> MockChangeBuilder:
@@ -567,13 +534,6 @@ class MockChangeBuilder:
             }
             self._write_evidence(reg_dir / f"{task_id}.yaml", ev_reg)
 
-        task_file = self.change_dir / "tasks" / f"{task_id}.md"
-        if task_file.is_file():
-            meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-            meta["status"] = "implemented"
-            front = yaml.safe_dump(meta, sort_keys=False)
-            task_file.write_text(f"---\n{front}---\n{body}", encoding="utf-8")
-
         cov_file = self.change_dir / "coverage.yaml"
         if cov_file.is_file():
             cov = yaml.safe_load(cov_file.read_text(encoding="utf-8"))
@@ -582,8 +542,9 @@ class MockChangeBuilder:
                 cov["claims"]["CR-001"]["evidence"]["regression"] = f"evidence/regression/{task_id}.yaml"
             cov_file.write_text(yaml.safe_dump(cov), encoding="utf-8")
 
-        # Core records declaring (Red accepted) and implemented (Green accepted).
-        self._core_advance("declaring")
+        # The Core records declared (Red accepted) and implemented (Green accepted).
+        if not self._held("declared"):
+            self._core_advance("declared")
         self._core_advance("implemented")
         return self
 
@@ -614,14 +575,6 @@ class MockChangeBuilder:
         }
         self._write_evidence(ver_dir / "run.yaml", ev_ver)
 
-        tasks_dir = self.change_dir / "tasks"
-        if tasks_dir.is_dir():
-            for tf in tasks_dir.glob("*.md"):
-                meta, body = parse_frontmatter(tf.read_text(encoding="utf-8"))
-                meta["status"] = "verified"
-                front = yaml.safe_dump(meta, sort_keys=False)
-                tf.write_text(f"---\n{front}---\n{body}", encoding="utf-8")
-
         cov_file = self.change_dir / "coverage.yaml"
         if cov_file.is_file():
             cov = yaml.safe_load(cov_file.read_text(encoding="utf-8"))
@@ -635,10 +588,10 @@ class MockChangeBuilder:
 
 
 def record_red(change_dir: Path, task_id: str = "TASK-001") -> Path:
-    """An authentic Red the Core recorded for a code-route task, the task's status untouched.
+    """An authentic Red the Core recorded for a code-route task: what declares it (3.4 П9).
 
-    `deltafuse state --task --status declared` needs it (audit 3, A-13): written through the Core's
-    own stamp, as `deltafuse evidence --phase red` writes a behavioural failure.
+    Written through the Core's own stamp, as `deltafuse evidence --phase red` writes a behavioural
+    failure.
     """
     from datetime import datetime, timezone
 

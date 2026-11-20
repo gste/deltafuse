@@ -1,9 +1,10 @@
 """Audit 2026-11, FL-11 and FW-10: gates and `next` run only on the Core the product pins.
 
 FL-11: docs/state-machine.md promised that a product whose config does not match its lock
-cannot proceed through gates; `advance` exited 0 - only `validate-layout` compared them.
+cannot proceed through gates; the gate command exited 0 - only `validate-layout` compared them.
 FW-10: a Core whose identity differs from the lock's pin was refused by `artifact write` alone;
-`evidence`, `state`, `advance` and `next` went on recording under another Core's rules.
+`evidence`, the gate commands and `next` went on recording under another Core's rules. 3.4 П9:
+`done` and `next` ask the pin.
 """
 
 from __future__ import annotations
@@ -17,8 +18,7 @@ from deltafuse.cli import main
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.fsm import check_gate, product_pin_errors
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import TransitionError, advance_change, set_artifact_status
+from deltafuse.core.protocol import ProtocolError, done, next_payload
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
@@ -46,26 +46,29 @@ def _lock_pins_another_version(product: Path) -> None:
 
 
 @pytest.mark.parametrize("drift", [_config_ahead_of_lock, _lock_pins_another_hash, _lock_pins_another_version])
-def test_a_drifted_pin_stops_gates_state_next_and_evidence(tmp_path: Path, repo_root: Path, drift, capsys):
+def test_a_drifted_pin_stops_gates_done_next_and_evidence(tmp_path: Path, repo_root: Path, drift, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-770", title="Pin").step_through_decompose().step_declare()
     change = builder.change_dir
     assert product_pin_errors(tmp_path) == []
-    assert check_gate(change, "declaring") == []
+    assert check_gate(change, "declared") == []
 
     drift(tmp_path)
     assert product_pin_errors(tmp_path)
-    assert any("lock" in e for e in check_gate(change, "declaring"))
-    with pytest.raises(TransitionError, match="lock"):
-        advance_change(change, "declaring")
-    with pytest.raises(TransitionError, match="lock"):
-        set_artifact_status(change, status="implementing", task_id="TASK-001")
+    assert any("lock" in e for e in check_gate(change, "declared"))
+    with pytest.raises(ProtocolError, match="lock"):
+        done(change)
+    from deltafuse.core.gates import fold
 
-    for queue in (build_work_queue(tmp_path), build_work_queue(tmp_path, only_change=change)):
-        assert not queue.ready
-        assert queue.blocked and "not the one the product pins" in queue.blocked[0].reason
+    assert fold(change).held.get("declared") is None  # nothing was recorded
+
+    for target in (tmp_path, change):
+        answer = next_payload(target)[0]
+        assert answer["requirement"]["owner"] == "human" and answer["halt"]["kind"] == "blocked"
+        assert "lock does not match" in answer["instruction"]
     capsys.readouterr()
     assert main(["next", str(tmp_path)]) == 1
+    assert main(["done", str(change)]) == 2
     assert main(["evidence", str(change), "--phase", "green", "--task", "TASK-001", "--", "python", "-c", "pass"]) == 2
     assert "lock" in capsys.readouterr().err
     assert not (change / "evidence" / "green" / "TASK-001.yaml").exists()

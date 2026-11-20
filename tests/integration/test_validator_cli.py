@@ -1,49 +1,26 @@
 import sys
 import yaml
+import json
 from pathlib import Path
 from deltafuse.cli import main
 from deltafuse.core.installer import install
 
-def test_cli_check_gate(tmp_path: Path, repo_root: Path, monkeypatch, capsys):
+def test_cli_explain_replaces_check_gate(tmp_path: Path, repo_root: Path, monkeypatch, capsys):
+    """3.4 П9: `check-gate` is gone; `next <change> --explain` answers every gate's requirements, read only."""
+    from tests.fixtures.change_builder import MockChangeBuilder
+
     install(target_dir=tmp_path, framework_root=repo_root)
-    change_dir = tmp_path / 'docs' / 'changes' / 'CHG-001-test'
-    change_dir.mkdir(parents=True)
-
-    # Test failure on empty dir
-    ret = main(['check-gate', str(change_dir), '--gate', 'intake'])
-    assert ret == 1
-    out, err = capsys.readouterr()
-    assert 'Missing required change.yaml' in err
-
-    # Create change.yaml
-    change_yaml_content = (
-        'schema_version: 3\n'
-        'id: CHG-001\n'
-        'title: Test change\n'
-        'status: normalized\n'
-        'framework:\n'
-        '  version: 2.0.0\n'
-        f'  content_hash: {yaml.safe_load((tmp_path / ".deltafuse" / "lock.yaml").read_text(encoding="utf-8"))["framework"]["content_hash"]}\n'
-        'intent: feature\n'
-        'risk: low\n'
-        'source:\n'
-        '  request: request.md\n'
-        '  intake_refs: []\n'
-        'analysis:\n'
-        '  routing: routing.yaml\n'
-        '  summary: analysis.md\n'
-        'deltas: []\n'
-        'slices: []\n'
-        'decisions: []\n'
-        'tasks: []\n'
-        'verification: null\n'
-    )
-    (change_dir / 'change.yaml').write_text(change_yaml_content, encoding='utf-8')
-    (change_dir / 'request.md').write_text('# Request\nCR-001', encoding='utf-8')
-
-    # Gate intake should pass
-    ret = main(['check-gate', str(change_dir), '--gate', 'intake'])
-    assert ret == 0
+    assert main(['next', str(tmp_path / 'docs' / 'changes' / 'CHG-001'), '--explain']) == 2  # not a Change
+    capsys.readouterr()
+    builder = MockChangeBuilder(tmp_path, change_id='CHG-001').step_intake()
+    before = (builder.change_dir / 'receipts.jsonl').is_file()
+    assert main(['next', str(builder.change_dir), '--explain']) == 0
+    out, _ = capsys.readouterr()
+    assert 'gate intake: current' in out and 'missing intake.done (worker)' in out
+    assert (builder.change_dir / 'receipts.jsonl').is_file() == before  # nothing written
+    assert main(['next', str(builder.change_dir), '--explain', '--json']) == 0
+    data = json.loads(capsys.readouterr()[0])
+    assert [g['gate'] for g in data['gates']][0] == 'intake' and data['gates'][0]['current']
 
 
 def test_cli_validate_layout(tmp_path: Path, repo_root: Path, capsys):

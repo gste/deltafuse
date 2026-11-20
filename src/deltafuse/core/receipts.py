@@ -8,8 +8,8 @@ also never went to the archive with their Change (B-12).
 
 Now there is one record format for every act of the Core:
 
-* a Change's own journal, `docs/changes/<dir>/receipts.jsonl`: one line per act (`advance`,
-  `state`, the Artifact Writer, `decide`, `archive`, `capability propose`), numbered by `seq` and
+* a Change's own journal, `docs/changes/<dir>/receipts.jsonl`: one line per act (a gate, a
+  step's `done`, the Artifact Writer, `decide`, the archive, `capability propose`), numbered by `seq` and
   linked by `prev`, the digest of the record before it. It lives in the Change directory and goes
   to the archive with it; a Change lives on one branch, so its journal has one writer.
 * a product-level file per record, `.deltafuse/receipts/<ts>-<digest12>.json`, for what no Change
@@ -46,7 +46,9 @@ PRODUCT_DIR = ".deltafuse/receipts"
 DELETED = "deleted"
 CHANGE_HOMES = ("docs/changes", "docs/archive/changes")
 # What a Change journal holds, and what a product-level file may be.
-CHANGE_KINDS = frozenset({"transition", "state", "write", "decide", "archive", "capability"})
+# 3.4 П9: `gate` (a gate recorded, by `done` or the human's acceptance) and `done` (a step's bit, or a
+# task the Worker cannot finish) replace П1's `transition` and `state`.
+CHANGE_KINDS = frozenset({"gate", "done", "write", "decide", "archive", "capability"})
 PRODUCT_KINDS = frozenset({"allow", "init", "decide"})
 KINDS = CHANGE_KINDS | PRODUCT_KINDS
 BY = frozenset({"worker", "human"})

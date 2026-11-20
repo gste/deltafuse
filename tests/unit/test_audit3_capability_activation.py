@@ -17,7 +17,6 @@ from deltafuse.cli import main
 from deltafuse.core.capability import propose_capability
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
 CATALOG = "docs/spec/_capabilities.yaml"
@@ -136,7 +135,7 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     request = change / "request.md"
     request.write_text(request.read_text(encoding="utf-8") + "\nCount calls.\n\n## Provenance\n\nTest.\n\n"
                        "## Claims\n\n- CR-001 (expectation): the system counts calls.\n", encoding="utf-8")
-    cli("advance", change, "--gate", "intake")
+    cli("done", change)  # Intake closes
     commit(root, "intake")
     cli("capability", "propose", "monitoring.usage_stats", "--summary", "Counters",
         "--spec", "docs/spec/monitoring/usage_stats.md", "--path", root, "--change", change)
@@ -146,7 +145,7 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     write(root, "slice", {"identity": "SLICE-01", "fields": {
         "title": "Counters", "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
         "spec_refs": ["docs/spec/monitoring/usage_stats.md"]}, "body": "Count calls."}, change=change)
-    cli("advance", change, "--gate", "analyzed")
+    cli("done", change)  # the analyzed gate
     commit(root, "analyzed")
     base = git(root, "rev-parse", "HEAD").stdout.strip()
     put(root, "docs/spec/monitoring/usage_stats.md",
@@ -154,8 +153,7 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     write(root, "spec-delta", {"identity": "spec-delta", "fields": {
         "slices": ["SLICE-01"], "added": ["docs/spec/monitoring/usage_stats.md#REQ-MON-01"], "modified": [],
         "removed": []}, "body": "## SLICE-01\n\nAdds REQ-MON-01."}, change=change)
-    cli("state", change, "--slice", "SLICE-01", "--status", "specified")
-    cli("state", change, "--change", "--status", "specification-proposed")
+    cli("done", change)  # SLICE-01 specified; the specification waits for the human
     commit(root, "specify close")
     code, out = cli("decide", change, "--spec", "--status", "accepted", check=False)
     assert code == 0, out

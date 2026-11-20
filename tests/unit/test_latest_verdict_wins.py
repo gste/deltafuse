@@ -73,7 +73,7 @@ def test_a_rejection_is_not_undone_by_restoring_the_accepted_bytes(tmp_path: Pat
     delta.write_bytes(accepted_bytes)
     assert not _accepted(tmp_path, delta, "CHG-711")
     builder.step_declare()
-    for gate in ("declaring", "converged"):
+    for gate in ("declared", "converged"):
         errors = check_gate(change, gate)
         assert any("the specification is not accepted by the human" in e for e in errors), (gate, errors)
 

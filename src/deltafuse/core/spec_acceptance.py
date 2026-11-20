@@ -64,9 +64,9 @@ def unchanged_since_specified(product_root: Path | str, change_path: Path | str)
     longer matches and still counts.
     """
     from deltafuse.core import manifest
-    from deltafuse.core.transitions import latest_transition
+    from deltafuse.core.transitions import latest_gate
 
-    record = latest_transition(change_path, "specified")
+    record = latest_gate(change_path, "specified")
     digest = ((record or {}).get("tree") or {}).get("spec")
     accepted = manifest.load(change_path, digest) if digest else None
     if not accepted:

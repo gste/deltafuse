@@ -57,7 +57,7 @@ def _new(root: Path, change_id: str, part: str) -> Path:
     request = change / "request.md"
     request.write_text(request.read_text(encoding="utf-8") + f"\nAdd {part}.\n\n## Provenance\n\nTest.\n\n"
                        f"## Claims\n\n- CR-001 (expectation): the system offers {part}.\n", encoding="utf-8")
-    cli("advance", change, "--gate", "intake")
+    cli("done", change)  # Intake closes
     return change
 
 
@@ -72,7 +72,7 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None) -> Path:
     write(root, "slice", {"identity": "SLICE-01", "fields": {
         "title": part, "primary_capability": f"system.{part}", "claims": ["CR-001"],
         "spec_refs": [f"docs/spec/{part}.md"]}, "body": f"Offer {part}."}, change=change)
-    cli("advance", change, "--gate", "analyzed")
+    cli("done", change)  # the analyzed gate
     step("analyzed")
     spec = root / "docs" / "spec" / f"{part}.md"
     spec.write_text(spec.read_text(encoding="utf-8") + f"\n## REQ-02\n\nTHE SYSTEM SHALL offer {part}.\n",
@@ -80,8 +80,7 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None) -> Path:
     write(root, "spec-delta", {"identity": "spec-delta", "fields": {
         "slices": ["SLICE-01"], "added": [f"docs/spec/{part}.md#REQ-02"], "modified": [], "removed": []},
         "body": f"## SLICE-01\n\nAdds REQ-02 of {part}."}, change=change)
-    cli("state", change, "--slice", "SLICE-01", "--status", "specified")
-    cli("state", change, "--change", "--status", "specification-proposed")
+    cli("done", change)  # SLICE-01 specified; the human's verdict next
     cli("decide", change, "--spec", "--status", "accepted")
     step("specified")
     write(root, "task", {"identity": "TASK-001", "fields": {
@@ -89,14 +88,13 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None) -> Path:
         "requirement_delta": "added", "spec_refs": [f"docs/spec/{part}.md#REQ-02"], "design_ref": None,
         "allowed_paths": [f"src/{part}.py", f"tests/test_{part}.py"], "forbidden_paths": []},
         "body": f"Offer {part}. Oracle: tests/test_{part}.py."}, change=change)
-    cli("advance", change, "--gate", "decomposed")
+    cli("done", change)  # Decompose closes
     step("decomposed")
     put(root, f"tests/test_{part}.py",
         f"from pathlib import Path\n\n\ndef test_{part}():\n"
         f"    assert Path('src/{part}.py').is_file() and 'OFFER' in Path('src/{part}.py').read_text()\n")
     cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *RUN, f"tests/test_{part}.py")
-    cli("state", change, "--task", "TASK-001", "--status", "declared")
-    cli("advance", change, "--gate", "declaring")
+    cli("done", change)  # the declared gate
     step("declared")
     return change
 
@@ -106,16 +104,12 @@ def _to_archive(root: Path, change: Path, part: str, *, label=None) -> Path:
     put(root, f"src/{part}.py", f"OFFER = '{part}'\n")
     cli("evidence", change, "--phase", "green", "--task", "TASK-001", "--", *RUN, f"tests/test_{part}.py")
     cli("evidence", change, "--phase", "regression", "--task", "TASK-001", "--", *RUN, "tests")
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
-    cli("advance", change, "--gate", "implemented")
+    cli("done", change)  # the implemented gate
     step("implemented")
     put(root, f"{change.relative_to(root).as_posix()}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
     cli("evidence", change, "--phase", "verification", "--", *RUN, "tests")
-    cli("state", change, "--task", "TASK-001", "--status", "verified")
-    cli("advance", change, "--gate", "converged")
-    code, out = cli("archive", change)
-    return Path(out.strip().rsplit(" to ", 1)[-1]) if " to " in out else next(
-        (root / "docs" / "archive" / "changes").glob(f"*-{change.name}"))
+    cli("done", change)  # the converged gate: the Change goes to the archive (3.4 П9)
+    return next((root / "docs" / "archive" / "changes").glob(f"*-{change.name}"))
 
 
 def _decision(root: Path, number: str) -> None:
@@ -162,7 +156,9 @@ def test_two_branches_each_archive_a_change_and_merge_clean(tmp_path: Path):
     assert code == 0 and answer["change"] is None and answer["waiting"] == [], out
     assert (answer["halt"] or {}).get("kind") in (None, "done"), out
     change = _new(root, "CHG-004", "gamma")
-    assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"] == "analyzing"
+    from deltafuse.core.gates import fold
+
+    assert fold(change).last_gate == "intake"  # Intake closed by its records; no status is stored
 
     # Negative: a "resolution" that drops a line of an archived Change's journal is a chain error
     # naming the Change and the record.
@@ -216,10 +212,10 @@ def test_active_changes_merge_mid_implement_and_both_go_on(tmp_path: Path):
         change = root / "docs" / "changes" / change_id
         cli("evidence", change, "--phase", "green", "--task", "TASK-001", "--", *RUN, f"tests/test_{part}.py")
     _chains_intact(root)
-    from deltafuse.core.transitions import receipt_chain_errors
+    from deltafuse.core.gates import fold
 
     for change_id in ("CHG-002", "CHG-003"):
-        assert receipt_chain_errors(root, root / "docs" / "changes" / change_id) == []
+        assert fold(root / "docs" / "changes" / change_id).chain_errors == []
 
 
 def test_one_change_number_on_two_branches_is_a_real_git_conflict(tmp_path: Path):

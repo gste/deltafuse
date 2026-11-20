@@ -48,7 +48,7 @@ def _req(data: dict) -> str | None:
 def test_step_contracts_match_phase_contracts():
     assert set(STEP_CONTRACTS) == set(PHASE_CONTRACTS)
     assert all(spec.get("phase") == name for name, spec in STEP_CONTRACTS.items())
-    assert STEP_CONTRACTS["declare"]["gate"] == "declaring"
+    assert STEP_CONTRACTS["declare"]["gate"] == "declared"
     assert STEP_CONTRACTS["implement"]["gate"] == "implemented"
 
 
@@ -157,7 +157,7 @@ def test_next_implement_after_target_confirmed(tmp_path: Path, repo_root: Path):
         .step_declare()
     )
     # Implement opens only after the Core recorded the declare gate.
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     data, _ = _next(tmp_path)
     assert data["skill"] == "implement"
     assert data["requirement"] == {"id": "implemented.green", "owner": "worker", "unit": "TASK-001"}

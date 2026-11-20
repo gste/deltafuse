@@ -14,7 +14,7 @@ from pathlib import Path
 
 from deltafuse.cli import main
 from deltafuse.core.installer import install
-from tests.fixtures.change_builder import MockChangeBuilder, record
+from tests.fixtures.change_builder import MockChangeBuilder
 from tests.unit.test_decide import _change_status, _spec_proposed
 
 REPO = Path(__file__).resolve().parents[2]
@@ -24,9 +24,7 @@ def _all_slices_specified(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-301", title="Close").step_intake().step_analyze()
     builder._core_advance("analyzed")
-    # The slice's Specify bit (`done`; on the П1 storage a slice `state` record).
-    record(builder.change_dir, builder.change_id, "state",
-           {"artifact": "slice", "id": "SLICE-01", "from": "draft", "to": "specified"})
+    builder.done_bit("specify", "SLICE-01")  # the slice's Specify done
     return builder
 
 
@@ -54,28 +52,30 @@ def test_next_close_pass_proposes_and_names_next_not_advance(tmp_path: Path, rep
     assert data["halt"]["kind"] == "spec"
 
 
-def test_advance_before_the_verdict_names_no_decide_command(tmp_path: Path, repo_root: Path, capsys):
+def test_done_before_the_verdict_names_no_decide_command(tmp_path: Path, repo_root: Path, capsys):
+    """3.4 П9: `done` records nothing past the Worker's part; its answer gives the Worker no command
+    (`do` is empty) and no `decide` in its instruction - only the human's halt names them."""
     builder = _spec_proposed(tmp_path, repo_root, "CHG-302", "proposed")
-    assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
-    _, err = capsys.readouterr()
-    # 3.4 П9: the table's `specified.verdict` names the human's verdict and no command to run.
-    assert "waits for the human's verdict" in err
-    assert "deltafuse decide" not in err
+    assert main(["done", str(builder.change_dir), "--json"]) == 1
+    data = json.loads(capsys.readouterr()[0])
+    assert data["requirement"]["id"] == "specified.verdict" and data["recorded"] == []
+    assert "waits for the human's verdict" in data["instruction"]
+    assert data["do"] == [] and "deltafuse decide" not in data["instruction"]
     from deltafuse.core.gates import fold
 
     assert fold(builder.change_dir).held.get("specified") is None  # the gate waits for the human
 
 
-def test_advance_after_the_verdict_points_to_next(tmp_path: Path, repo_root: Path, capsys):
-    """The twin path: the human accepted (decide applied the gate) and the Worker then runs advance."""
+def test_done_after_the_verdict_answers_as_next(tmp_path: Path, repo_root: Path, capsys):
+    """The twin path: the human accepted (decide recorded the gate) and the Worker then says `done`:
+    nothing to record, and the answer names the next step - Decompose."""
     builder = _spec_proposed(tmp_path, repo_root, "CHG-303", "proposed")
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 0
     capsys.readouterr()
-    assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
-    _, err = capsys.readouterr()
-    assert "already 'specified'" in err
-    assert "deltafuse next" in err
-    assert "deltafuse decide" not in err
+    assert main(["done", str(builder.change_dir), "--json"]) == 0
+    data = json.loads(capsys.readouterr()[0])
+    assert data["recorded"] == [] and data["requirement"]["id"] == "decomposed.tasks"
+    assert "deltafuse decide" not in json.dumps(data)
 
 
 def test_skill_and_using_close_with_next():

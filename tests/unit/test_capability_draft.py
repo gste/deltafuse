@@ -251,7 +251,6 @@ def test_proposing_does_not_wait_on_a_capability_only_the_human_can_accept(
     from deltafuse.core.frontmatter import parse_frontmatter
     from deltafuse.core.fsm import check_gate
     from deltafuse.core.installer import install
-    from deltafuse.core.transitions import set_artifact_status
     from tests.fixtures.change_builder import MockChangeBuilder
 
     install(target_dir=tmp_path, framework_root=repo_root)
@@ -295,11 +294,12 @@ def test_proposing_does_not_wait_on_a_capability_only_the_human_can_accept(
         encoding="utf-8",
     )
 
-    # The Worker can hand the specification to the Human Gate...
-    result = set_artifact_status(
-        builder.change_dir, status="specification-proposed", change_status=True
-    )
-    assert result["to"] == "specification-proposed"
+    # The Worker can hand the specification to the Human Gate: every slice specified, the delta
+    # through the machine checks - the draft does not stand in front of the human (3.4 П9).
+    from deltafuse.core.gates import Ctx, first_unmet
+
+    builder.specify_slices()
+    assert first_unmet(Ctx(builder.change_dir)).id == "specified.verdict"
 
     # ...and the gate the human is being asked to close still refuses while the
     # capability is a draft. Only the human's catalog edit lifts that, and it is

@@ -25,7 +25,8 @@ from deltafuse.core.manifest import base_revision as compute_product_baseline_re
 from deltafuse.core.leash_run import run_leash
 from deltafuse.core.product_layout import ProductLayout, product_layout
 from deltafuse.core.queue import WorkItem
-from deltafuse.core.transitions import advance_change, set_artifact_status
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import done
 from tests.fixtures.evidence_kit import (
     CALC_DONE,
     MAVEN_TIMEOUT,
@@ -125,7 +126,7 @@ def test_a_bare_directory_is_still_not_a_code_root(tmp_path: Path, repo_root: Pa
 
 def _declare_envelope(root: Path, builder) -> list[str]:
     home = builder.change_dir.relative_to(root).as_posix()
-    item = WorkItem(kind="ready", step="declare", skill="declare", gate="declaring", change_id="CHG-900",
+    item = WorkItem(kind="ready", step="declare", skill="declare", gate="declared", change_id="CHG-900",
                     path=home, task="TASK-001", task_path=f"{home}/tasks/TASK-001.md", reason="test")
     return leash_mod.envelope_write_globs(item, root)
 
@@ -222,7 +223,7 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
     change = builder.change_dir
     _git(root, "add", "-A")
     assert _git(root, "commit", "-q", "--no-verify", "-m", "decomposed").returncode == 0
-    assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"] == "decomposed"
+    assert fold(change).last_gate == "decomposed"
 
     # Declare
     maven_module(root, done=False)  # writes the test (and the same stub and pom)
@@ -230,9 +231,8 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
     assert red.authentic, red.errors
     assert (root / "target").is_dir()
     assert red.payload["changed_paths"] == [test], red.payload["changed_paths"]  # no build output, no cache
-    set_artifact_status(change, status="declared", task_id="TASK-001")
     _clean(root)
-    advance_change(change, "declaring")
+    assert done(change)[0]["recorded"] == ["gate declared"]
     _commit(root, "declared")
 
     # Implement: the code and the build file, both the task's
@@ -245,11 +245,10 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
     assert sorted(green.payload["changed_paths"]) == sorted([code, build])
     regression = run_evidence(change, phase="regression", task="TASK-001", argv=mvn("test"), timeout=MAVEN_TIMEOUT)
     assert regression.authentic, regression.errors
-    set_artifact_status(change, status="implemented", task_id="TASK-001")
     assert check_gate(change, "implemented") == []
     _clean(root)
-    result = advance_change(change, "implemented")
-    assert result["leash"]["checked"] and result["leash"]["violations"] == [], result["leash"]
+    data, code = done(change)  # the gate is recorded only when the leash (enforce) passes the step
+    assert code == 0 and data["recorded"] == ["gate implemented"], data["errors"]
     _commit(root, "implemented")
 
     # The same build file outside a task is the product's, and refused (R5 stands).

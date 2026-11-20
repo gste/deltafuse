@@ -49,7 +49,9 @@ def _get_framework_info(product_root: Path) -> dict[str, str]:
     }
 
 
-def _change_yaml(change_id: str, title: str, framework_info: dict[str, str], route: str = "code") -> dict[str, Any]:
+def _change_yaml(
+    change_id: str, title: str, framework_info: dict[str, str], route: str = "code", intent: str = "feature"
+) -> dict[str, Any]:
     return {
         "schema_version": 3,
         "id": change_id,
@@ -57,7 +59,7 @@ def _change_yaml(change_id: str, title: str, framework_info: dict[str, str], rou
         "status": "normalized",
         "framework": framework_info,
         "route": route,
-        "intent": "feature",
+        "intent": intent,
         "risk": "low",
         "source": {
             "request": "request.md",
@@ -81,6 +83,7 @@ def scaffold_change(
     *,
     route: str = "code",
     title: str = "",
+    intent: str = "feature",
 ) -> Path:
     """Create ``docs/changes/<change-id>/`` with minimal schema-valid artifacts."""
     change_id = (change_id or "").strip()
@@ -100,7 +103,7 @@ def scaffold_change(
         raise ScaffoldError(f"Change id '{change_id}' was already archived")
 
     fw_info = _get_framework_info(root)
-    data = _change_yaml(change_id, title, fw_info, route=route)
+    data = _change_yaml(change_id, title, fw_info, route=route, intent=intent)
 
     # Validate scaffolded change.yaml against storage schema
     registry = ArtifactRegistry()

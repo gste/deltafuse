@@ -179,7 +179,7 @@ def test_next_json_implement_envelope_uses_task_allowed_paths(
         .step_through_decompose()
         .step_declare()
     )
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(
         task.read_text(encoding="utf-8").replace("status: pending", "status: implementing"),
@@ -301,7 +301,7 @@ def test_leash_implement_covers_allowed_src(tmp_path: Path, repo_root: Path, cap
         .step_through_decompose()
         .step_declare()
     )
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(
         task.read_text(encoding="utf-8").replace("status: pending", "status: implementing"),
@@ -441,14 +441,13 @@ def test_leash_rejects_forged_or_edited_transition_receipts(tmp_path: Path, repo
     original = journal.read_text(encoding="utf-8")
     first = json.loads(original.splitlines()[0])
 
-    forged = {**first, "seq": 2, "prev": first["digest"], "act": {"gate": "analyzed", "from": "analyzing",
-                                                                   "to": "analyzed"}}
+    forged = {**first, "seq": 2, "prev": first["digest"], "act": {"gate": "analyzed"}}
     journal.write_text(original + json.dumps(forged) + "\n", encoding="utf-8")
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
     assert any("digest does not match" in row for row in data["violations"])
 
-    journal.write_text(original.replace("normalized", "analyzed", 1), encoding="utf-8")
+    journal.write_text(original.replace('"gate":"intake"', '"gate":"analyzed"', 1), encoding="utf-8")
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
     assert any("append-only" in row for row in data["violations"])
@@ -484,19 +483,18 @@ def test_leash_without_product_root_still_refuses_core_journals():
     assert errors and "Core-owned" in errors[0]
 
 
-def test_leash_accepts_a_state_rewrite_and_rejects_a_hand_edit_riding_on_it(
+def test_leash_accepts_a_slices_done_and_rejects_a_hand_edit_after_it(
     tmp_path: Path, repo_root: Path, capsys
 ):
-    """q0 run M01, specify step: `deltafuse state --slice` rewrites the slice
-    frontmatter, which lies outside the specify envelope on purpose. The guard
-    vouches for it by its artifact-status receipt - and only while nothing but
-    the status changed."""
+    """q0 run M01, specify step: `deltafuse state --slice` rewrote the slice frontmatter. 3.4 П9: the
+    slice's Specify is a `done` record and no file is rewritten; a hand edit of the slice is still
+    one no record vouches for."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-505", title="State").step_intake().step_analyze()
     builder._core_advance("analyzed")
     _git_init_commit(tmp_path)
 
-    assert main(["state", str(builder.change_dir), "--slice", "SLICE-01", "--status", "specified"]) == 0
+    assert main(["done", str(builder.change_dir)]) == 0  # SLICE-01's Specify
     capsys.readouterr()
     ret, data = _leash_diff(tmp_path, capsys)
     assert data["violations"] == [], data["violations"]
@@ -525,25 +523,6 @@ def test_leash_rejects_a_hand_set_slice_status(tmp_path: Path, repo_root: Path, 
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
     assert any("SLICE-01.md" in row for row in data["violations"])
-
-
-def test_leash_accepts_a_state_rewrite_of_a_slug_named_task(tmp_path: Path, repo_root: Path, capsys):
-    """The Core rewrote TASK-001-<slug>.md through `state` and the leash looked
-    for TASK-001.md, so the rewrite read as a hand edit. The receipt now names
-    the file."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-507", title="Slug").step_through_decompose()
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.rename(task.with_name("TASK-001-penalty-config.md"))
-    _git_init_commit(tmp_path)
-
-    # `declaring`, not `declared`: since audit 3 (A-13) `declared` needs the task's authentic Red,
-    # and this is about the leash reading the rewrite, whatever the status.
-    assert main(["state", str(builder.change_dir), "--task", "TASK-001", "--status", "declaring"]) == 0
-    capsys.readouterr()
-    ret, data = _leash_diff(tmp_path, capsys)
-    assert data["violations"] == [], data["violations"]
-    assert ret == 0
 
 
 def test_leash_ignores_interpreter_caches(tmp_path: Path, repo_root: Path, capsys):
@@ -687,70 +666,66 @@ def test_a_fresh_install_runs_the_leash_in_advisory_mode(tmp_path: Path, repo_ro
     assert config["workflow"]["leash"] == "advisory"
 
 
-def test_advance_checks_the_envelope_itself_and_reports_in_advisory(tmp_path: Path, repo_root: Path):
-    """F7: no gate consulted the leash. `advance` now runs it, so a write outside the
-    step's envelope is on the record without the Worker having to ask; advisory
-    reports and the transition still happens."""
-    from deltafuse.core.transitions import advance_change
+def _gates(change: Path) -> list[str]:
+    from deltafuse.core.receipts import records
+
+    return [r["act"]["gate"] for r in records(change) if r["kind"] == "gate"]
+
+
+def test_done_checks_the_envelope_itself_and_records_in_advisory(tmp_path: Path, repo_root: Path):
+    """F7: no gate consulted the leash. 3.4 П9: `done` runs it before it records a gate; advisory
+    lets the gate be recorded."""
+    from deltafuse.core.protocol import done
 
     builder = _intake_ready(tmp_path, repo_root, "advisory")
     _write_orphan_src(tmp_path)
-    result = advance_change(builder.change_dir, "intake")
-    assert result["to"] and result["leash"]["mode"] == "advisory"
-    assert result["leash"]["checked"] is True
-    assert any("src/app.py" in row for row in result["leash"]["violations"]), result["leash"]
+    data, code = done(builder.change_dir)
+    assert code == 0 and "gate intake" in data["recorded"]
 
 
-def test_advance_in_enforce_refuses_a_write_outside_the_envelope(tmp_path: Path, repo_root: Path):
-    import pytest
+def test_done_reports_an_advisory_leash_finding(tmp_path: Path, repo_root: Path, capsys):
+    builder = _intake_ready(tmp_path, repo_root, "advisory")
+    _write_orphan_src(tmp_path)
+    assert main(["done", str(builder.change_dir)]) == 0
+    out, err = capsys.readouterr()
+    assert "leash (advisory)" in out + err and "src/app.py" in out + err
 
-    from deltafuse.core.transitions import TransitionError, advance_change
+
+def test_done_in_enforce_refuses_a_gate_over_a_write_outside_the_envelope(tmp_path: Path, repo_root: Path):
+    from deltafuse.core.protocol import done
 
     builder = _intake_ready(tmp_path, repo_root, "enforce")
     _write_orphan_src(tmp_path)
     before = (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    journal = builder.change_dir / "receipts.jsonl"
-    lines_before = journal.read_text(encoding="utf-8") if journal.is_file() else ""
-    with pytest.raises(TransitionError) as exc_info:
-        advance_change(builder.change_dir, "intake")
-    assert "leash" in str(exc_info.value) and "src/app.py" in str(exc_info.value)
-    # nothing moved: no status change, no receipt
+    data, code = done(builder.change_dir)
+    assert code == 1 and any("leash" in e and "src/app.py" in e for e in data["errors"]), data
+    # no gate recorded (Intake's own `done` is the Worker's, and stands); change.yaml untouched
+    assert _gates(builder.change_dir) == []
     assert (builder.change_dir / "change.yaml").read_text(encoding="utf-8") == before
-    assert (journal.read_text(encoding="utf-8") if journal.is_file() else "") == lines_before
 
 
-def test_advance_with_a_clean_diff_reports_no_violations(tmp_path: Path, repo_root: Path):
-    from deltafuse.core.transitions import advance_change
+def test_done_with_a_clean_diff_records_the_gate(tmp_path: Path, repo_root: Path):
+    from deltafuse.core.protocol import done
 
     builder = _intake_ready(tmp_path, repo_root, "enforce")
-    result = advance_change(builder.change_dir, "intake")
-    assert result["leash"]["checked"] is True and result["leash"]["violations"] == []
+    data, code = done(builder.change_dir)
+    assert code == 0 and _gates(builder.change_dir) == ["intake"], data
 
 
-def test_advance_with_the_leash_off_does_not_run_it(tmp_path: Path, repo_root: Path):
-    from deltafuse.core.transitions import advance_change
+def test_done_with_the_leash_off_records_whatever_the_diff(tmp_path: Path, repo_root: Path):
+    from deltafuse.core.protocol import done
 
     builder = _intake_ready(tmp_path, repo_root, "off")
     _write_orphan_src(tmp_path)
-    assert "leash" not in advance_change(builder.change_dir, "intake")
+    assert done(builder.change_dir)[1] == 0 and _gates(builder.change_dir) == ["intake"]
 
 
-def test_advance_says_when_the_envelope_could_not_be_checked(tmp_path: Path, repo_root: Path):
-    """No git (or no commit) is the F11 state: the transition is not blocked for
-    what the Core cannot see, but the result says it was not checked and why."""
-    from deltafuse.core.transitions import advance_change
+def test_done_records_when_the_envelope_could_not_be_checked(tmp_path: Path, repo_root: Path):
+    """No git (or no commit) is the F11 state: the gate is not blocked for what the Core cannot see."""
+    from deltafuse.core.protocol import done
 
     builder = _intake_ready(tmp_path, repo_root, "enforce", git=False)
-    result = advance_change(builder.change_dir, "intake")
-    assert result["leash"]["checked"] is False and result["leash"]["reason"]
-
-
-def test_advance_cli_prints_an_advisory_leash_finding(tmp_path: Path, repo_root: Path, capsys):
-    builder = _intake_ready(tmp_path, repo_root, "advisory")
-    _write_orphan_src(tmp_path)
-    assert main(["advance", str(builder.change_dir), "--gate", "intake"]) == 0
-    _, err = capsys.readouterr()
-    assert "leash (advisory)" in err and "src/app.py" in err
+    assert done(builder.change_dir)[1] == 0 and _gates(builder.change_dir) == ["intake"]
 
 
 def test_a_record_decide_gap_archived_is_the_humans_whatever_its_line_endings(tmp_path: Path):
@@ -778,7 +753,7 @@ def test_a_record_decide_gap_archived_is_the_humans_whatever_its_line_endings(tm
     green.unlink()
     other.unlink()  # deleted, but not by `decide`
     record(change, "CHG-001", "decide",
-           {"verdict": "gap", "status": "reopened", "rewind": "gap", "from": "implemented", "to": "analyzing",
+           {"verdict": "gap", "status": "reopened", "void_from": "analyzed",
             "archive": "docs/changes/CHG-001/reopened/verify.1"},
            {"docs/changes/CHG-001/evidence/green/TASK-001.yaml": "deleted",
             "docs/changes/CHG-001/reopened/verify.1/evidence/green/TASK-001.yaml": content_digest(moved.read_bytes())},

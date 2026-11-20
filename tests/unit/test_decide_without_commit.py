@@ -17,8 +17,7 @@ import yaml
 
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.leash_run import leash_at_advance
-from deltafuse.core.transitions import advance_change, set_artifact_status
-from tests.fixtures.change_builder import record_green_attempt
+from tests.fixtures.change_builder import record, record_green_attempt
 from tests.unit.test_gap_reopen import _gap_found
 
 
@@ -85,11 +84,10 @@ def test_a_reopened_task_is_judged_as_the_humans_write_before_a_commit(tmp_path:
     _git_commit_all(tmp_path)
 
     # Implement shows the oracle wrong: Green attempted, the task blocked; that is committed.
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: implemented", "status: declared"), encoding="utf-8")
-    _git_commit_all(tmp_path)
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    # The Worker's `done --blocked` (3.4 П9), as its record (the gate past Implement is the fixture's).
+    record(builder.change_dir, builder.change_id, "done",
+           {"step": "implement", "unit": "TASK-001", "blocked": "the oracle contradicts itself"})
     _git_commit_all(tmp_path)
 
     apply_decision(builder.change_dir, status="reopened", task="TASK-001", note="the oracle contradicts itself")

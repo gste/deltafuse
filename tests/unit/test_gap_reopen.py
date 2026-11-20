@@ -15,10 +15,24 @@ import yaml
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue
 from deltafuse.core.gates import fold
 from deltafuse.core.protocol import done
 from tests.fixtures.change_builder import REGRESSION_TEST, MockChangeBuilder
+
+
+def build_work_queue(root):
+    """Each active Change's step as the leash reads it (protocol.Selection.item): the Worker's in
+    `ready` (the one `next` picks first), the human's in `blocked` - the queue view 3.4 П9 removed."""
+    from types import SimpleNamespace
+
+    from deltafuse.core.protocol import pick, selections
+
+    found = selections(root)
+    first = pick(found)
+    items = [s.item() for s in sorted(found, key=lambda s: (s is not first, s.ctx.change_id))]
+    return SimpleNamespace(ready=[i for i in items if i.kind == "ready"],
+                           blocked=[i for i in items if i.kind != "ready"])
+
 
 
 def _status(path: Path) -> str:

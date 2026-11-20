@@ -4,7 +4,8 @@ No command wrote `rejected`, `duplicate`, `superseded` or `not-reproduced`: they
 in change.yaml, `archive` moved such a package with no check, and the `init --force` guard counted
 it as closed. docs/state-machine.md asks a rationale, the other Change, or the proof of
 not-reproduced; `deltafuse decide <change-dir> --close --status <status> --note "<why>"` records
-them, and `archive`, the upgrade guard and `next` take nothing else.
+them, and the archive, the upgrade guard and `next` take nothing else (3.4 П9: they read the
+records, never a status).
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ from deltafuse.core import gate_password
 from deltafuse.core.archiver import ArchivalError, archive_change
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import _active_change_ids, install
-from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import receipt_chain_errors
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import selections
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
@@ -35,6 +36,11 @@ def _closed_as(root: Path, change_id: str) -> str | None:
     state = fold(found[0])
     assert state.archived is not None and not state.chain_errors
     return ((state.closed or {}).get("act") or {}).get("status")
+
+
+def _queue(root: Path) -> tuple[list, list]:
+    found = selections(root)
+    return [s for s in found if s.owner == "worker"], [s for s in found if s.owner == "human"]
 
 
 def _set_status(change: Path, status: str) -> None:
@@ -53,16 +59,16 @@ def test_a_hand_set_terminal_status_neither_archives_nor_lifts_the_upgrade_guard
     change = _analyzing(tmp_path, repo_root)
     _set_status(change, "not-reproduced")
 
-    assert any("hand-set terminal status" in e for e in receipt_chain_errors(tmp_path, change))
+    assert fold(change).closed is None  # the status is no record
     # 3.4 П9: the archive reads the records, not the status - no `converged` gate, no close verdict.
     with pytest.raises(ArchivalError, match="converged` gate is not recorded"):
-        archive_change(change, repo_root=tmp_path)
+        archive_change(change)
     assert change.is_dir()
     assert _active_change_ids(tmp_path) == ["CHG-401"]
     # 3.4 П9: `next` reads the Change from its records - a hand-set status closes nothing, and the
     # Change goes on where its last gate left it.
-    queue = build_work_queue(tmp_path)
-    assert not queue.blocked and queue.ready[0].change_id == "CHG-401" and queue.ready[0].gate == "analyzed"
+    ready, blocked = _queue(tmp_path)
+    assert not blocked and ready[0].ctx.change_id == "CHG-401" and ready[0].gate == "analyzed"
 
 
 def test_the_human_closes_a_change_and_it_archives(tmp_path: Path, repo_root: Path):
@@ -74,8 +80,8 @@ def test_the_human_closes_a_change_and_it_archives(tmp_path: Path, repo_root: Pa
     # written, so there is no change.yaml status left to edit after the verdict.
     assert not change.exists() and _closed_as(tmp_path, "CHG-401") == "rejected"
     assert _active_change_ids(tmp_path) == []
-    queue = build_work_queue(tmp_path)
-    assert not queue.blocked and not any(item.change_id == "CHG-401" for item in queue.ready)
+    ready, blocked = _queue(tmp_path)
+    assert not blocked and not any(sel.ctx.change_id == "CHG-401" for sel in ready)
 
 
 def test_closing_needs_what_the_state_machine_asks(tmp_path: Path, repo_root: Path):
@@ -108,8 +114,6 @@ def test_the_human_closes_an_analyzed_change(tmp_path: Path, repo_root: Path):
         install(target_dir=root, framework_root=repo_root)
         change = builder.step_intake().step_analyze().change_dir
         builder._core_advance("analyzed")
-        from deltafuse.core.gates import fold
-
         assert fold(change).last_gate == "analyzed"
         assert apply_decision(change, status=status, close=True, note=note)["ok"]
         assert _closed_as(root, "CHG-404") == status
@@ -148,8 +152,8 @@ def test_a_verify_verdict_not_reproduced_halts_for_the_human(tmp_path: Path, rep
     from tests.unit.test_gap_reopen import _halt_commands, verification_run
 
     verification_run(builder)  # the gate table reads the run before the verdict (3.4 П9)
-    queue = build_work_queue(tmp_path)
-    assert not queue.ready and "not-reproduced" in queue.blocked[0].reason
+    ready, blocked = _queue(tmp_path)
+    assert not ready and "not-reproduced" in blocked[0].instruction()
     assert any("--close --status not-reproduced" in c for c in _halt_commands(tmp_path))
     assert apply_decision(change, status="not-reproduced", close=True, note="no-op")["ok"]
 

@@ -332,7 +332,11 @@ def test_write_coverage_fails_without_slice(tmp_path: Path, repo_root: Path):
     assert not (builder.change_dir / "coverage.yaml").is_file()
 
 
-def test_coverage_cli_writes_and_does_not_touch_spec(tmp_path: Path, repo_root: Path, capsys):
+def test_done_writes_coverage_at_the_analyzed_gate_and_does_not_touch_spec(tmp_path: Path, repo_root: Path):
+    """3.4 П9: there is no `deltafuse coverage` - `done` writes coverage.yaml when it records the
+    `analyzed` gate (`analyzed.coverage`, the Core's requirement)."""
+    from deltafuse.core.protocol import done
+
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-062", title="CLI coverage").step_intake()
     _routing(builder.change_dir, builder.change_id, {"CR-001": "system.core"})
@@ -346,51 +350,46 @@ def test_coverage_cli_writes_and_does_not_touch_spec(tmp_path: Path, repo_root: 
     )
     spec_before = (tmp_path / "docs" / "spec" / "core.md").read_text(encoding="utf-8")
     change_before = (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    ret = main(["coverage", str(builder.change_dir)])
-    out, _ = capsys.readouterr()
-    assert ret == 0
-    assert "Wrote" in out
+    assert not (builder.change_dir / "coverage.yaml").is_file()
+    assert check_gate(builder.change_dir, "analyzed") == []
+    data, code = done(builder.change_dir)
+    assert code == 0 and "gate analyzed" in data["recorded"], data
     assert (builder.change_dir / "coverage.yaml").is_file()
     assert (tmp_path / "docs" / "spec" / "core.md").read_text(encoding="utf-8") == spec_before
     assert (builder.change_dir / "change.yaml").read_text(encoding="utf-8") == change_before
-    assert check_gate(builder.change_dir, "analyzed") == []
 
 
-def test_check_gate_converged_prints_p12_warnings_but_still_passes(
-    tmp_path: Path, repo_root: Path, capsys, monkeypatch
-):
-    """Advisory only: a claim with no test naming it prints, but never fails the gate or
-    changes the exit code - `workflow.trace_claims: warn` is a warning, not a new gate."""
-    import deltafuse.cli as cli_module
+def test_the_trace_warnings_never_fail_converged(tmp_path: Path, repo_root: Path, monkeypatch):
+    """Advisory only: a claim with no test naming it is written down, but never fails the gate -
+    `workflow.trace_claims: warn` is a warning, not a new gate (3.4 П9: `converged.trace` is the
+    Core's requirement and always holds)."""
+    from deltafuse.core import analyze as analyze_module
+    from deltafuse.core.gates import Ctx, TABLE
 
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-072", title="Advisory only").step_intake(
         claims=["CR-001"]
     )
-    monkeypatch.setattr(cli_module, "gate_order_errors", lambda *a, **k: [])
-    monkeypatch.setattr(cli_module, "check_gate", lambda *a, **k: [])
     monkeypatch.setattr(
-        cli_module,
+        analyze_module,
         "claim_trace_warnings",
         lambda change_path: ["claim 'CR-001' (expectation) has no test naming it"],
     )
-    ret = main(["check-gate", str(builder.change_dir), "--gate", "converged"])
-    out, err = capsys.readouterr()
-    assert ret == 0
-    assert "passed" in out
-    assert "(advisory): claim 'CR-001'" in err
+    trace = next(r for r in TABLE["converged"] if r.id == "converged.trace")
+    assert trace.owner == "core" and trace.check(Ctx(builder.change_dir)) is None
 
 
-def test_check_gate_non_converged_gates_never_call_claim_trace_warnings(
+def test_gates_before_converged_never_call_claim_trace_warnings(
     tmp_path: Path, repo_root: Path, monkeypatch
 ):
-    import deltafuse.cli as cli_module
+    from deltafuse.core import analyze as analyze_module
+    from deltafuse.core.protocol import done
 
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-073", title="Not converged").step_intake()
     calls = []
-    monkeypatch.setattr(cli_module, "gate_order_errors", lambda *a, **k: [])
-    monkeypatch.setattr(cli_module, "check_gate", lambda *a, **k: [])
-    monkeypatch.setattr(cli_module, "claim_trace_warnings", lambda change_path: calls.append(1) or [])
-    main(["check-gate", str(builder.change_dir), "--gate", "intake"])
+    monkeypatch.setattr(analyze_module, "claim_trace_warnings", lambda change_path: calls.append(1) or [])
+    check_gate(builder.change_dir, "intake")
+    data, _ = done(builder.change_dir)
+    assert "gate intake" in data["recorded"]
     assert calls == []

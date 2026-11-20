@@ -1,7 +1,7 @@
 """A real product walked through the lifecycle by the CLI, for leash and Writer tests.
 
 The second audit (2026-11-17, df-leash) reproduced every finding on a product built by the real
-commands in a real git repository: the Writer writes the structure, the Core the statuses, and
+commands in a real git repository: the Writer writes the structure, `done` and `decide` the records, and
 each step is committed. `walk` builds it once per test session and keeps a copy of the tree at
 each stage; a test takes its own copy with `product_at`.
 """
@@ -156,7 +156,7 @@ def build(root: Path, snapshots: Path | None = None) -> None:
         request.read_text(encoding="utf-8")
         + "\nStart the system with a banner.\n\n## Provenance\n\nTest.\n\n## Claims\n\n"
         "- CR-001 (expectation): the system prints a banner on start.\n", encoding="utf-8")
-    cli("advance", change, "--gate", "intake")
+    cli("done", change)  # Intake closes
     done("intake")
     write(root, "routing", {"identity": "routing", "fields": {"route": "code", "claims": {
         "CR-001": {"summary": "Banner on start", "primary_capability": "system.core",
@@ -164,7 +164,7 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     write(root, "slice", {"identity": "SLICE-01", "fields": {
         "title": "Banner", "primary_capability": "system.core", "claims": ["CR-001"],
         "spec_refs": ["docs/spec/core.md"]}, "body": "Print a banner on start. Unchanged: start-up itself."})
-    cli("advance", change, "--gate", "analyzed")
+    cli("done", change)  # the analyzed gate
     done("analyzed")
     spec = root / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8")
@@ -172,30 +172,26 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     write(root, "spec-delta", {"identity": "spec-delta", "fields": {
         "slices": ["SLICE-01"], "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []},
         "body": "## SLICE-01\n\nAdds REQ-02: a banner on start."})
-    cli("state", change, "--slice", "SLICE-01", "--status", "specified")
-    cli("state", change, "--change", "--status", "specification-proposed")
+    cli("done", change)  # SLICE-01 specified; the specification waits for the human
     commit(root, "specify close")
     cli("decide", change, "--spec", "--status", "accepted")
     done("specified")
     write(root, "task", {"identity": "TASK-001", "fields": TASK_FIELDS,
                          "body": "Print the banner. Oracle: tests/test_banner.py."})
-    cli("advance", change, "--gate", "decomposed")
+    cli("done", change)  # Decompose closes
     done("decomposed")
     put(root, "tests/test_banner.py", ORACLE)
     cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "declared")
-    cli("advance", change, "--gate", "declaring")
+    cli("done", change)  # the declared gate
     done("declared")
     put(root, "src/app.py", "BANNER = 'hello'\n")
     for phase in ("green", "regression"):
         cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
-    cli("advance", change, "--gate", "implemented")
+    cli("done", change)  # the implemented gate
     done("implemented")
     put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
     cli("evidence", change, "--phase", "verification", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "verified")
-    cli("advance", change, "--gate", "converged")
+    cli("done", change)  # the converged gate; the Change goes to the archive (3.4 П9)
     done("converged")
 
 

@@ -13,7 +13,6 @@ import pytest
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue
 from tests.fixtures.change_builder import MockChangeBuilder
 
 DEC = """---
@@ -35,6 +34,21 @@ superseded_by: null
 """
 
 
+def build_work_queue(root):
+    """Each active Change's step as the leash reads it (protocol.Selection.item): the Worker's in
+    `ready` (the one `next` picks first), the human's in `blocked` - the queue view 3.4 П9 removed."""
+    from types import SimpleNamespace
+
+    from deltafuse.core.protocol import pick, selections
+
+    found = selections(root)
+    first = pick(found)
+    items = [s.item() for s in sorted(found, key=lambda s: (s is not first, s.ctx.change_id))]
+    return SimpleNamespace(ready=[i for i in items if i.kind == "ready"],
+                           blocked=[i for i in items if i.kind != "ready"])
+
+
+
 def _verified(tmp_path: Path, repo_root: Path, cid: str) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id=cid, title="Dec").step_through_decompose()
@@ -48,7 +62,7 @@ def _decision(tmp_path: Path, status: str, cid: str) -> Path:
     return path
 
 
-@pytest.mark.parametrize("gate", ["decomposed", "declaring", "implemented", "converged"])
+@pytest.mark.parametrize("gate", ["decomposed", "declared", "implemented", "converged"])
 def test_a_proposed_decision_stops_the_gates_after_specify(tmp_path: Path, repo_root: Path, gate: str):
     builder = _verified(tmp_path, repo_root, "CHG-740")
     assert check_gate(builder.change_dir, gate) == []

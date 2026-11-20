@@ -273,29 +273,34 @@ def _intake_with_scaffold(tmp_path: Path, repo_root: Path):
     return root, builder
 
 
-def test_advance_judges_what_the_step_committed(tmp_path: Path, repo_root: Path):
-    """df-leash #2: `advance` judged only the uncommitted diff, so one `git commit --no-verify` laundered a
-    write outside the step's envelope before the gate."""
-    from deltafuse.core.transitions import TransitionError, advance_change
+def _gate_refused(change: Path, rel: str) -> bool:
+    """`done` records no gate, and says the leash refused it over ``rel`` (3.4 П9)."""
+    from deltafuse.core.gates import fold
+    from deltafuse.core.protocol import done
 
+    data, code = done(change)
+    return code == 1 and fold(change).held == {} and any("leash" in e and rel in e for e in data["errors"])
+
+
+def test_done_judges_what_the_step_committed(tmp_path: Path, repo_root: Path):
+    """df-leash #2: the gate judged only the uncommitted diff, so one `git commit --no-verify` laundered a
+    write outside the step's envelope before the gate. 3.4 П9: `done` judges the step at each gate."""
     root, builder = _intake_with_scaffold(tmp_path, repo_root)
     (root / "src").mkdir(exist_ok=True)
     (root / "src" / "evil.py").write_text("print('evil')\n", encoding="utf-8")
-    with pytest.raises(TransitionError):
-        advance_change(builder.change_dir, "intake")  # control: refused while dirty
+    assert _gate_refused(builder.change_dir, "src/evil.py")  # control: refused while dirty
     git(root, "add", "-A")
     git(root, "commit", "-q", "--no-verify", "-m", "w")
-    with pytest.raises(TransitionError, match="src/evil.py"):
-        advance_change(builder.change_dir, "intake")
+    assert _gate_refused(builder.change_dir, "src/evil.py")
 
 
-def test_advance_judges_commits_since_the_last_receipt_was_committed(tmp_path: Path, repo_root: Path):
+def test_done_judges_commits_since_the_last_gate_was_committed(tmp_path: Path, repo_root: Path):
     """After a committed gate the next step starts there: its own --no-verify commit is still judged,
     the step before it is not judged again."""
-    from deltafuse.core.transitions import TransitionError, advance_change
+    from deltafuse.core.protocol import done
 
     root, builder = _intake_with_scaffold(tmp_path, repo_root)
-    advance_change(builder.change_dir, "intake")
+    assert "gate intake" in done(builder.change_dir)[0]["recorded"]
     git(root, "add", "-A")
     git(root, "commit", "-q", "--no-verify", "-m", "intake done")
     (root / "src").mkdir(exist_ok=True)

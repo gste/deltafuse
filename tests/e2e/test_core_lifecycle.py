@@ -21,15 +21,26 @@ from deltafuse.core.analyze import write_coverage
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue, select_next
-from deltafuse.core.transitions import advance_change, receipt_chain_errors, set_artifact_status
+from deltafuse.core import gates
+from deltafuse.core.protocol import done as protocol_done
 from tests.fixtures.change_builder import MockChangeBuilder
 
 TASKS = ("TASK-001", "TASK-002")
 
 
 def _next(product: Path):
-    return select_next(build_work_queue(product))
+    """What `next` hands the Worker: its skill, the task it names, its instruction."""
+    from types import SimpleNamespace
+
+    data = _answer(product)
+    req = data.get("requirement") or {}
+    task = req.get("unit") if str(req.get("id") or "").startswith(("declared.", "implemented.")) else None
+    return SimpleNamespace(skill=data["skill"], step=data["step"], task=task, reason=data["instruction"])
+
+
+def _done(change: Path) -> list[str]:
+    """`deltafuse done <change>`: what it recorded (3.4 П9 - `advance` is gone)."""
+    return protocol_done(change)[0]["recorded"]
 
 
 def _answer(product: Path) -> dict:
@@ -96,10 +107,9 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
             changed_paths=[oracles[task_id]],
         )
         assert red.authentic, red.payload
-        set_artifact_status(change, status="declared", task_id=task_id)
     assert _gate_holds(tmp_path, "declared")
-    assert check_gate(change, "declaring") == []
-    assert advance_change(change, "declaring")["to"] == "declared"
+    assert check_gate(change, "declared") == []
+    assert _done(change) == ["gate declared"]
 
     # Implement: Green and Regression per task, then the gate closes from declared.
     for task_id in TASKS:
@@ -115,7 +125,6 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
                 changed_paths=["src/core.py"],
             )
             assert outcome.payload["result"] == "passed", outcome.payload
-        set_artifact_status(change, status="implemented", task_id=task_id)
 
     # TASK-002 moved src/**, so TASK-001's evidence no longer proves its oracle on
     # the code the gate closes over: the queue sends the Worker to re-run it.
@@ -134,7 +143,7 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
         )
     assert _gate_holds(tmp_path, "implemented")
     assert check_gate(change, "implemented") == []
-    assert advance_change(change, "implemented")["to"] == "implemented"
+    assert _done(change) == ["gate implemented"]
 
     # Verify: the Worker writes the report and maps the evidence, the Core closes.
     assert _next(tmp_path).skill == "verify"
@@ -150,13 +159,13 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
     assert claim["tasks"] == ["TASK-001", "TASK-002"]
     assert claim["evidence"]["green"] == "evidence/green/TASK-001.yaml"
     assert check_gate(change, "converged") == []
-    assert advance_change(change, "converged")["to"] == "converged"
-
-    assert receipt_chain_errors(tmp_path, change) == []
-    # 3.4 П9: a converged Change still in docs/changes/ is named for its close, not dropped (O7).
+    recorded = _done(change)
+    # 3.4 П9 (decision 1): recording `converged` closes the Change to the archive.
+    assert recorded[0] == "gate converged" and recorded[1].startswith("archive ")
+    [archived] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-990")
+    assert gates.fold(archived).chain_errors == [] and gates.fold(archived).archived is not None
     remaining = _answer(tmp_path)
-    assert remaining["change"] == "CHG-990" and remaining["requirement"] is None
-    assert "moves it to the archive" in remaining["instruction"]
+    assert remaining["change"] is None and remaining["halt"]["kind"] == "done"
 
 
 def test_bugfix_goes_from_analyzed_to_decomposed_through_the_core(tmp_path: Path, repo_root: Path):
@@ -167,17 +176,15 @@ def test_bugfix_goes_from_analyzed_to_decomposed_through_the_core(tmp_path: Path
     install(target_dir=tmp_path, framework_root=repo_root)
     # Intent is Intake's: the gates read it from the intake receipt (audit 2026-11, FL-1).
     builder = MockChangeBuilder(tmp_path, change_id="CHG-991", title="Bug").step_intake(intent="bugfix").step_analyze()
-    assert advance_change(builder.change_dir, "analyzed")["to"] == "analyzed"
-
-    # Specify is not needed (a bugfix on an unchanged specification): its gate holds as it stands,
-    # and `done` records it `skipped` on the way to Decompose.
-    assert _gate_holds(tmp_path, "specified")
-    builder._core_advance = lambda gate: None  # the Worker writes tasks; the Core advances
+    # Specify is not needed (a bugfix on an unchanged specification): `done` records it `skipped`
+    # right after `analyzed`, on the way to Decompose.
+    assert _done(builder.change_dir) == ["gate analyzed", "gate specified"]
+    assert gates.fold(builder.change_dir).held["specified"]["act"]["skipped"] is True
+    builder._core_advance = lambda gate, **kw: None  # the Worker writes tasks; `done` records
     builder.step_decompose()
     assert check_gate(builder.change_dir, "decomposed") == []
-    result = advance_change(builder.change_dir, "decomposed")
-    assert (result["from"], result["to"]) == ("analyzed", "decomposed")
-    assert receipt_chain_errors(tmp_path, builder.change_dir) == []
+    assert _done(builder.change_dir) == ["gate decomposed"]
+    assert gates.fold(builder.change_dir).chain_errors == []
     assert _next(tmp_path).skill == "declare"
 
 
@@ -202,17 +209,15 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
     selected = _next(tmp_path)
     assert (selected.skill, selected.task) == ("declare", "TASK-001")
     run_evidence(change, phase="red", task="TASK-001", argv=oracle, changed_paths=["docs/ops/runbook.md"])
-    set_artifact_status(change, status="declared", task_id="TASK-001")
     assert _gate_holds(tmp_path, "declared")
-    advance_change(change, "declaring")
+    assert _done(change) == ["gate declared"]
 
     assert (_next(tmp_path).skill, _next(tmp_path).task) == ("implement", "TASK-001")
     runbook.parent.mkdir(parents=True, exist_ok=True)
     runbook.write_text("RUNBOOK\n", encoding="utf-8")
     run_evidence(change, phase="green", task="TASK-001", argv=oracle, changed_paths=["docs/ops/runbook.md"])
-    set_artifact_status(change, status="implemented", task_id="TASK-001")
     assert _gate_holds(tmp_path, "implemented")
-    advance_change(change, "implemented")
+    assert _done(change) == ["gate implemented"]
 
     assert _next(tmp_path).skill == "verify"
     (change / "verification.md").write_text(
@@ -221,7 +226,7 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
     run_evidence(change, phase="verification", task=None, argv=oracle)
     write_coverage(change)
     assert check_gate(change, "converged") == []
-    assert advance_change(change, "converged")["to"] == "converged"
+    assert _done(change)[0] == "gate converged"
 
 
 # df-gates #1: `advance --gate decomposed` from `analyzed` is the bugfix path (spec unchanged); it
@@ -236,29 +241,30 @@ _DELTA = (
 def test_a_feature_cannot_skip_the_spec_human_gate_to_decompose(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-992", title="Feature").step_intake().step_analyze()
-    assert advance_change(builder.change_dir, "analyzed")["to"] == "analyzed"
+    assert _done(builder.change_dir) == ["gate analyzed"]
     (builder.change_dir / "spec-delta.md").write_text(_DELTA.format(cid="CHG-992"), encoding="utf-8")
-    builder._core_advance = lambda gate: None  # the Worker writes tasks; the Core advances
+    builder._core_advance = lambda gate, **kw: None  # the Worker writes tasks; `done` records
     builder.step_decompose()
 
     # 3.4 П9: `decomposed.spec` - only the specification the human accepted lets Decompose close.
     errors = check_gate(builder.change_dir, "decomposed")
     assert any("not accepted by the human" in e for e in errors), errors
-    import pytest
-
-    from deltafuse.core.transitions import TransitionError
-
-    with pytest.raises(TransitionError, match="not accepted by the human"):
-        advance_change(builder.change_dir, "decomposed")
+    # `done` cannot step over the human: it records the slice's Specify and halts at the verdict.
+    data, code = protocol_done(builder.change_dir)
+    assert code == 0 and "gate decomposed" not in data["recorded"]
+    assert data["requirement"]["id"] == "specified.verdict" and data["halt"]["kind"] == "spec"
+    assert gates.fold(builder.change_dir).held.get("decomposed") is None
 
 
 def test_a_bugfix_that_changes_the_spec_goes_through_specify(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     # Intent is Intake's: the gates read it from the intake receipt (audit 2026-11, FL-1).
     builder = MockChangeBuilder(tmp_path, change_id="CHG-993", title="Bug").step_intake(intent="bugfix").step_analyze()
-    assert advance_change(builder.change_dir, "analyzed")["to"] == "analyzed"
     (builder.change_dir / "spec-delta.md").write_text(_DELTA.format(cid="CHG-993"), encoding="utf-8")
-    builder._core_advance = lambda gate: None
+    # The delta changes the specification: Specify is not skipped (`specified.needed`).
+    assert _done(builder.change_dir) == ["gate analyzed"]
+    assert gates.fold(builder.change_dir).current == "specified"
+    builder._core_advance = lambda gate, **kw: None
     builder.step_decompose()
     assert any("spec-delta.md" in e for e in check_gate(builder.change_dir, "decomposed"))
 

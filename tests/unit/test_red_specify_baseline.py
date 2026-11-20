@@ -61,7 +61,7 @@ def test_red_leaves_out_the_spec_specify_wrote(tmp_path: Path, repo_root: Path):
     assert SPEC not in outcome.payload["changed_paths"]
     assert "tests/test_task-001.py" in outcome.payload["changed_paths"]
     assert not any("outside the phase contract" in e for e in outcome.errors), outcome.errors
-    gate = check_gate(builder.change_dir, "declaring")
+    gate = check_gate(builder.change_dir, "declared")
     assert not any(SPEC in e for e in gate), gate
 
 

@@ -14,7 +14,6 @@ import pytest
 
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.test_reports import suite_errors, suite_subset
-from deltafuse.core.transitions import set_artifact_status
 from tests.fixtures.evidence_kit import (
     CALC_DONE,
     MAVEN_TIMEOUT,
@@ -141,8 +140,7 @@ def test_a_regression_over_one_module_of_two_is_not_the_suite(tmp_path: Path, re
     red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=[*declared.split(), "-Dtest=CalcTest"],
                        changed_paths=paths, timeout=MAVEN_TIMEOUT)
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     write(tmp_path / "b/src/main/java/demo/Calc.java", CALC_DONE)
     write(tmp_path / "a/src/main/java/demo/Calc.java", CALC_DONE.replace("return a + b;", "return 0;"))
     paths.append("a/src/main/java/demo/Calc.java")

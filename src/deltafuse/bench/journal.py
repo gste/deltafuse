@@ -23,24 +23,18 @@ GATE_STAGE = {
     "specified": "specify",
     "decomposed": "decompose",
     "declared": "declare",
-    "declaring": "declare",  # journals written before 3.4
     "implemented": "implement",
     "converged": "verify",
 }
 
-# The commands that close or preview a gate. Workers close gates with `advance` (one call,
-# check and stamp); until 3.3.9 only `check-gate` was read here, so gate retries (bench T3)
-# read 0 for every Worker that followed the skills.
-GATE_CMDS = frozenset({"check-gate", "advance", "done"})
+# The command that records a gate (3.4 П9): `done`. Its refusals are the Worker's gate retries
+# unless the requirement it stopped at is the human's.
+GATE_CMDS = frozenset({"done"})
 
 WORKER_CMDS = (
     "next",
     "done",
-    "advance",
-    "check-gate",
     "evidence",
-    "coverage",
-    "archive",
     "validate-layout",
     "board",
     "leash",
@@ -195,28 +189,10 @@ def _cycle_key(event: dict[str, Any]) -> tuple[str, str]:
     return cmd, ""
 
 
-# A gate that is only waiting for the human's verdict. The Worker cannot act
-# on it: counting the refusal as a retry blamed the model for the queue's own
-# halt (M01 on qwen/qwen3.8-27b, 2026-09-22 - two of its three retries).
-HUMAN_WAIT_MARKERS = (
-    "it waits for the human (Human Gate)",  # 3.3.14: the specified gate names no decide command
-    "accepted via deltafuse decide",  # journals written before 3.3.14
-    "without deltafuse decide",
-    "is blocked-on-decision",
-)
-
-
 def waits_for_human(event: dict[str, Any]) -> bool:
-    """True when a refused gate only waits for the human: `done` says so by the owner of the
-    requirement it stopped at (3.4 П9); `advance`/`check-gate` journals by their error texts."""
-    if str(event.get("cmd") or "") == "done":
-        return not event.get("ok") and event.get("owner") == "human"
-    if str(event.get("cmd") or "") not in GATE_CMDS or event.get("ok"):
-        return False
-    errors = [str(e) for e in (event.get("errors") or [])]
-    if not errors or len(errors) != int(event.get("n_errors") or len(errors)):
-        return False  # clipped list: some error may be the Worker's
-    return all(any(marker in error for marker in HUMAN_WAIT_MARKERS) for error in errors)
+    """True when a refused `done` stopped at the human's requirement: a wait, not the model's retry
+    (M01 on qwen/qwen3.8-27b, 2026-09-22 - the queue's own halt was counted against the model)."""
+    return str(event.get("cmd") or "") == "done" and not event.get("ok") and event.get("owner") == "human"
 
 
 def collect_attempts(events: list[dict[str, Any]]) -> dict[str, Any]:

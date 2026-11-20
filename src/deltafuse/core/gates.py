@@ -59,9 +59,6 @@ UNITS = (None, "capability", "slice", "task")
 # The halt kinds of contract v1 a human requirement stops with.
 HALT_KINDS = ("decision", "spec", "blocked", "done")
 
-# P1 named the gate between Declare and Implement after its in-flight status; its record is read
-# under the name of the step it closes until the journal is switched (step 6).
-_P1_GATE_NAMES = {"declaring": "declared"}
 
 
 def gate_index(gate: str) -> int:
@@ -183,28 +180,23 @@ def void_from_of(row: dict[str, Any]) -> str | None:
         return None
     act = row.get("act") or {}
     gate = act.get("void_from")
-    if isinstance(gate, str) and gate in GATES:
-        return gate
-    # P1 records the same acts as rewinds (read until step 6).
-    rewind = act.get("rewind")
-    if rewind == "gap":
-        return "analyzed"
-    if rewind == "spec-rejected":
-        return "specified"
-    if rewind == "task-reopen" or (act.get("verdict") == "task" and act.get("status") == "reopened"):
-        return "declared"  # section 3.5: every reopen of a task is declared again
-    if act.get("verdict") == "spec" and act.get("status") == "rejected":
-        return "specified"  # a proposal rejected before it was accepted
-    return None
+    return gate if isinstance(gate, str) and gate in GATES else None
 
 
 def fold_rows(rows: list[dict[str, Any]], change_id: str, chain_errors: list[str] | None = None) -> Fold:
     state = Fold(change_id=change_id, rows=rows, chain_errors=list(chain_errors or []))
     for row in rows:
         kind, act = row.get("kind"), row.get("act") or {}
-        if kind in ("gate", "transition"):
-            gate = _P1_GATE_NAMES.get(str(act.get("gate")), act.get("gate"))
+        if kind == "gate":
+            gate = act.get("gate")
             if gate in GATES:
+                current = state.current
+                if current is not None and gate_index(gate) > gate_index(current):
+                    # df-gates #8: a gate recorded out of turn (one `converged` right after Intake).
+                    state.chain_errors.append(
+                        f"receipts.jsonl record seq {row.get('seq')}: gate '{gate}' is recorded before "
+                        f"'{current}' - out of turn"
+                    )
                 state.held[gate] = row
         elif kind == "done":
             step, unit = act.get("step"), act.get("unit")
@@ -212,15 +204,6 @@ def fold_rows(rows: list[dict[str, Any]], change_id: str, chain_errors: list[str
                 state.blocked[unit] = row
             elif isinstance(step, str):
                 state.bits[(step, unit if isinstance(unit, str) else None)] = row
-        elif kind == "state":
-            # P1's status writes, read as what they meant (until step 6).
-            artifact = act.get("artifact")
-            if artifact == "slice" and act.get("to") == "specified":
-                state.bits[("specify", str(act.get("id")))] = row
-            elif artifact == "task" and act.get("to") == "blocked":
-                state.blocked[str(act.get("id"))] = row
-            elif artifact == "step" and isinstance(act.get("step"), str):
-                state.bits[(act["step"], None)] = row
         elif kind == "decide":
             gate = void_from_of(row)
             if gate is not None:
@@ -958,7 +941,7 @@ def _declare_instruction(ctx: Ctx, tid: str) -> str:
     return (
         f"Task {tid} was blocked and the human reopened it: its declared oracle was wrong. Its earlier evidence "
         f"is archived in {ctx.rel}/{reopen['path']}/ (red.yaml names the tests Red froze)"
-        + (f"; its product files are back as the declaring gate found them ({', '.join(restored)})" if restored else "")
+        + (f"; its product files are back as the declared gate found them ({', '.join(restored)})" if restored else "")
         + ". Declare it again: fix the oracle so the accepted specification can pass it, and record Red"
         + (f". The human's note: {note}" if note else "")
     )
@@ -1326,7 +1309,6 @@ def gate_answers(ctx: Ctx, gate: str, *, prefix: bool = True) -> list[Answer]:
 def gate_errors(change_dir: Path | str, gate: str) -> list[str]:
     """What stands between a gate and its record, as messages: every unmet requirement of the prefix
     and the gate, the errors it found or what it waits for."""
-    gate = _P1_GATE_NAMES.get(gate, gate)
     if gate not in GATES:
         return [f"unknown gate '{gate}'; expected one of {list(GATES)}"]
     ctx = Ctx(change_dir)
@@ -1347,7 +1329,7 @@ def check_gate(change_dir: Path | str, gate: str, *, human: bool = True) -> list
     """What stands between a gate and its record (the old `check-gate`'s question), from the table:
     every unmet requirement but the step's own bit; ``human=False`` leaves out what only the human
     supplies (the spec delta is checked before it is put in front of the human)."""
-    gate = _P1_GATE_NAMES.get(str(gate).lower(), str(gate).lower())
+    gate = str(gate).lower()
     if gate not in GATES:
         return [f"unknown gate '{gate}'; expected one of {list(GATES)}"]
     ctx = Ctx(change_dir)

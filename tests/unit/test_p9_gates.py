@@ -274,7 +274,7 @@ def test_explain_answers_every_requirement_of_a_gate(tmp_path: Path, repo_root: 
     assert any(not a.ok for a in answers)
 
 
-@pytest.mark.parametrize("name", ["declaring", "nonsense"])
+@pytest.mark.parametrize("name", ["declared", "nonsense"])
 def test_gate_errors_names_the_gate(tmp_path: Path, repo_root: Path, name: str):
     root = _product(tmp_path, repo_root)
     builder = MockChangeBuilder(root).step_through_decompose()

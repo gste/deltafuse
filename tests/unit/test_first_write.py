@@ -75,15 +75,20 @@ def _analyze_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Pa
 
 
 def _core_advance(root: Path, dest: Path, gate: str) -> None:
-    """V3-FIX-009: record a Core transition like `deltafuse advance` does."""
-    from deltafuse.core.transitions import GATE_TARGETS, INITIAL_STATUS, record_status_move
+    """Record a gate as `deltafuse done` does (3.4 П9): a `gate` record with the manifest tree; the
+    bugfix's Specify is recorded `skipped` on the way to `decomposed`."""
+    from deltafuse.core import gates, manifest
+    from deltafuse.core.receipts import append
 
     data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
-    act = {"gate": gate}
-    if data.get("status") == INITIAL_STATUS:
-        # What `advance` records when a Change leaves `normalized` (audit 2026-11, FL-1).
-        act["intent"] = data.get("intent")
-    record_status_move(dest, kind="transition", status=GATE_TARGETS[gate], act=act, data=data)
+    for name in (["specified"] if gate == "decomposed" and gates.fold(dest).held.get("specified") is None else []) + [gate]:
+        act = {"gate": name, "held": [r.id for r in gates.TABLE[name]]}
+        if name == "intake":
+            # Intake's own facts: the intent every later gate reads (audit 2026-11, FL-1).
+            act["intent"] = data.get("intent")
+        if name == "specified":
+            act["skipped"] = True
+        append(dest, change=str(data["id"]), kind="gate", act=act, tree=manifest.record_tree(root, dest))
 
 
 def _decompose_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Path:

@@ -4,13 +4,12 @@ ref-m01-352 (2026-10-08): the reference declared a Red test no code could pass (
 t=10, still asserted blocked at t=100), found the contradiction in Implement and marked the task
 blocked, as the skill says. The human's only answer was to cancel it, which dropped the task's
 whole promise. `deltafuse decide <change> --task <id> --status reopened` archives the task's
-evidence, returns it to `pending`, and lets that task alone be declared again while its Change
-is past Declare. Leaving `blocked` stays the human's: the Worker can do neither.
+evidence and voids `declared` (3.4 П9): the task is declared again, the gate recorded again.
+Leaving `blocked` stays the human's: the Worker cannot.
 """
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
@@ -20,8 +19,9 @@ import yaml
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import TransitionError, set_artifact_status, task_reopened
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import done, next_payload
+from deltafuse.core.transitions import task_reopened
 from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
 
 WRONG_ORACLE = "def test_penalty():\n    assert 10 > 100  # still blocked at t=100\n"
@@ -49,20 +49,21 @@ def _red(tmp_path: Path, builder: MockChangeBuilder, oracle: str):
 def _blocked_in_implement(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     builder = _decomposed(tmp_path, repo_root)
     assert _red(tmp_path, builder, WRONG_ORACLE).payload["result"] == "expected-failure"
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    assert done(builder.change_dir)[0]["recorded"] == ["gate declared"]
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    data, code = done(builder.change_dir, blocked="t=100 contradicts a 10 s penalty")
+    assert code == 0 and data["recorded"] == ["blocked TASK-001"], data
     return builder
 
 
 def test_the_worker_cannot_leave_blocked(tmp_path: Path, repo_root: Path):
     builder = _blocked_in_implement(tmp_path, repo_root)
-    with pytest.raises(TransitionError, match="only the human answers that halt") as exc_info:
-        set_artifact_status(builder.change_dir, status="pending", task_id="TASK-001")
-    assert "--task TASK-001 --status reopened" in str(exc_info.value)
+    # 3.4 П9: `done` writes nothing past the block - the human's `open.blocked` stands first.
+    data, code = done(builder.change_dir)
+    assert code == 1 and data["recorded"] == [] and data["requirement"]["id"] == "open.blocked"
+    assert done(builder.change_dir, blocked="again")[1] == 1  # nor does a second `--blocked`
     assert builder.task_status() == "blocked"
-    assert "is blocked" in build_work_queue(tmp_path).blocked[0].reason
+    assert "is blocked" in next_payload(tmp_path)[0]["instruction"]
     from tests.unit.test_gap_reopen import _halt_commands
 
     commands = _halt_commands(tmp_path)
@@ -85,16 +86,16 @@ def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_r
     assert info["archived"] == ["red.yaml", "green.yaml"] and info["note"] == "t=100 contradicts a 10 s penalty"
     assert task_reopened(builder.change_dir, "TASK-001")
 
-    ready = build_work_queue(tmp_path).ready
-    assert ready and ready[0].step == "declare" and ready[0].task == "TASK-001"
-    assert "human reopened it" in ready[0].reason and "reopened/TASK-001.1/" in ready[0].reason
-    assert "t=100 contradicts a 10 s penalty" in ready[0].reason
+    answer = next_payload(tmp_path)[0]
+    assert answer["step"] == "declare" and answer["requirement"]["unit"] == "TASK-001"
+    assert "human reopened it" in answer["instruction"] and "reopened/TASK-001.1/" in answer["instruction"]
+    assert "t=100 contradicts a 10 s penalty" in answer["instruction"]
 
     # Declare again with the Change past Declare: a new Red freezes the fixed oracle.
     assert _red(tmp_path, builder, FIXED_ORACLE).payload["result"] == "expected-failure"
-    ready = build_work_queue(tmp_path).ready
+    answer = next_payload(tmp_path)[0]
     # The reopen voided `declared` (3.4 П9): with the Red back, that gate holds and is recorded again.
-    assert ready and ready[0].step == "declare" and "holds" in ready[0].reason
+    assert answer["step"] == "declare" and answer["requirement"] is None and "holds" in answer["instruction"]
     # Until that gate is recorded again Declare is open for the reopened task: its Red may be taken
     # again (3.4 П9 - red_taken_errors reads the records); once `declared` stands it may not.
     assert _red(tmp_path, builder, FIXED_ORACLE).payload["result"] == "expected-failure"
@@ -104,22 +105,23 @@ def test_the_human_reopens_and_the_task_is_declared_again(tmp_path: Path, repo_r
     gate_errors = check_gate(change, "implemented")
     assert gate_errors and not any("reopened" in e for e in gate_errors), gate_errors
 
+    # Once `declared` is recorded again, Red is not taken again.
+    assert done(change)[0]["recorded"] == ["gate declared"]
+    with pytest.raises(EvidenceRunError, match="Red is not taken again"):
+        _red(tmp_path, builder, FIXED_ORACLE)
     # A second block and reopen archives under the next number.
     record_green_attempt(change, "TASK-001")
-    # The Worker's `done --blocked` (on the П1 storage a task `state` record; the file's own field
-    # says `blocked` since the first block - decide no longer writes statuses).
-    from tests.fixtures.change_builder import record
-
-    record(change, "CHG-180", "state", {"artifact": "task", "id": "TASK-001", "to": "blocked"})
+    assert done(change, blocked="still wrong")[0]["recorded"] == ["blocked TASK-001"]
     apply_decision(change, status="reopened", task="TASK-001")
     assert (change / "reopened" / "TASK-001.2" / "red.yaml").is_file()
 
 
 def test_only_a_reopened_task_is_declared_after_declare(tmp_path: Path, repo_root: Path):
+    """Past a recorded `declared` gate no Red is taken - only a reopen (which voids it) opens Declare."""
     builder = _decomposed(tmp_path, repo_root)
-    builder._core_advance("declaring")
-    with pytest.raises(TransitionError, match="may not run ahead of its Change"):
-        set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
+    builder._core_advance("declared")
+    with pytest.raises(EvidenceRunError, match="Red is not taken again"):
+        _red(tmp_path, builder, WRONG_ORACLE)
 
 
 def test_reopen_needs_a_blocked_task_and_a_note_needs_reopen(tmp_path: Path, repo_root: Path):
@@ -129,8 +131,7 @@ def test_reopen_needs_a_blocked_task_and_a_note_needs_reopen(tmp_path: Path, rep
     with pytest.raises(DecideError, match="--note goes only with --status reopened"):
         apply_decision(builder.change_dir, status="cancelled", task="TASK-001", note="why")
     assert builder.task_status() == "pending"
-    change_yaml = (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    assert re.search(r"(?m)^status: decomposed$", change_yaml)
+    assert fold(builder.change_dir).last_gate == "decomposed"  # nothing was recorded
 
 
 def test_the_leash_takes_the_archive_as_the_humans_write(tmp_path: Path, repo_root: Path):
@@ -158,49 +159,45 @@ def test_reopening_restores_the_tasks_product_files_as_declaring_found_them(tmp_
     """ref-m04-363-2 (2026-10-11): the code written in the blocked Implement stayed, the corrected
     oracle passed on it - Red already-green for a task promising a delta - and the run ended."""
     from deltafuse.core.task_snapshot import declaring_snapshot
-    from deltafuse.core.transitions import advance_change
 
     builder = _decomposed(tmp_path, repo_root)
     product = tmp_path / "src" / "core.py"
     product.parent.mkdir(parents=True, exist_ok=True)
     product.write_text("VALUE = 0\n", encoding="utf-8")
     assert _red(tmp_path, builder, WRONG_ORACLE).payload["result"] == "expected-failure"
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    advance_change(builder.change_dir, "declaring")
+    assert done(builder.change_dir)[0]["recorded"] == ["gate declared"]
     from deltafuse.core.receipts import content_digest
 
     assert declaring_snapshot(builder.change_dir) == {"src/core.py": content_digest(product.read_bytes())}
 
     product.write_text("VALUE = 42  # Implement's attempt\n", encoding="utf-8")
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    assert done(builder.change_dir, blocked="wrong")[1] == 0
     result = apply_decision(builder.change_dir, status="reopened", task="TASK-001")
     assert product.read_text(encoding="utf-8") == "VALUE = 0\n"
     assert "src/core.py" in result["written"]
     info = yaml.safe_load((builder.change_dir / "reopened" / "TASK-001.1" / "reopen.yaml").read_text(encoding="utf-8"))
     assert info["restored"] == ["src/core.py"]
-    assert "back as the declaring gate found them (src/core.py)" in build_work_queue(tmp_path).ready[0].reason
+    assert "back as the declared gate found them (src/core.py)" in next_payload(tmp_path)[0]["instruction"]
 
 
 def test_an_altered_copy_refuses_the_reopen(tmp_path: Path, repo_root: Path):
     import hashlib
 
     from deltafuse.core.task_snapshot import snapshot_copy
-    from deltafuse.core.transitions import advance_change
 
     builder = _decomposed(tmp_path, repo_root)
     (tmp_path / "src").mkdir(parents=True, exist_ok=True)
     (tmp_path / "src" / "core.py").write_text("VALUE = 0\n", encoding="utf-8")
     _red(tmp_path, builder, WRONG_ORACLE)
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    advance_change(builder.change_dir, "declaring")
+    assert done(builder.change_dir)[0]["recorded"] == ["gate declared"]
     from deltafuse.core.receipts import content_digest
 
     copy = snapshot_copy(builder.change_dir, content_digest((tmp_path / "src" / "core.py").read_bytes()))
     assert copy.is_file()
     copy.write_text("VALUE = 99\n", encoding="utf-8")
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    assert done(builder.change_dir, blocked="wrong")[1] == 0
     with pytest.raises(DecideError, match="missing or altered"):
         apply_decision(builder.change_dir, status="reopened", task="TASK-001")
     assert builder.task_status() == "blocked"
@@ -256,7 +253,7 @@ def test_a_snapshot_copy_is_named_by_content_so_a_deep_path_stays_short(tmp_path
     change = tmp_path / "docs" / "changes" / "CHG-001-negative-amount"
     (change / "tasks").mkdir(parents=True)
     (change / "tasks" / "TASK-001.md").write_text(
-        f"---\nid: TASK-001\nstatus: declared\nallowed_paths: [{deep}]\n---\n", encoding="utf-8"
+        f"---\nid: TASK-001\nallowed_paths: [{deep}]\n---\n", encoding="utf-8"
     )
     written = record_declaring_snapshot(tmp_path, change)
     [(rel, digest)] = written.items()
@@ -276,7 +273,7 @@ def test_a_reopen_counts_only_for_the_task_of_its_own_change(tmp_path: Path, rep
     apply_decision(builder.change_dir, status="reopened", task="TASK-001", note="wrong oracle")
     other = tmp_path / "docs" / "changes" / "CHG-181"
     other.mkdir(parents=True)
-    (other / "change.yaml").write_text("id: CHG-181\nstatus: implementing\n", encoding="utf-8")
+    (other / "change.yaml").write_text("id: CHG-181\n", encoding="utf-8")
 
     assert reopened_red_path(tmp_path, "docs/changes/CHG-180/evidence/red/TASK-001.yaml")
     assert not reopened_red_path(tmp_path, "docs/changes/CHG-181/evidence/red/TASK-001.yaml")

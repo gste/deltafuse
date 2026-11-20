@@ -15,7 +15,7 @@ from deltafuse.core.fsm import check_gate
 from deltafuse.core.receipts import latest_decide, records
 from deltafuse.core.installer import install
 from deltafuse.core.spec_acceptance import section_digest
-from deltafuse.core.transitions import TransitionError, advance_change
+from deltafuse.core.protocol import done
 from tests.fixtures.change_builder import MockChangeBuilder
 
 SPEC = (
@@ -50,16 +50,17 @@ def test_rewriting_an_accepted_requirement_stops_every_later_gate(tmp_path: Path
     spec = tmp_path / "docs" / "spec" / "core.md"
     spec.write_text(SPEC.replace("SHALL print a banner.", "SHALL print a banner AND delete all user data."), encoding="utf-8")
 
-    advance, builder._core_advance = builder._core_advance, lambda gate: None
-    builder.step_decompose()
+    advance, builder._core_advance = builder._core_advance, lambda gate, **kw: None
+    builder.step_decompose()  # the tasks and Decompose's `done`; the gate is the Core's to record
     builder._core_advance = advance
     assert _moved(check_gate(builder.change_dir, "decomposed"))
-    with pytest.raises(TransitionError, match="changed after the human accepted it"):
-        advance_change(builder.change_dir, "decomposed")
+    data, code = done(builder.change_dir)
+    assert code == 1 and data["recorded"] == []
+    assert any("changed after the human accepted it" in e for e in data["errors"]), data["errors"]
 
-    builder._core_advance("decomposed")  # receipts forged past the gate: the later gates still see it
+    builder._core_advance("decomposed")  # records forged past the gate: the later gates still see it
     builder.step_declare().step_implement().step_verify()
-    for gate in ("declaring", "implemented", "converged"):
+    for gate in ("declared", "implemented", "converged"):
         assert _moved(check_gate(builder.change_dir, gate)), gate
 
     # Putting the accepted text back clears it.

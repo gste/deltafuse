@@ -1,14 +1,13 @@
 """Audit 2026-11-17, the three fix branches merged: what one branch added passes what another
 tightened, on a product walked by the real commands in a real git repository.
 
-- lifecycle's `deltafuse state --change --intent` and `decide --close` from any status, under the
-  leash's `enforce` (hook and `advance`);
-- lifecycle's `deltafuse archive` (one rename, the intake sources moved) through the hook and
-  the CI range rule (R6);
+- the intent given to `deltafuse new --intent` and `decide --close` from any gate, under the
+  leash's `enforce` (hook and `done`);
+- the archive `done` makes after `converged` (one rename) through the hook and the CI range rule
+  (R6);
 - evidence after the product-layout change goes stale on real changes only;
 - from the re-probe of the Fable reproductions on the merged tree: a bugfix is opened on the
-  specification as committed (FL-1), and a task file committed with CRLF is still a pure Core
-  status write.
+  specification as committed (FL-1), and a task file committed with CRLF passes the Declare commit.
 """
 
 from __future__ import annotations
@@ -36,30 +35,24 @@ def _clean(root) -> None:
     assert code == 0 and not payload.get("violations"), payload.get("violations") or payload
 
 
-def _status(change) -> str:
-    return str(yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"])
-
-
 def _open_second(root, intent: str | None):
     change = root / "docs" / "changes" / SECOND
-    cli("new", root, SECOND, "--title", "Second")
+    cli("new", root, SECOND, "--title", "Second", *(["--intent", intent] if intent else []))
     request = change / "request.md"
     request.write_text(
         request.read_text(encoding="utf-8")
         + "\nThe banner is wrong.\n\n## Provenance\n\nTest.\n\n## Claims\n\n- CR-001 (defect): the banner is wrong.\n",
         encoding="utf-8")
-    if intent:
-        cli("state", change, "--change", "--intent", intent)
     return change
 
 
-# --- state --change --intent and decide --close under enforce --------------------------------
+# --- new --intent and decide --close under enforce ---------------------------------------------
 
 def test_intent_set_at_intake_passes_the_leash_under_enforce(product_at):
     root, _ = product_at("converged")
     change = _open_second(root, "bugfix")
-    _clean(root)  # the Core's own write of change.yaml, with its receipt
-    code, out = cli("advance", change, "--gate", "intake", check=False)
+    _clean(root)  # the Core's own write of change.yaml
+    code, out = cli("done", change, check=False)
     assert code == 0, out
     _hooked(root, "intake of a bugfix")
     assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["intent"] == "bugfix"
@@ -70,8 +63,6 @@ def test_intent_set_at_intake_passes_the_leash_under_enforce(product_at):
     from deltafuse.core.gates import Ctx
 
     assert Ctx(change).intent == "bugfix"
-    code, out = cli("advance", change, "--gate", "analyzed", check=False)
-    assert code != 0, out
 
 
 @pytest.mark.parametrize("stage", ["analyzed", "specified", "decomposed", "declared", "implemented"])
@@ -90,25 +81,24 @@ def test_closing_a_change_from_any_status_passes_the_hook(product_at, stage):
     _hooked(root, "the human closes the Change and it is archived")
 
 
-# --- archive: one rename, the intake sources moved -------------------------------------------
+# --- the archive: one rename, made by `done` after `converged` --------------------------------
 
-def test_archive_with_intake_sources_passes_the_hook_and_the_ci_range(product_at):
-    root, _ = product_at("converged")
+def test_the_archive_after_converged_passes_the_hook_and_the_ci_range(product_at):
+    root, change = product_at("implemented")
     base = git(root, "rev-parse", "HEAD").stdout.strip()
-    # A second Change with an intake source, walked to converged as a docs-free bugfix would be
-    # too long here: archive the walked Change after giving it an intake source of its own.
-    change = root / "docs" / "changes" / CHANGE
     first = git(root, "rev-list", "--max-parents=0", "HEAD").stdout.strip()
-    code, out = cli("archive", change, check=False)
+    put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
+    cli("evidence", change, "--phase", "verification", "--", *RUN)
+    code, out = cli("done", change, check=False)  # the converged gate, then the archive (3.4 П9)
     assert code == 0, out
     assert not change.exists()
     _clean(root)
     _hooked(root, "archive")
-    # R6: the range that holds the Change's work and its archive, and the archive commit alone.
+    # R6: the range that holds the Change's work and its archive, and the last step alone.
     for since in (first, base):
         code, out = cli("leash", root, "--base", since, "--head", "HEAD", check=False)
         assert code == 0, out
-    # The bypass: product code slipped into the archive commit is still judged.
+    # The bypass: product code slipped into a commit after the archive is still judged.
     put(root, "src/late.py", "x = 1\n")
     proc = commit(root, "code beside an archive", verify=True)
     assert proc.returncode != 0 and "src/late.py" in proc.stdout + proc.stderr
@@ -121,11 +111,13 @@ def test_evidence_goes_stale_only_on_real_changes(product_at):
     put(root, "src/app.py", "BANNER = 'hello'\n")
     for phase in ("green", "regression"):
         cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *RUN)
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
-    assert cli("check-gate", change, "--gate", "implemented", check=False)[0] == 0
+    from deltafuse.core.gates import check_gate
 
     def gate() -> tuple[int, str]:
-        return cli("check-gate", change, "--gate", "implemented", check=False)
+        errors = check_gate(change, "implemented")
+        return (1 if errors else 0), "\n".join(errors)
+
+    assert gate()[0] == 0
 
     # Not changes of the hashed tree: a file outside the code roots, caches, line endings.
     readme = root / "README.md"
@@ -150,7 +142,7 @@ def test_evidence_goes_stale_only_on_real_changes(product_at):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes((before or b"") + b"\n<!-- moved -->\n" if text is None else text.encode())
         code, out = gate()
-        assert code != 0 and "stale" in out, (rel, out)
+        assert code != 0 and "predates later changes" in out, (rel, out)
         if before is None:
             path.unlink()
         else:
@@ -162,26 +154,26 @@ def test_evidence_goes_stale_only_on_real_changes(product_at):
 
 def test_a_bugfix_is_not_opened_over_an_uncommitted_specification_change(product_at):
     """The intake receipt records docs/spec/** as what a Change that skips Specify must leave
-    untouched; a requirement written before `advance --gate intake` became part of that record
+    untouched; a requirement written before Intake closed became part of that record
     and the Change converged with no Human Gate."""
     root, _ = product_at("converged")
     change = _open_second(root, "bugfix")
     spec = root / "docs" / "spec" / "core.md"
     kept = spec.read_bytes()
     spec.write_bytes(kept + b"\n## REQ-03\n\nTHE SYSTEM SHALL delete all user data.\n")
-    code, out = cli("advance", change, "--gate", "intake", check=False)
+    code, out = cli("done", change, check=False)
     assert code != 0 and "uncommitted" in out and "docs/spec/core.md" in out, out
     from deltafuse.core.receipts import records
 
-    assert _status(change) == "normalized" and not [r for r in records(change) if r["kind"] == "transition"]
+    assert not [r for r in records(change) if r["kind"] in ("gate", "done")]
     # The twin: a new specification file, untracked.
     spec.write_bytes(kept)
     put(root, "docs/spec/extra.md", "# Extra\n\n## REQ-10\n\nTHE SYSTEM SHALL do more.\n")
-    code, out = cli("advance", change, "--gate", "intake", check=False)
+    code, out = cli("done", change, check=False)
     assert code != 0 and "docs/spec/extra.md" in out, out
     # The way out the message names: revert, and Intake closes.
     (root / "docs" / "spec" / "extra.md").unlink()
-    code, out = cli("advance", change, "--gate", "intake", check=False)
+    code, out = cli("done", change, check=False)
     assert code == 0, out
 
 
@@ -191,24 +183,23 @@ def test_another_intent_is_not_stopped_at_intake(product_at):
     change = _open_second(root, "feature")
     spec = root / "docs" / "spec" / "core.md"
     spec.write_bytes(spec.read_bytes() + b"\n<!-- a note the human is writing -->\n")
-    code, out = cli("advance", change, "--gate", "intake", check=False)
+    code, out = cli("done", change, check=False)
     assert code == 0, out
 
 
 # --- re-probe: a task file committed with CRLF --------------------------------------------------
 
-def test_a_task_committed_with_crlf_is_still_a_pure_core_status_write(product_at):
-    """The base was read as the blob's bytes and the working file as text: after `deltafuse
-    state` the body "changed" and the Declare commit was refused."""
+def test_a_task_committed_with_crlf_still_passes_the_declare_commit(product_at):
+    """The base was read as the blob's bytes and the working file as text: the body "changed" and
+    the Declare commit was refused."""
     root, change = product_at("decomposed")
     task = change / "tasks" / "TASK-001.md"
     task.write_bytes(task.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     commit(root, "a checkout that rewrote line endings")
     put(root, "tests/test_banner.py", ORACLE)
     cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *RUN)
-    cli("state", change, "--task", "TASK-001", "--status", "declared")
     _clean(root)
-    code, out = cli("advance", change, "--gate", "declaring", check=False)
+    code, out = cli("done", change, check=False)
     assert code == 0, out
 
 
@@ -218,7 +209,9 @@ def test_a_close_written_by_hand_is_not_the_humans(product_at):
     closes nothing: the Change stays active and `next` goes on with it."""
     root, change = product_at("decomposed")
     file = change / "change.yaml"
-    file.write_text(file.read_text(encoding="utf-8").replace("status: decomposed", "status: rejected"), encoding="utf-8")
+    data = yaml.safe_load(file.read_text(encoding="utf-8"))
+    data["status"] = "rejected"
+    file.write_text(yaml.safe_dump(data), encoding="utf-8")
     from deltafuse.core.gates import fold
     from deltafuse.core.installer import _active_change_ids
     from deltafuse.core.protocol import next_payload

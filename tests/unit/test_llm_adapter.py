@@ -15,7 +15,9 @@ def test_canonical_skills_bind_worker_to_llm(repo_root: Path):
             # Audit 3 (A-11, B-7): the human's verdict applies `specified`; Specify runs no advance.
             assert "--gate specified`" not in text and "Do not run `advance` in Specify" in text
         else:
-            assert f"--gate {spec['gate']}" in text, f"{step}: missing --gate {spec['gate']}"
+            # The skills still name the 3.3 gate and command until step 7 of 3.4 П9 rewrites them.
+            gate = {"declared": "declaring"}.get(spec["gate"], spec["gate"])
+            assert f"--gate {gate}" in text, f"{step}: missing --gate {gate}"
         assert "Recommend /" not in text, f"{step}: still recommends a slash command"
 
 

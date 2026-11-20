@@ -279,7 +279,7 @@ def reopen_task(
     ref-m01-352 (2026-10-08): the Worker declared a Red test no code could pass, found it in
     Implement and blocked the task. Reopening archives the task's evidence under
     `reopened/<task>.<n>/` (the frozen oracle goes with its Red record), puts its product files back
-    as the declaring gate found them, and records the verdict with `void_from: declared` (3.4 П9,
+    as the declared gate found them, and records the verdict with `void_from: declared` (3.4 П9,
     section 3.5): `declared` and every later gate are recorded again, the task declared first.
     `note` is what the human passes on.
     """
@@ -307,7 +307,7 @@ def reopen_task(
             [(change_dir / "evidence" / phase / f"{task_id}.yaml", f"{phase}.yaml") for phase in EVIDENCE_PHASES],
             pairs,
         )
-        # The task's product files go back to the declaring gate's copies: the corrected oracle
+        # The task's product files go back to the declared gate's copies: the corrected oracle
         # must fail on code this task has not yet changed (ref-m04-363-2).
         restored = apply_restore(product_root, plan)
         info = {

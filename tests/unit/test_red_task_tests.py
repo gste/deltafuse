@@ -14,7 +14,6 @@ import pytest
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import TransitionError, set_artifact_status
 from tests.fixtures.change_builder import MockChangeBuilder
 
 HEADER = "import sys\nsys.path.insert(0, 'src')\nfrom calc import add\n"
@@ -45,13 +44,8 @@ def _red(builder: MockChangeBuilder, argv: list[str], paths: list[str] | None):
 
 
 def _declaring_errors(builder: MockChangeBuilder) -> list[str]:
-    """What stops the task at Declare: `state --status declared` (audit 3, A-13: it now refuses a
-    Red the declaring gate would refuse, with the same reason), then the gate itself."""
-    try:
-        set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    except TransitionError as ex:
-        return [str(ex), *check_gate(builder.change_dir, "declaring")]
-    return check_gate(builder.change_dir, "declaring")
+    """What stops the task at Declare: the declared gate (3.4 П9: the Red record is the declaration)."""
+    return check_gate(builder.change_dir, "declared")
 
 
 def test_a_failure_of_another_test_is_not_the_tasks_red(tmp_path: Path, repo_root: Path):
@@ -194,8 +188,7 @@ def test_a_committed_red_test_is_frozen(tmp_path: Path, repo_root: Path):
     frozen = red.payload.get("red_oracle_tests") or {}
     assert [(t["path"], t["test"]) for t in frozen.get("tests", [])] == [("tests/test_add.py", "test_add")]
 
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     test_file.write_text(HEADER + "\ndef test_add():\n    assert add(1, 2) == 0\n", encoding="utf-8")
     green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=_pytest("tests/test_add.py"))
     assert not green.authentic

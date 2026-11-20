@@ -7,7 +7,7 @@ from pathlib import Path
 from deltafuse.cli import main
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue, select_next
+from deltafuse.core.protocol import next_payload
 from tests.fixtures.change_builder import MockChangeBuilder
 from tests.unit.test_queue import _write_proposed_dec
 
@@ -17,7 +17,6 @@ def test_decide_accepts_decision_and_unblocks(tmp_path: Path, repo_root: Path, c
     builder = MockChangeBuilder(tmp_path, change_id="CHG-071", title="Decide").step_intake()
     # Real flow: a Change reaches blocked-on-decision only after the intake gate.
     builder._core_advance("intake")
-    builder._update_change_yaml({"status": "blocked-on-decision"})
     dec = _write_proposed_dec(tmp_path, "CHG-071")
     rel = str(builder.change_dir)
     ret = main(["decide", rel, "--decision", "DEC-0001", "--status", "accepted"])
@@ -26,15 +25,13 @@ def test_decide_accepts_decision_and_unblocks(tmp_path: Path, repo_root: Path, c
     assert "accepted" in out
     meta, _ = parse_frontmatter(dec.read_text(encoding="utf-8"))
     assert meta["status"] == "accepted"
-    selected = select_next(build_work_queue(tmp_path))
-    assert selected is not None
-    assert selected.skill == "analyze"
+    selected = next_payload(tmp_path)[0]
+    assert selected["halt"] is None and selected["skill"] == "analyze"
 
 
 def test_decide_does_not_run_from_next(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-072", title="No auto").step_intake()
-    builder._update_change_yaml({"status": "blocked-on-decision"})
     dec = _write_proposed_dec(tmp_path, "CHG-072")
     before = dec.read_text(encoding="utf-8")
     assert main(["next", str(tmp_path)]) == 1
@@ -90,7 +87,6 @@ def test_hand_written_spec_accepted_does_not_close_specified(tmp_path: Path, rep
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
-    builder._update_change_yaml({"status": "specified"})
     from deltafuse.core.fsm import check_gate
 
     errs = check_gate(builder.change_dir, "specified")
@@ -117,16 +113,19 @@ def _spec_proposed(tmp_path: Path, repo_root: Path, change_id: str, delta_status
 
 
 def _change_status(builder) -> str:
-    import yaml
+    """Where the Change stands: its last recorded gate (3.4 П9 - no status is stored)."""
+    from deltafuse.core.gates import fold
 
-    return yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))["status"]
+    return str(fold(builder.change_dir).last_gate)
 
 
 def test_decide_spec_accepted_applies_the_transition_with_a_receipt(tmp_path: Path, repo_root: Path):
     """decide --spec used to write 'specified' into change.yaml itself: no
     transition receipt, so the chain replay refused every later Core command and
-    no step existed to repair it. The verdict now goes through advance_change."""
-    from deltafuse.core.transitions import receipt_chain_errors
+    no step existed to repair it. 3.4 П9: the verdict, then the gate it lets through, recorded by the
+    same loop `done` runs."""
+    from deltafuse.core.fsm import check_gate
+    from deltafuse.core.gates import fold
     from tests.fixtures.change_builder import flat_records
 
     builder = _spec_proposed(tmp_path, repo_root, "CHG-076", "proposed")
@@ -135,11 +134,11 @@ def test_decide_spec_accepted_applies_the_transition_with_a_receipt(tmp_path: Pa
     # 3.4 П9: the verdict, then the gate it lets through, recorded by the human's act.
     rows = flat_records(builder.change_dir)
     verdict = [r for r in rows if r.get("kind") == "decide"][-1]
-    last = [r for r in rows if r.get("kind") == "transition"][-1]
+    last = [r for r in rows if r.get("kind") == "gate"][-1]
     assert (verdict["verdict"], verdict["status"]) == ("spec", "accepted")
     assert last["gate"] == "specified" and last["by"] == "human" and last["seq"] > verdict["seq"]
-    assert receipt_chain_errors(tmp_path, builder.change_dir) == []
-    assert main(["check-gate", str(builder.change_dir), "--gate", "specified"]) == 0
+    assert fold(builder.change_dir).chain_errors == []
+    assert check_gate(builder.change_dir, "specified") == []
 
 
 def test_advance_from_proposed_still_needs_the_spec_receipt(tmp_path: Path, repo_root: Path, capsys):
@@ -147,9 +146,9 @@ def test_advance_from_proposed_still_needs_the_spec_receipt(tmp_path: Path, repo
     the Worker skip the Human Gate: a hand-accepted spec-delta without decide's
     receipt still fails the gate, and the status does not move."""
     builder = _spec_proposed(tmp_path, repo_root, "CHG-077", "accepted")
-    assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
-    _, err = capsys.readouterr()
-    assert "waits for the human's verdict" in err  # 3.4 П9: the hand-set field is no verdict
+    assert main(["done", str(builder.change_dir)]) == 1
+    out, err = capsys.readouterr()
+    assert "waits for the human's verdict" in out + err  # 3.4 П9: the hand-set field is no verdict
     from deltafuse.core.gates import fold
 
     assert fold(builder.change_dir).held.get("specified") is None
@@ -164,7 +163,9 @@ def _analyzed_with_delta(tmp_path: Path, repo_root: Path, change_id: str, delta:
 
 
 def _propose(builder) -> int:
-    return main(["state", str(builder.change_dir), "--change", "--status", "specification-proposed"])
+    """3.4 П9: the Worker says `done` for its slice; the specification reaches the human only once
+    the delta passes the machine checks (`specified.delta`)."""
+    return main(["done", str(builder.change_dir)])
 
 
 def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path, repo_root: Path, capsys):
@@ -177,8 +178,8 @@ def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path
         tmp_path / "a", repo_root, "CHG-078", "change: CHG-078\nstatus: proposed\n\n# Spec\n"
     )
     assert _propose(no_delimiters) == 1
-    _, err = capsys.readouterr()
-    assert "not ready for the Human Gate" in err and "frontmatter" in err
+    out, err = capsys.readouterr()
+    assert "frontmatter" in out + err and "halt:" not in out
     assert _change_status(no_delimiters) == "analyzed"
 
     missing_ops = _analyzed_with_delta(
@@ -186,8 +187,8 @@ def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path
         "---\nchange: CHG-079\nstatus: proposed\nslices: [SLICE-01]\n---\n\n# Spec\n",
     )
     assert _propose(missing_ops) == 1
-    _, err = capsys.readouterr()
-    assert "'added' is a required property" in err
+    out, err = capsys.readouterr()
+    assert "'added' is a required property" in out + err and "halt:" not in out
     assert _change_status(missing_ops) == "analyzed"
 
 
@@ -205,7 +206,7 @@ def test_proposing_a_self_accepted_spec_delta_is_refused(tmp_path: Path, repo_ro
     capsys.readouterr()
     errs = check_gate(builder.change_dir, "specified")
     assert any("specified.verdict" in e for e in errs), errs
-    assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
+    assert main(["done", str(builder.change_dir)]) == 1  # nothing more to record: the human's turn
 
 
 def test_decide_spec_checks_before_it_records_an_acceptance(
@@ -268,9 +269,9 @@ def test_worker_cannot_advance_a_proposed_spec_past_the_human(tmp_path: Path, re
     Human Gate skipped. Leaving specification-proposed needs the human's
     accepted verdict, recorded by decide."""
     builder = _spec_proposed(tmp_path, repo_root, "CHG-082", "proposed")
-    assert main(["advance", str(builder.change_dir), "--gate", "specified"]) == 1
-    _, err = capsys.readouterr()
-    assert "waits for the human's verdict" in err
+    assert main(["done", str(builder.change_dir)]) == 1
+    out, err = capsys.readouterr()
+    assert "waits for the human's verdict" in out + err
     from deltafuse.core.gates import fold
 
     assert fold(builder.change_dir).current == "specified"

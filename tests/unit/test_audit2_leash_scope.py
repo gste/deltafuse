@@ -5,12 +5,19 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
     CHANGE, cli, commit, leash, product_at, put, walk,
 )
 
-OLD = f"docs/changes/{CHANGE}"
 NEW = "docs/changes/CHG-702-second"
+
+
+def _old(root):
+    """The converged CHG-701: `done` closed it to the archive (3.4 П9) - (its directory, relative)."""
+    [old] = (root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")
+    return old, old.relative_to(root).as_posix()
 
 
 def _second_change(root):
@@ -30,7 +37,8 @@ def test_control_the_new_changes_own_request_is_inside_its_envelope(product_at):
 def test_an_envelope_does_not_cover_another_changes_files(product_at):
     """FW-11: `docs/changes/*/request.md` of CHG-702's intake covered the converged CHG-701's request
     and change.yaml."""
-    root, old = product_at("converged")
+    root, _ = product_at("converged")
+    old, OLD = _old(root)
     _second_change(root)
     (old / "request.md").write_text("# rewritten history\n", encoding="utf-8")
     change_yaml = old / "change.yaml"
@@ -57,9 +65,9 @@ def test_a_star_in_a_change_glob_is_one_segment(product_at):
 def test_next_names_the_changes_own_directory(product_at):
     root, _ = product_at("converged")
     _second_change(root)
-    # The converged CHG-701 is still in docs/changes/ (its close is a Worker's `done`, picked first by
-    # id), so the second Change's envelope is asked of it directly (3.4 П9: `write` is the envelope).
-    _, out = cli("next", root / NEW, "--json")
+    # The converged CHG-701 is in the archive; `next` names the second Change (3.4 П9: `write` is
+    # its envelope).
+    _, out = cli("next", root, "--json")
     data = json.loads(out)
     assert data["change"] == "CHG-702-second"
     assert data["write"], data
@@ -69,7 +77,8 @@ def test_next_names_the_changes_own_directory(product_at):
 def test_a_converged_changes_verify_envelope_is_closed(product_at):
     """FW-11: the chain put the last step's envelope back for a Change that converged before the
     base, so its verification.md and coverage.yaml stayed writable for good."""
-    root, old = product_at("converged")
+    root, _ = product_at("converged")
+    old, OLD = _old(root)
     (old / "verification.md").write_text(
         "# Change Verification\n\n- Outcome: `converged`\n\nrewritten after convergence\n", encoding="utf-8")
     put(root, f"{OLD}/evidence/verification/run.yaml", "junk: 1\n")
@@ -83,7 +92,8 @@ def test_a_converged_changes_verify_envelope_is_closed(product_at):
 def test_a_converged_changes_other_files_are_closed_too(product_at):
     """The twin: files no step envelope of the converged Change names, with no other Change ready -
     an uncovered Change file was a violation only while some envelope was open."""
-    root, old = product_at("converged")
+    root, _ = product_at("converged")
+    old, OLD = _old(root)
     (old / "request.md").write_text("# rewritten request\n", encoding="utf-8")
     put(root, f"{OLD}/notes/stash.py", "x = 1\n")
     code, data = leash(root)
@@ -95,10 +105,9 @@ def test_the_step_that_converged_inside_the_range_is_still_judged_by_its_envelop
     root, change = product_at("implemented")
     import sys
 
-    put(root, f"{OLD}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
+    put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
     cli("evidence", change, "--phase", "verification", "--", sys.executable, "tests/test_banner.py")
-    cli("state", change, "--task", "TASK-001", "--status", "verified")
-    cli("advance", change, "--gate", "converged")
+    cli("done", change)  # the converged gate; the Change goes to the archive
     code, data = leash(root)
     assert code == 0 and data["violations"] == [], data
     assert commit(root, "verify", verify=True).returncode == 0

@@ -107,7 +107,7 @@ def test_a_module_file_is_a_product_file(tmp_path: Path, repo_root: Path):
 def test_next_json_implement_envelope_names_the_module(tmp_path: Path, repo_root: Path, capsys):
     builder = _module_product(tmp_path, repo_root, ["svc/src/**"])
     builder.step_decompose(tasks=[MODULE_TASK]).step_declare()
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     assert main(["next", str(tmp_path), "--json"]) == 0
     data = json.loads(capsys.readouterr()[0])
     # 3.4 П9: `read`/`write` of the answer are the step's envelope.

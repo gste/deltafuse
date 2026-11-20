@@ -6,7 +6,7 @@ from deltafuse.cli import main
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import exit_code, next_payload
-from tests.fixtures.change_builder import MockChangeBuilder, record
+from tests.fixtures.change_builder import MockChangeBuilder
 
 
 def _set_slice_status(change_dir: Path, slice_id: str, status: str) -> None:
@@ -27,8 +27,8 @@ def _specify_answer(change_dir: Path):
 
 
 def _specified(builder: MockChangeBuilder, slice_id: str) -> None:
-    """The slice's `done` as the П1 journal holds it (the fold reads it as the Specify bit)."""
-    record(builder.change_dir, builder.change_id, "state", {"artifact": "slice", "id": slice_id, "to": "specified"})
+    """The slice's `done` record: the Specify bit."""
+    builder.done_bit("specify", slice_id)
 
 
 def test_next_specify_pass_names_first_slice(tmp_path: Path, repo_root: Path):
@@ -112,14 +112,13 @@ def test_next_specify_json_omits_spec_tree(tmp_path: Path, repo_root: Path, caps
 
 
 def test_next_specify_close_when_slices_specified(tmp_path: Path, repo_root: Path):
-    """Every slice's Specify recorded (its bit; on the П1 storage a slice `state` record - a status
-    set by hand in the slice file is no bit), and no spec delta: the machine checks name it."""
+    """Every slice's Specify recorded (its `done` bit - a status set by hand in the slice file is no
+    bit), and no spec delta: the machine checks name it."""
     builder = _analyzed(tmp_path, repo_root, "CHG-074", "Specify close")
     _set_slice_status(builder.change_dir, "SLICE-01", "specified")
     data, _ = next_payload(tmp_path)
     assert data["requirement"]["id"] == "specified.slice"  # the hand-set status records nothing
-    record(builder.change_dir, builder.change_id, "state",
-           {"artifact": "slice", "id": "SLICE-01", "from": "draft", "to": "specified"})
+    builder.done_bit("specify", "SLICE-01")
     data, _ = next_payload(tmp_path)
     assert data["skill"] == "specify"
     assert data["requirement"]["id"] == "specified.delta"
@@ -132,6 +131,6 @@ def test_next_human_specify_slice_skips_specified_gate(tmp_path: Path, repo_root
     out, _ = capsys.readouterr()
     assert ret == 0
     assert "requirement: specified.slice (worker) unit SLICE-01" in out
-    assert "advance" not in out
+    assert "advance" not in out and "deltafuse done" in out
     assert "read: docs/spec/**" not in out
     assert "docs/spec/core.md" in out

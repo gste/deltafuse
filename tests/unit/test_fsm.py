@@ -5,9 +5,6 @@ import yaml
 from deltafuse.core.fsm import (
     validate_change_package,
     check_gate,
-    can_transition,
-    missing_analyze_artifacts,
-    VALID_CHANGE_STATUSES,
 )
 from deltafuse.core.evidence import write_stamped_evidence
 from deltafuse.core.installer import install
@@ -52,45 +49,6 @@ def test_check_gate_lifecycle(tmp_path: Path, repo_root: Path):
 
     assert check_gate(change_dir, "intake") == []
     assert len(check_gate(change_dir, "analyzed")) > 0
-
-
-def test_fsm_canonical_statuses_and_transitions():
-    assert len(VALID_CHANGE_STATUSES) == 18
-    assert "specification-proposed" in VALID_CHANGE_STATUSES
-    assert "blocked-on-decision" in VALID_CHANGE_STATUSES
-
-    # Canonical transitions
-    assert can_transition("normalized", "analyzing")
-    assert can_transition("analyzing", "blocked-on-decision")
-    assert can_transition("blocked-on-decision", "analyzing")
-    assert can_transition("analyzing", "analyzed")
-    assert can_transition("analyzed", "specification-proposed")
-    # The bug path is analyzed -> decomposed (00c9160). The older shortcut
-    # analyzed -> declaring stayed in the table with no command able to take
-    # it, and it made `declared` reachable without decompose (removed
-    # 2026-09-23).
-    assert can_transition("analyzed", "decomposed")
-    assert not can_transition("analyzed", "declaring")
-    assert can_transition("specification-proposed", "specified")
-    assert can_transition("specified", "decomposed")
-    assert can_transition("decomposed", "declaring")
-    assert can_transition("declaring", "declared")
-    assert can_transition("declared", "implementing")
-    assert can_transition("implementing", "implemented")
-    assert can_transition("implemented", "verifying")
-    assert can_transition("verifying", "converged")
-    assert can_transition("converged", "archived")
-
-    # Terminal transitions
-    assert can_transition("normalized", "rejected")
-    assert can_transition("normalized", "duplicate")
-    assert can_transition("declaring", "not-reproduced")
-
-    # Forbidden transitions
-    assert not can_transition("normalized", "converged")
-    assert not can_transition("decomposed", "converged")
-    assert not can_transition("archived", "analyzing")
-    assert not can_transition("rejected", "normalized")
 
 
 def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
@@ -427,7 +385,7 @@ def test_targeting_from_analyzed_skips_specify(tmp_path: Path, repo_root: Path):
         .step_declare()
     )
     assert not (builder.change_dir / "spec-delta.md").is_file()
-    assert check_gate(builder.change_dir, "declaring") == []
+    assert check_gate(builder.change_dir, "declared") == []
 
 
 def test_targeting_accepts_already_green(tmp_path: Path, repo_root: Path):
@@ -455,7 +413,7 @@ def test_targeting_accepts_already_green(tmp_path: Path, repo_root: Path):
         tmp_path,
     )
     # 3.4 П9: the Red stands; the task still promises a delta, which the human settles.
-    errors = check_gate(builder.change_dir, "declaring")
+    errors = check_gate(builder.change_dir, "declared")
     assert len(errors) == 1 and "declared.contradiction (TASK-001)" in errors[0], errors
 
 
@@ -468,7 +426,6 @@ def test_already_green_red_cannot_carry_the_implemented_gate(
     import sys
 
     from deltafuse.core.evidence import run_evidence
-    from deltafuse.core.transitions import set_artifact_status
 
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
@@ -494,11 +451,10 @@ def test_already_green_red_cannot_carry_the_implemented_gate(
         changed_paths=["tests/test_task-001.py"],
     )
     assert red.payload["result"] == "already-green"
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     # Declare's own gate accepts the observation - a legal Declare outcome (docs/workflow.md), just
     # a stopping one: 3.4 П9 names the stop, the human's contradiction to settle.
-    errors = check_gate(builder.change_dir, "declaring")
+    errors = check_gate(builder.change_dir, "declared")
     assert len(errors) == 1 and "declared.contradiction (TASK-001)" in errors[0], errors
 
     run_evidence(
@@ -515,8 +471,6 @@ def test_already_green_red_cannot_carry_the_implemented_gate(
         argv=argv,
         changed_paths=["tests/test_task-001.py"],
     )
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
-
     errors = check_gate(builder.change_dir, "implemented")
     assert any("already-green" in e for e in errors), errors
 
@@ -573,7 +527,7 @@ def test_targeting_rejects_import_error_red(tmp_path: Path, repo_root: Path):
     red["failure_category"] = "import-error"
     red["summary"] = "ModuleNotFoundError"
     write_stamped_evidence(red_file, red, tmp_path)
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("behavioral-mismatch" in e for e in errs)
 
 
@@ -597,7 +551,7 @@ def test_targeting_rejects_private_red_test(tmp_path: Path, repo_root: Path):
     red = yaml.safe_load(red_file.read_text(encoding="utf-8"))
     red["changed_paths"] = ["tests/test_task-001.py"]
     write_stamped_evidence(red_file, red, tmp_path)
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("private symbols" in e for e in errs)
 
 
@@ -797,7 +751,7 @@ def test_targeting_rejects_src_in_red_changed_paths(tmp_path: Path, repo_root: P
     red = yaml.safe_load(red_file.read_text(encoding="utf-8"))
     red["changed_paths"] = ["src/core.py"]
     write_stamped_evidence(red_file, red, tmp_path)
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("outside the phase contract" in e and "src/core.py" in e for e in errs)
 
 
@@ -826,21 +780,21 @@ def test_declare_may_write_the_stub_its_task_declared(tmp_path: Path, repo_root:
     red["changed_paths"] = [stub, "tests/test_task-001.py"]
     write_stamped_evidence(red_file, red, tmp_path)
 
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert not any("outside the phase contract" in e for e in errs), errs
 
     # The declaration is what widens it: a product path the task did not declare
     # is still refused, and so is a path it forbids.
     red["changed_paths"] = [stub, "src/app/other.py"]
     write_stamped_evidence(red_file, red, tmp_path)
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("outside the phase contract" in e and "src/app/other.py" in e for e in errs)
 
     meta["forbidden_paths"] = [stub]
     task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
     red["changed_paths"] = [stub]
     write_stamped_evidence(red_file, red, tmp_path)
-    errs = check_gate(builder.change_dir, "declaring")
+    errs = check_gate(builder.change_dir, "declared")
     assert any("forbidden_paths" in e and stub in e for e in errs)
 
 
@@ -852,7 +806,6 @@ def test_analyzed_still_requires_routing_slices_coverage(tmp_path: Path, repo_ro
     errs = check_gate(builder.change_dir, "analyzed")
     assert any("routing.yaml is missing" in e for e in errs)
     builder.step_analyze()
-    assert missing_analyze_artifacts(builder.change_dir) == []
     assert check_gate(builder.change_dir, "analyzed") == []
 
 
@@ -868,8 +821,6 @@ def test_analyze_gate_waits_for_the_full_set(tmp_path: Path, repo_root: Path):
     for slice_file in slices.glob("*.md"):
         slice_file.unlink()
     slices.rmdir()
-    assert "routing.yaml" not in missing_analyze_artifacts(builder.change_dir)
-    assert missing_analyze_artifacts(builder.change_dir) == ["slices/", "coverage.yaml"]
     errs = check_gate(builder.change_dir, "analyzed")
     assert any("analyzed.slices (system.core)" in e for e in errs), errs
     assert any("coverage cannot be derived" in e for e in errs), errs
@@ -886,7 +837,6 @@ def test_analyze_one_step_closes_analyzed(tmp_path: Path, repo_root: Path):
         .step_intake()
         .step_analyze()
     )
-    assert missing_analyze_artifacts(builder.change_dir) == []
     assert check_gate(builder.change_dir, "analyzed") == []
 
 
@@ -983,7 +933,7 @@ def test_docs_route_targets_spec_without_src(tmp_path: Path, repo_root: Path):
     )
     assert check_gate(builder.change_dir, "specified") == []
     builder.step_decompose().step_declare()
-    assert check_gate(builder.change_dir, "declaring") == []
+    assert check_gate(builder.change_dir, "declared") == []
     red = yaml.safe_load((builder.change_dir / "evidence" / "red" / "TASK-001.yaml").read_text(encoding="utf-8"))
     assert red["changed_paths"] == ["docs/spec/core.md"]
     assert not (tmp_path / "src" / "ratelimit" / "limiter.py").exists()
@@ -1043,7 +993,7 @@ def test_ops_route_writes_ops_files_not_src(tmp_path: Path, repo_root: Path):
     )
     assert check_gate(builder.change_dir, "specified") == []
     builder.step_decompose().step_declare()
-    assert check_gate(builder.change_dir, "declaring") == []
+    assert check_gate(builder.change_dir, "declared") == []
     builder.step_implement()
     assert check_gate(builder.change_dir, "implemented") == []
     green = yaml.safe_load((builder.change_dir / "evidence" / "green" / "TASK-001.yaml").read_text(encoding="utf-8"))
@@ -1269,19 +1219,19 @@ def test_declaring_gate_needs_every_task_declared(tmp_path: Path, repo_root: Pat
     closed with one task of three declared; the others could no longer be
     declared."""
     builder = _two_tasks(tmp_path, repo_root, "CHG-703").step_declare("TASK-001")
-    errors = check_gate(builder.change_dir, "declaring")
+    errors = check_gate(builder.change_dir, "declared")
     assert any("declared.red (TASK-002)" in e for e in errors), errors
     assert not any("TASK-001" in e for e in errors), errors
 
     builder.step_declare("TASK-002")
-    assert not any("TASK-00" in e for e in check_gate(builder.change_dir, "declaring"))
+    assert not any("TASK-00" in e for e in check_gate(builder.change_dir, "declared"))
 
 
 def test_declaring_gate_skips_cancelled_tasks(tmp_path: Path, repo_root: Path):
     builder = _two_tasks(tmp_path, repo_root, "CHG-704").step_declare("TASK-001")
     # Cancelled as the human cancels it: a status set by hand is no longer skipped (FL-3).
     builder.close_task("TASK-002", "cancelled")
-    assert not any("TASK-002" in e for e in check_gate(builder.change_dir, "declaring"))
+    assert not any("TASK-002" in e for e in check_gate(builder.change_dir, "declared"))
 
 
 def test_implemented_gate_needs_every_task_implemented(tmp_path: Path, repo_root: Path):

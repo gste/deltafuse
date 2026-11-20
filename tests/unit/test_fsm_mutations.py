@@ -37,7 +37,7 @@ def test_mutation_t1_green_evidence_in_red_folder_rejected(tmp_path: Path):
 
     errs = validate_change_package(builder.change_dir)
     assert any("phase mismatch" in e for e in errs)
-    gate_errs = check_gate(builder.change_dir, "declaring")
+    gate_errs = check_gate(builder.change_dir, "declared")
     assert any("phase mismatch" in e for e in gate_errs)
 
 
@@ -230,7 +230,7 @@ def test_mutation_t8_rearchive_collision_fails(tmp_path: Path, repo_root: Path):
         .step_verify()
     )
     # First archive succeeds
-    archived_dir = archive_change(builder.change_dir, repo_root=tmp_path)
+    archived_dir = archive_change(builder.change_dir)
     assert archived_dir.is_dir()
 
     # Recreate the same change directory: its journal went to the archive with
@@ -243,7 +243,7 @@ def test_mutation_t8_rearchive_collision_fails(tmp_path: Path, repo_root: Path):
         .step_verify()
     )
     with pytest.raises(ArchivalError) as exc_info:
-        archive_change(builder2.change_dir, repo_root=tmp_path)
+        archive_change(builder2.change_dir)
 
     assert "Overwriting historical archive records is strictly prohibited" in str(exc_info.value)
     # Ensure original archive wasn't wiped
