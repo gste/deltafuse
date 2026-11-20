@@ -94,6 +94,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `decomposed.bounds` | worker | - | the tasks' paths inside their slices' bounds |
 | `decomposed.ownership` | worker | - | the tasks' paths in the primary capabilities' code |
 | `decomposed.done` | worker | - | `done` of Decompose (bit) |
+| `decomposed.plan` | human | - | the human accepted this write set (`plan` in workflow.human_gates) |
 | `decomposed.phase` | worker | - | the decompose step changed only what it writes |
 | `decomposed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 

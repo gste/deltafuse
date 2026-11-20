@@ -46,11 +46,13 @@ def test_gates_are_the_lifecycle_in_order():
 
 
 def test_the_steps_bit_stands_last_in_its_gate():
-    """Last of the gate's own requirements; only the write leash's (3.4 П2) come after it."""
+    """Last of the gate's own Worker requirements; only the write leash's and the human's plan (3.4 П2)
+    come after it - the plan is put in front of the human once the Worker says Decompose is done."""
     for gate, rid in (("intake", "intake.done"), ("decomposed", "decomposed.done")):
-        own = [r for r in gates.TABLE[gate] if not r.id.endswith(gates.LEASH_REQUIREMENTS)]
+        own = [r for r in gates.TABLE[gate] if not r.id.endswith(gates.LEASH_REQUIREMENTS) and r.id != "decomposed.plan"]
         assert own[-1].id == rid and own[-1].bit
-        assert all(r.id.endswith(gates.LEASH_REQUIREMENTS) for r in gates.TABLE[gate][len(own):])
+        assert all(r.id.endswith(gates.LEASH_REQUIREMENTS) or r.id == "decomposed.plan"
+                   for r in gates.TABLE[gate][len(own):])
     assert {req.id for req in gates.requirements() if req.bit} == {
         "intake.done", "analyzed.gap", "specified.slice", "decomposed.done"
     }

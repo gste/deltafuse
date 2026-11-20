@@ -190,6 +190,8 @@ def _choice(choice_id: str, label: str, command: str | None) -> dict[str, Any]:
 _PROMPTS = {
     "decision": "A Decision is a Human Gate. Present these choices and wait. Do not pick.",
     "spec": "Specification accept is a Human Gate. Present these choices and wait. Do not pick.",
+    "plan": "The plan (what the Change may change) is a Human Gate. Present it and these choices, and wait. "
+    "Do not pick.",
     "blocked": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. "
     "Do not pick, do not auto-accept Decisions or merge.",
 }
@@ -207,7 +209,7 @@ def build_halt(sel: Selection, product_root: Path) -> dict[str, Any]:
     reason = outcome.instruction + (": " + "; ".join(outcome.errors) if outcome.errors and kind == "blocked"
                                     and outcome.errors[0] not in outcome.instruction else "")
     prompt = f"{_PROMPTS.get(kind, _PROMPTS['blocked'])} {reason}".strip()
-    if kind in ("decision", "spec") or any(c["command"] for c in choices):
+    if kind in ("decision", "spec", "plan") or any(c["command"] for c in choices):
         return _human_gate_halt(kind, prompt, choices, product_root)
     return {"kind": kind, "prompt": prompt, "choices": choices}
 

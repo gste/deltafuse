@@ -57,7 +57,7 @@ STEP_GATE: dict[str, str] = {step: gate for gate, step in GATE_STEP.items()}
 OWNERS = ("worker", "human", "core")
 UNITS = (None, "capability", "slice", "task")
 # The halt kinds of contract v1 a human requirement stops with.
-HALT_KINDS = ("decision", "spec", "blocked", "done")
+HALT_KINDS = ("decision", "spec", "plan", "blocked", "done")
 
 
 
@@ -171,7 +171,7 @@ class Fold:
 
 
 # The gate a verdict stands on: a later verdict that voids from it or an earlier gate drops it.
-_VERDICT_GATE = {"spec": "specified"}
+_VERDICT_GATE = {"spec": "specified", "plan": "decomposed"}
 
 
 def void_from_of(row: dict[str, Any]) -> str | None:
@@ -865,7 +865,7 @@ def _spec_requirement(gate: str) -> Callable[[Ctx], Outcome | None]:
 
 def _decomposed_tasks(ctx: Ctx) -> Outcome | None:
     if not ctx.tasks:
-        return missing("Decompose the slices into tasks, each one result with its tests",
+        return missing("Decompose the slices into tasks, each one result with its tests" + plan_rejection_note(ctx),
                        do=[_write(ctx, "task"), _done(ctx)])
     covered = {
         meta.get("slice") for tid, (_, meta) in ctx.tasks.items() if ctx.task_state(tid) != "cancelled"
@@ -901,8 +901,61 @@ def _decomposed_ownership(ctx: Ctx) -> Outcome | None:
 def _decomposed_done(ctx: Ctx) -> Outcome | None:
     if ctx.state.bit("decompose") is not None:
         return None
-    return missing("When every requirement of the accepted specification has a task, say so: Decompose closes",
-                   do=[_done(ctx)])
+    return missing("When every requirement of the accepted specification has a task, say so: Decompose closes"
+                   + plan_rejection_note(ctx), do=[_done(ctx)])
+
+
+def plan_verdict(ctx: Ctx) -> dict[str, Any] | None:
+    """The human's standing word on the plan: the latest `--plan` verdict no later verdict voided."""
+    for row in reversed(ctx.state.verdicts):
+        if (row.get("act") or {}).get("verdict") == "plan":
+            return row
+    return None
+
+
+def _plan_lines(ws: dict[str, Any]) -> str:
+    def named(key: str) -> str:
+        rows = [str(p) for p in ws.get(key) or []]
+        return ", ".join(rows) if rows else "none"
+
+    return (f"paths: {named('paths')}; without an owning capability: {named('unowned')}; tests under: "
+            f"{named('tests')}; specification: {named('spec')}"
+            + (f"; forbidden: {named('forbidden')}" if ws.get("forbidden") else ""))
+
+
+def _decomposed_plan(ctx: Ctx) -> Outcome | None:
+    """`decomposed.plan` (М7): with `plan` in `workflow.human_gates`, the human accepted this very set."""
+    from deltafuse.core.config import load_human_gates
+
+    if "plan" not in load_human_gates(ctx.root):
+        return None
+    ws = write_set_now(ctx)
+    row = plan_verdict(ctx)
+    act = (row or {}).get("act") or {}
+    if act.get("status") == "accepted" and act.get("write_set_digest") == ws.get("digest"):
+        return None
+    again = " (the set changed after the human accepted it)" if act.get("status") == "accepted" else ""
+    return human(
+        "plan",
+        f"The plan of {ctx.change_id} waits for the human's verdict{again}: what the Change may change - "
+        + _plan_lines(ws),
+        [
+            (f"accept-plan:{ctx.change_id}", f"Accept the plan of {ctx.change_id}",
+             _decide(ctx, '--plan --status accepted --note "<why>"')),
+            (f"reject-plan:{ctx.change_id}", f"Reject the plan of {ctx.change_id} (Decompose again)",
+             _decide(ctx, '--plan --status rejected --note "<what to change>"')),
+        ],
+    )
+
+
+def plan_rejection_note(ctx: Ctx) -> str:
+    """The human's note on a rejected plan, for the Decompose instruction (until П5: `act.note`)."""
+    last = ctx.state.last_void()
+    act = (last or {}).get("act") or {}
+    if act.get("verdict") != "plan" or ctx.state.bit("decompose") is not None:
+        return ""
+    note = str(act.get("note") or "").strip()
+    return f". The human rejected the plan: {note}" if note else ". The human rejected the plan"
 
 
 # --- declared ----------------------------------------------------------------------------------
@@ -1282,6 +1335,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("decomposed.ownership", "decomposed", "worker", None, "the tasks' paths in the primary capabilities' code",
            _decomposed_ownership),
         _r("decomposed.done", "decomposed", "worker", None, "`done` of Decompose", _decomposed_done, bit=True),
+        _r("decomposed.plan", "decomposed", "human", None, "the human accepted this write set (`plan` in "
+           "workflow.human_gates)", _decomposed_plan),
     ) + _leash_requirements("decomposed"),
     "declared": (
         _r("declared.live", "declared", "human", None, "a live task", _declared_live),

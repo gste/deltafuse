@@ -453,6 +453,11 @@ def _main(argv: list[str] | None = None) -> int:
         help="Answer this blocked task of the Change on the path (--status cancelled or reopened)",
     )
     decide_parser.add_argument(
+        "--plan", action="store_true",
+        help="The plan Human Gate (`plan` in workflow.human_gates): accept the Change's write set, or reject it "
+        "(--status rejected --note) - Decompose again, also without that gate",
+    )
+    decide_parser.add_argument(
         "--allow", nargs="+", default=None, metavar="PATH",
         help="The human's allowance: these files, with their bytes now (or their removal), are changed outside any "
         "Change - the leash passes them while the bytes stay the same (a directory is expanded; no globs; --note "
@@ -709,11 +714,12 @@ def _main(argv: list[str] | None = None) -> int:
     elif args.command == "decide":
         target = Path(args.path)
         which = (f"--decision {args.decision}" if args.decision else f"--task {args.task}" if args.task
-                 else f"--gap {args.gap}" if args.gap else "--close" if args.close
+                 else f"--gap {args.gap}" if args.gap else "--close" if args.close else "--plan" if args.plan
                  else "--allow " + " ".join(args.allow) if args.allow else "--spec")
         try:
             result = apply_decision(
-                target, status=args.status, allow=args.allow, decision=args.decision, spec=args.spec, task=args.task,
+                target, status=args.status, allow=args.allow, decision=args.decision, spec=args.spec, plan=args.plan,
+                task=args.task,
                 gap=args.gap, note=args.note, close=args.close,
                 password_prompt=lambda: _gate_password_prompt(
                     f"deltafuse decide {args.path} {which}" + (f" --status {args.status}" if args.status else "")

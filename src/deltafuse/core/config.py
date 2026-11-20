@@ -49,7 +49,12 @@ KNOWN_WORKFLOW_KEYS = {
     "trace_claims",
     "evidence_timeout",
     "base_branch",
+    "human_gates",
 }
+# `workflow.human_gates` (М7): the Human Gates a Change stops at besides the Decisions. `spec` always;
+# `plan` puts the write set in front of the human before Decompose closes (3.4 П2).
+HUMAN_GATES = ("spec", "plan")
+DEFAULT_HUMAN_GATES = ("spec",)
 DEFAULT_EVIDENCE_TIMEOUT = 90
 LEASH_MODES = {"off", "advisory", "enforce"}
 # P12 (experiment): `warn` has `converged` name Expectation/Constraint claims coverage.yaml
@@ -188,6 +193,15 @@ def validate_config(product_root: Path | str) -> list[str]:
                 errors.append(
                     f"config.yaml: workflow.evidence_timeout {timeout!r} must be a positive number of seconds"
                 )
+            human_gates = workflow.get("human_gates")
+            if human_gates is not None and (
+                not isinstance(human_gates, list) or not all(g in HUMAN_GATES for g in human_gates)
+                or "spec" not in human_gates
+            ):
+                errors.append(
+                    f"config.yaml: workflow.human_gates must be a list of {list(HUMAN_GATES)} that keeps 'spec' "
+                    f"(got {human_gates!r})"
+                )
             branch = workflow.get("base_branch")
             if branch is not None and (not isinstance(branch, str) or not branch.strip()):
                 errors.append("config.yaml: workflow.base_branch must be a branch name (the leash judges from its merge-base)")
@@ -276,7 +290,7 @@ def config_as_of(product_root: Path | str, data: Any) -> Iterator[None]:
 # what is product code, what the whole test suite is and how long it may run, and the task budget.
 # `.deltafuse/**` is outside every Worker envelope as a whole, so these are read from the committed
 # config, and the leash refuses a diff that changes them (leash.config_guard_errors).
-HUMAN_WORKFLOW_KEYS = ("leash", "code_roots", "test_commands", "evidence_timeout", "base_branch")
+HUMAN_WORKFLOW_KEYS = ("leash", "code_roots", "test_commands", "evidence_timeout", "base_branch", "human_gates")
 HUMAN_TOP_KEYS = ("context",)
 
 
@@ -352,6 +366,13 @@ def config_section(
             return {}
     section = data.get(key) if isinstance(data, dict) else None
     return section if isinstance(section, dict) else {}
+
+
+def load_human_gates(product_root: Path | str) -> tuple[str, ...]:
+    """`workflow.human_gates` as the Core reads it: the known gates it names, `spec` always."""
+    raw = config_section(product_root, "workflow").get("human_gates")
+    named = [g for g in raw if g in HUMAN_GATES] if isinstance(raw, list) else []
+    return tuple(dict.fromkeys(["spec", *named])) if named else DEFAULT_HUMAN_GATES
 
 
 def load_trace_claims_mode(product_root: Path | str, *, missing: str = "off") -> str:

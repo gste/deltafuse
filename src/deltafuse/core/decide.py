@@ -539,6 +539,64 @@ def close_change(
     )
 
 
+PLAN_STATUSES = ("accepted", "rejected")
+
+
+def decide_plan(
+    change_dir: Path,
+    status: str,
+    *,
+    note: str | None = None,
+    password_prompt: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    """The human's verdict on a Change's write set (3.4 П2, the `plan` Human Gate, М7).
+
+    Accepted: only when `decomposed.plan` is the first requirement that does not hold (the product sets
+    `workflow.human_gates: [spec, plan]`); the verdict names the digest of the set it accepted, and the
+    gates that now hold are recorded by the loop `done` runs (by the human). A set that changes after
+    the verdict is no longer the one accepted. Rejected: from Decompose on, with or without the `plan`
+    gate (B-8's way back to Decompose, owner's decision 6): `void_from: decomposed` - Decompose's bit
+    and every later gate are void, the Writer takes tasks again, and the note is in the instruction."""
+    from deltafuse.core.protocol import Refused, record_gates
+
+    if status not in PLAN_STATUSES:
+        raise DecideError(f"--plan takes --status accepted or rejected, got {status!r}")
+    _require_change_dir(change_dir, "--plan")
+    _check_note(note)
+    product_root = find_repo_root(change_dir)
+    state = _fold(change_dir)
+    ctx = gates.Ctx(change_dir, state=state)
+    act: dict[str, Any] = {"verdict": "plan", "status": status, "id": state.change_id}
+    if note:
+        act["note"] = note.strip()
+    if status == "accepted":
+        answer = gates.first_unmet(ctx)
+        if answer is None or answer.id != "decomposed.plan":
+            named = answer.id if answer is not None else f"the current gate {state.current!r}"
+            raise DecideError(f"there is no plan for the Human Gate to answer: {named} comes first; nothing was written")
+        act["write_set_digest"] = gates.write_set_now(ctx)["digest"]
+    else:
+        if not note or not note.strip():
+            raise DecideError('rejecting a plan needs the reason for Decompose: --note "<why>"')
+        if state.held.get("specified") is None:
+            raise DecideError(f"the Change has no plan to reject yet (current gate {state.current!r}); nothing was written")
+        act["void_from"] = "decomposed"
+    human_check = _check_password(product_root, password_prompt)
+    recorded: list[str] = []
+    gate_errors: list[str] = []
+    with ProductMutationLock(product_root):
+        _record(change_dir, act=act, human_check=human_check)
+        if status == "accepted":
+            try:
+                recorded = record_gates(change_dir, by="human")
+            except Refused as ex:
+                gate_errors = ex.errors
+    return _result(
+        "plan", status, human_check, {"recorded": recorded}, [_rel(product_root, change_dir / receipts.JOURNAL)],
+        ok=not gate_errors, change_status=gates.fold(change_dir).last_gate, gate_errors=gate_errors,
+    )
+
+
 ALLOW_NOTE_MAX = 4000
 
 
@@ -631,6 +689,7 @@ def apply_decision(
     allow: list[str] | None = None,
     decision: str | None = None,
     spec: bool = False,
+    plan: bool = False,
     task: str | None = None,
     gap: str | None = None,
     note: str | None = None,
@@ -648,6 +707,10 @@ def apply_decision(
         return allow_paths(start, list(allow), note=note, password_prompt=password_prompt)
     if status is None:
         raise DecideError("--status is required (except with --allow)")
+    if plan:
+        if decision or spec or task or gap or close:
+            raise DecideError("Pass exactly one of --decision, --spec, --plan, --task, --gap or --close")
+        return decide_plan(Path(start).resolve(), status, note=note, password_prompt=password_prompt)
     if close:
         if decision or spec or task or gap:
             raise DecideError("Pass exactly one of --decision, --spec, --task, --gap or --close")
