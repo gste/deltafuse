@@ -19,14 +19,12 @@ import yaml
 
 from deltafuse.core.context import load_change_route, posix_relpath
 from deltafuse.core.fsm import (
-    CONTRACT_GATES,
     _load_record,
-    _validate_evidence_changed_paths_contract,
     find_repo_root,
     green_record_errors,
 )
 from deltafuse.core.oracle import freeze_red_oracle
-from deltafuse.core.leash import git_dirty_paths, is_exempt_path, LeashError
+from deltafuse.core.writeset import phase_changed_paths
 
 RECORDED_BY = "deltafuse-evidence"
 STAMP_KEYS = frozenset({"recorded_by", "recorded_sha256"})
@@ -40,18 +38,6 @@ class EvidenceOutcome:
     dest: Path
     authentic: bool
     errors: list[str] = field(default_factory=list)
-
-
-def _posix_paths(paths: list[str]) -> list[str]:
-    out: list[str] = []
-    seen: set[str] = set()
-    for raw in paths:
-        rel = raw.replace("\\", "/").lstrip("/")
-        if not rel or rel in seen:
-            continue
-        seen.add(rel)
-        out.append(rel)
-    return out
 
 
 def _load_change_id(change_path: Path) -> str:
@@ -194,29 +180,6 @@ def _launch(
         return 124, out or b"", err or b"", True
 
 
-def _contract_errors_now(change_path: Path, phase: str, dest: Path, route: str) -> list[str]:
-    """The gate's changed_paths check on this record, now rather than at the gate.
-
-    Fuse-Back shopkit (2026-10-08): evidence said "authentic" and the `declared` gate refused the
-    record a step later, when it could no longer be retaken.
-    """
-    if phase not in CONTRACT_GATES:
-        return []
-    contract = CONTRACT_GATES[phase][0]
-    # Selected by file, not by the message text: the forbidden_paths and docs/ops messages name
-    # the record without a colon after it, and a text filter dropped both at record time.
-    return [
-        msg + (
-            " - the specification changed after the `specified` gate accepted it, and "
-            f"{contract.capitalize()} does not write the specification"
-            if "'docs/spec/" in msg else ""
-        )
-        for msg in _validate_evidence_changed_paths_contract(
-            change_path, phase, route=route, only_file=dest.name
-        )
-    ]
-
-
 def _sanitize_command(argv: list[str]) -> str:
     try:
         return shlex.join(argv)
@@ -344,44 +307,6 @@ def write_stamped_evidence(
 
     return stamped
 
-
-
-def _core_computed_changed_paths(repo_root: Path, change_path: Path | None = None) -> list[str]:
-    """Core-derived dirty paths the Worker is accountable for.
-
-    Worker lists are an expected subset of this set, so it must hold only the
-    Worker's own changes. q0 run 20260921T081038Z: the raw git diff also held
-    the Core's journals (`.deltafuse/**`), interpreter caches (`__pycache__`)
-    and the evidence file this very command had just written, and the Worker
-    was told to list them - the same class of defect the leash had.
-    """
-    try:
-        paths = git_dirty_paths(repo_root)
-    except LeashError:
-        # No git repository (bench sandbox, fresh install): nothing to derive.
-        return []
-    accepted: set[str] = set()
-    if change_path is not None:
-        # Specify's output, uncommitted and untouched since the `specified` gate accepted it,
-        # is not this phase's change (core/spec_acceptance.py; Fuse-Back shopkit 2026-10-08).
-        from deltafuse.core.spec_acceptance import unchanged_since_specified
-
-        accepted = unchanged_since_specified(repo_root, change_path)
-    out: list[str] = []
-    for raw in paths:
-        rel = posix_relpath(raw)
-        parts = rel.split("/")
-        if is_exempt_path(rel):
-            continue  # .deltafuse/**, interpreter caches, the other leash exemptions
-        if rel in accepted:
-            continue
-        if parts[:2] == ["docs", "changes"]:
-            # The Change's own bookkeeping, not a product change: its evidence
-            # (written by this command), task files `state` rewrites, coverage.
-            # q0 run M03 20260921T215701Z asked the Worker to list them.
-            continue
-        out.append(raw)
-    return out
 
 def _task_status(change_path: Path, task: str) -> tuple[str, None] | None:
     """(the task's canonical id, None); None when the task is unknown or unreadable, which is
@@ -681,7 +606,7 @@ def _core_red(change_path: Path, task: str, repo_root: Path, templates: Any, rou
             "that ran nothing shows neither that the behaviour is missing nor that it is already there")
     payload = _core_payload(
         change_path, "red", task, run, result=result, red=word,
-        changed_paths=_posix_paths(_core_computed_changed_paths(repo_root, change_path)),
+        changed_paths=phase_changed_paths(repo_root, change_path),
         test_files=files, tests=_tests_block(kind, mine),
     )
     if errors:
@@ -694,7 +619,6 @@ def _core_red(change_path: Path, task: str, repo_root: Path, templates: Any, rou
     dest = change_path / "evidence" / "red" / f"{task}.yaml"
     payload = write_stamped_evidence(dest, payload, repo_root)
     found = list(route_errs) + [f"Red is not authentic: {e}" for e in errors]
-    found.extend(_contract_errors_now(change_path, "red", dest, route))
     return EvidenceOutcome(payload=payload, dest=dest, authentic=not found, errors=found)
 
 
@@ -731,7 +655,7 @@ def _core_check(change_path: Path, phase: str, task: str, repo_root: Path, templ
         if result == "failed":
             errors.append(f"the check {rel} exited {run.exit_code}, expected 0")
     fields: dict[str, Any] = {"result": result, "test_files": [rel],
-                              "changed_paths": _posix_paths(_core_computed_changed_paths(repo_root, change_path))}
+                              "changed_paths": phase_changed_paths(repo_root, change_path)}
     if phase == "red":
         fields["red"] = {"expected-failure": "authentic", "already-green": "already-green"}.get(result, "timeout")
     payload = _core_payload(change_path, phase, task, run, **fields)
@@ -751,7 +675,6 @@ def _core_check(change_path: Path, phase: str, task: str, repo_root: Path, templ
         red_file = change_path / "evidence" / "red" / f"{task}.yaml"
         found.extend(f"evidence: {e}" for e in green_record_errors(
             red_file, dest, repo_root, route=route, label=f"this Green ({task})"))
-    found.extend(_contract_errors_now(change_path, phase, dest, route))
     return EvidenceOutcome(payload=payload, dest=dest, authentic=not found, errors=found)
 
 
@@ -783,7 +706,7 @@ def _core_green(change_path: Path, task: str, repo_root: Path, templates: Any, r
     not_passing = sorted(tid for tid, case in cases.items() if case.red != "passed")
     payload = _core_payload(
         change_path, "green", task, run, result="passed" if not not_passing and not run.timed_out else "failed",
-        changed_paths=_posix_paths(_core_computed_changed_paths(repo_root, change_path)),
+        changed_paths=phase_changed_paths(repo_root, change_path),
         test_files=[str(p) for p in red.get("test_files") or []], tests=_tests_block(kind, cases),
     )
     payload["tree"] = manifest.record_tree(repo_root, change_path, sections=manifest.EVIDENCE_SECTIONS)
@@ -801,7 +724,6 @@ def _core_green(change_path: Path, task: str, repo_root: Path, templates: Any, r
     found = list(route_errs) + errors
     found.extend(f"evidence: {e}" for e in green_record_errors(
         red_file, dest, repo_root, route=route, label=f"this Green ({task})"))
-    found.extend(_contract_errors_now(change_path, "green", dest, route))
     return EvidenceOutcome(payload=payload, dest=dest, authentic=not found, errors=found)
 
 

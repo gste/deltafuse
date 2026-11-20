@@ -165,7 +165,8 @@ def archive_change(change_path: Path | str) -> Path:
         reason = str((state.closed.get("act") or {}).get("status")) if state.closed is not None else GATES[-1]
         receipts.append(
             cpath, change=cid, kind="archive",
-            act={"dest": dest_dir.relative_to(root).as_posix(), "reason": reason},
+            act={"dest": dest_dir.relative_to(root).as_posix(), "from": cpath.relative_to(root).as_posix(),
+                 "reason": reason},
             paths=_moved_paths(root, moves),
         )
     dest_dir.parent.mkdir(parents=True, exist_ok=True)

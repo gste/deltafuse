@@ -190,6 +190,8 @@ def _choice(choice_id: str, label: str, command: str | None) -> dict[str, Any]:
 _PROMPTS = {
     "decision": "A Decision is a Human Gate. Present these choices and wait. Do not pick.",
     "spec": "Specification accept is a Human Gate. Present these choices and wait. Do not pick.",
+    "plan": "The plan (what the Change may change) is a Human Gate. Present it and these choices, and wait. "
+    "Do not pick.",
     "blocked": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. "
     "Do not pick, do not auto-accept Decisions or merge.",
 }
@@ -207,7 +209,7 @@ def build_halt(sel: Selection, product_root: Path) -> dict[str, Any]:
     reason = outcome.instruction + (": " + "; ".join(outcome.errors) if outcome.errors and kind == "blocked"
                                     and outcome.errors[0] not in outcome.instruction else "")
     prompt = f"{_PROMPTS.get(kind, _PROMPTS['blocked'])} {reason}".strip()
-    if kind in ("decision", "spec") or any(c["command"] for c in choices):
+    if kind in ("decision", "spec", "plan") or any(c["command"] for c in choices):
         return _human_gate_halt(kind, prompt, choices, product_root)
     return {"kind": kind, "prompt": prompt, "choices": choices}
 
@@ -480,6 +482,14 @@ def _gate_act(ctx: gates.Ctx, gate: str) -> dict[str, Any]:
         act["intent"] = intent if isinstance(intent, str) else None
     if gate == "specified" and ctx.specify_skipped:
         act["skipped"] = True
+    if gate == "decomposed":
+        # 3.4 П2: what the Change may change from now on, computed by the Core (core/writeset.py).
+        from deltafuse.core.writeset import overlaps
+
+        act["write_set"] = gates.write_set_now(ctx)
+        shared = overlaps(ctx.root, ctx.path, act["write_set"])
+        if shared:
+            act["write_set_overlaps"] = shared
     if gate == "converged":
         # q4 decision D, phase 1 (it was in the verification record, 3.4 П3): the code the Change touched
         # against the capabilities routing named. Recorded, not judged.
@@ -504,25 +514,40 @@ def _core_requirements(ctx: gates.Ctx, gate: str) -> None:
         _record_trace_warnings(ctx.path)
 
 
+def _leash_record(ctx: gates.Ctx, notes: list[str] | None) -> dict[str, Any] | None:
+    """What the gate record keeps of the write leash: what `advisory` found and did not refuse, or why
+    it could not judge (the `<gate>.scope` requirement refuses under `enforce`)."""
+    facts = gates.scope_facts(ctx)
+    if facts is None:
+        return None
+    phase = gates.phase_facts(ctx, ctx.state.current) or {"violations": []}
+    found = [v for v in [*phase["violations"], *facts["violations"]] if facts["mode"] != "enforce"]
+    if notes is not None:
+        notes += [f"leash ({facts['mode']}): {v}" for v in found]
+        if facts.get("checked") is False:
+            notes.append(f"leash not checked: {facts.get('reason')}")
+    if not found and facts.get("checked") is not False:
+        return None
+    out: dict[str, Any] = {"mode": facts["mode"], "checked": bool(facts.get("checked"))}
+    if found:
+        out["violations"] = found
+    if facts.get("reason"):
+        out["reason"] = facts["reason"]
+    return out
+
+
 def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None = None) -> dict[str, Any]:
     from deltafuse.core import manifest
-    from deltafuse.core.leash_run import leash_at_advance
 
     _core_requirements(ctx, gate)
-    # The write envelope is checked here, not left to a command the Worker may never run (audit
-    # F7): advisory reports, enforce refuses before any record.
-    leash = leash_at_advance(ctx.path, ctx.root)
-    if notes is not None and leash is not None:
-        # What the leash found and did not refuse (advisory), or why it could not judge, is said.
-        notes += [f"leash ({leash['mode']}): {v}" for v in leash["violations"] if leash["mode"] != "enforce"]
-        if leash.get("checked") is False:
-            notes.append(f"leash not checked: {leash.get('reason')}")
-    if leash is not None and leash["mode"] == "enforce" and leash["violations"]:
-        raise Refused(
-            f"gate '{gate}' refused by the write leash (workflow.leash: enforce): " + "; ".join(leash["violations"]),
-            list(leash["violations"]),
-        )
     act = _gate_act(ctx, gate)
+    leash = _leash_record(ctx, notes)
+    if leash is not None:
+        act["leash"] = leash
+    if notes is not None:
+        # Two live Changes in one tree naming the same paths: a warning, not a refusal (П2, decision 4).
+        notes += [f"write set of {ctx.change_id} shares {', '.join(paths)} with {other}"
+                  for other, paths in (act.get("write_set_overlaps") or {}).items()]
     copies: dict[str, str] = {}
     if gate == "declared":
         # The tasks' product files before Implement, copied into the Change: a reopened task is
@@ -533,8 +558,8 @@ def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None 
         act["copied"] = declaring_paths(ctx.path)
     # Every gate record carries the manifest of the code, the specification and the Change (`tree`):
     # what Specify accepted, what Declare found, what changed in a step (3.4 П1).
-    return receipts.append(ctx.path, change=ctx.change_id, kind="gate", act=act, paths=copies,
-                           tree=manifest.record_tree(ctx.root, ctx.path), by=by)
+    tree = manifest.record_tree(ctx.root, ctx.path, write_set=act.get("write_set"))
+    return receipts.append(ctx.path, change=ctx.change_id, kind="gate", act=act, paths=copies, tree=tree, by=by)
 
 
 def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | None = None) -> list[str]:
@@ -548,14 +573,21 @@ def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | Non
         gate = ctx.state.current
         if gate is None or ctx.state.chain_errors or ctx.state.closed is not None:
             return recorded
-        unmet = gates.first_unmet(ctx)
-        if unmet is not None:
-            outcome = unmet.outcome
-            if unmet.owner == "core" and outcome is not None and outcome.act is not None and unmet.id not in acted:
+        answer = gates.first_unmet(ctx)
+        if answer is not None:
+            outcome = answer.outcome
+            if answer.owner == "core" and outcome is not None and outcome.act is not None and answer.id not in acted:
                 # 3.4 П3: a requirement the Core fulfils itself (the whole suite): do it, then ask again.
-                acted.add(unmet.id)
-                _core_act(unmet, recorded)
+                acted.add(answer.id)
+                _core_act(answer, recorded)
                 continue
+            if answer.requirement.id.endswith(gates.LEASH_REQUIREMENTS) and answer.outcome.errors:
+                # The gate's own facts hold and only the leash refuses (workflow.leash: enforce).
+                raise Refused(
+                    f"gate '{gate}' refused by the write leash (workflow.leash: enforce): "
+                    + "; ".join(answer.outcome.errors),
+                    list(answer.outcome.errors),
+                )
             return recorded
         _record_gate(ctx, gate, by=by, notes=notes)
         recorded.append(gate)

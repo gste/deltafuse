@@ -63,12 +63,11 @@ def test_a_task_created_after_decompose_opens_no_envelope(product_at, monkeypatc
     assert (root / TASK_002).is_file()
     code, data = leash(root)
     assert code == 1 and _outside(data["violations"]), data
-    # the hook, and `advance` at the end of the step
+    # the hook, and the gate's scope (3.4 П2: the write set the decomposed gate recorded)
     assert commit(root, "widen", verify=True).returncode != 0
-    from deltafuse.core.leash_run import leash_at_advance
+    from deltafuse.core.leash_run import scope_at_gate
 
-    commit(root, "widen")  # --no-verify: `advance` judges the step's commits too
-    verdict = leash_at_advance(change, root)
+    verdict = scope_at_gate(change, root)
     assert verdict["checked"] and _outside(verdict["violations"]), verdict
 
 

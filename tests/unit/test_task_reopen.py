@@ -146,11 +146,8 @@ def test_the_leash_takes_the_archive_as_the_humans_write(tmp_path: Path, repo_ro
     notes = tmp_path / "docs/changes/CHG-180/reopened/TASK-001.1/notes.md"
     notes.write_text("by hand", encoding="utf-8")
     assert not vouched("docs/changes/CHG-180/reopened/TASK-001.1/notes.md")
-    from deltafuse.core.leash import reopened_red_path
-
-    assert reopened_red_path(tmp_path, "docs/changes/CHG-180/evidence/red/TASK-001.yaml")
-    assert not reopened_red_path(tmp_path, "docs/changes/CHG-180/evidence/red/TASK-002.yaml")
-    assert not reopened_red_path(tmp_path, "docs/changes/CHG-180/evidence/green/TASK-001.yaml")
+    # 3.4 П2: the reopened task's Red is written in its Change's directory, which is in its write set;
+    # the leash keeps no rule of its own for it (the `declared` gate's phase allows evidence/red/**).
 
 
 def test_reopening_restores_the_tasks_product_files_as_declaring_found_them(tmp_path: Path, repo_root: Path):
@@ -254,19 +251,3 @@ def test_a_snapshot_copy_is_named_by_content_so_a_deep_path_stays_short(tmp_path
     assert copy.read_bytes() == (tmp_path / deep).read_bytes()
     assert len(copy.relative_to(change).as_posix()) == len("snapshots/") + 64
     assert not (tmp_path / ".deltafuse" / "snapshots").exists()
-
-
-def test_a_reopen_counts_only_for_the_task_of_its_own_change(tmp_path: Path, repo_root: Path):
-    """Codebase audit 2026-10-21: the leash looked the reopen up by task id alone, so reopening
-    TASK-001 of one Change let a Red record or an archive of TASK-001 in another Change through."""
-    from deltafuse.core.leash import reopened_red_path
-
-    builder = _blocked_in_implement(tmp_path, repo_root)
-    apply_decision(builder.change_dir, status="reopened", task="TASK-001", note="wrong oracle")
-    other = tmp_path / "docs" / "changes" / "CHG-181"
-    other.mkdir(parents=True)
-    (other / "change.yaml").write_text("id: CHG-181\n", encoding="utf-8")
-
-    assert reopened_red_path(tmp_path, "docs/changes/CHG-180/evidence/red/TASK-001.yaml")
-    assert not reopened_red_path(tmp_path, "docs/changes/CHG-181/evidence/red/TASK-001.yaml")
-

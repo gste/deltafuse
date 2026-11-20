@@ -255,7 +255,7 @@ def product_warnings(product_root: Path | None) -> list[str]:
     found: list[str] = []
     if os.environ.get("CI"):
         return found
-    from deltafuse.core.leash import hook_warning
+    from deltafuse.core.hook import hook_warning
 
     try:
         warning = hook_warning(product_root)

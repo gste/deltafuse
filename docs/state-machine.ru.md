@@ -58,6 +58,8 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `intake.request` | worker | - | request.md holds claims |
 | `intake.spec_clean` | worker | - | a bugfix starts on a committed specification |
 | `intake.done` | worker | - | `done` of Intake (bit) |
+| `intake.phase` | worker | - | the intake step changed only what it writes |
+| `intake.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`analyzed`** (step analyze)
 
@@ -69,6 +71,8 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `analyzed.name_family` | worker | - | no unrouted name family |
 | `analyzed.draft_code` | worker | - | no draft capability over code |
 | `analyzed.coverage` | core | - | coverage derives |
+| `analyzed.phase` | worker | - | the analyze step changed only what it writes |
+| `analyzed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`specified`** (step specify)
 
@@ -79,6 +83,8 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `specified.delta` | worker | - | the spec delta passes the machine checks |
 | `specified.verdict` | human | - | the human accepted this specification |
 | `specified.drafts` | human | - | the routed capabilities are active |
+| `specified.phase` | worker | - | the specify step changed only what it writes |
+| `specified.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`decomposed`** (step decompose)
 
@@ -86,9 +92,13 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 |---|---|---|---|
 | `decomposed.tasks` | worker | - | a task for every slice |
 | `decomposed.spec` | worker | - | the accepted specification stands |
-| `decomposed.envelope` | worker | - | the tasks' paths |
+| `decomposed.bounds` | worker | - | the tasks' paths inside their slices' bounds |
+| `decomposed.ownership` | worker | - | the tasks' paths in the primary capabilities' code |
 | `decomposed.done` | worker | - | `done` of Decompose (bit) |
+| `decomposed.plan` | human | - | the human accepted this write set (`plan` in workflow.human_gates) |
 | `decomposed.baseline` | core | - | the suite on the gate's tree, nothing unexpected |
+| `decomposed.phase` | worker | - | the decompose step changed only what it writes |
+| `decomposed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`declared`** (step declare)
 
@@ -97,30 +107,34 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `declared.live` | human | - | a live task |
 | `declared.contradiction` | human | task | no already-green Red against a delta |
 | `declared.red` | worker | task | an authentic Red per task |
-| `declared.paths` | worker | - | Red's paths inside Declare |
 | `declared.spec` | worker | - | the accepted specification stands |
+| `declared.phase` | worker | - | the declare step changed only what it writes |
+| `declared.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`implemented`** (step implement)
 
 | id | owner | unit | fact |
 |---|---|---|---|
 | `implemented.green` | worker | task | an authentic Green per task |
-| `implemented.paths` | worker | - | Implement's paths |
 | `implemented.spec` | worker | - | the accepted specification stands |
 | `implemented.suite` | core | - | the suite on the current tree passes; every frozen test passed |
 | `implemented.coverage` | core | - | coverage.yaml with the evidence summary |
+| `implemented.phase` | worker | - | the implement step changed only what it writes |
+| `implemented.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`converged`** (step verify)
 
 | id | owner | unit | fact |
 |---|---|---|---|
-| `converged.suite` | core | - | the suite on the gate's tree passes |
 | `converged.outcome` | worker | - | verification.md records `converged` |
 | `converged.claims` | worker | - | every claim has its tasks' evidence |
 | `converged.delta_disk` | worker | - | the spec delta matches the disk |
 | `converged.drafts` | human | - | no draft capability |
 | `converged.spec` | worker | - | the accepted specification stands |
+| `converged.suite` | core | - | the suite on the gate's tree passes |
 | `converged.trace` | core | - | the trace warnings are written |
+| `converged.phase` | worker | - | the verify step changed only what it writes |
+| `converged.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 <!-- /generated -->
 
 ## Записи и свёртка

@@ -217,7 +217,8 @@ def validate_product_layout(product_dir: Path | str) -> list[str]:
     import os
     import sys
 
-    from deltafuse.core.leash import hook_warning, repository_layout_error
+    from deltafuse.core.hook import hook_warning
+    from deltafuse.core.leash import repository_layout_error
 
     layout_error = repository_layout_error(root)
     if layout_error is not None:

@@ -539,6 +539,144 @@ def close_change(
     )
 
 
+PLAN_STATUSES = ("accepted", "rejected")
+
+
+def decide_plan(
+    change_dir: Path,
+    status: str,
+    *,
+    note: str | None = None,
+    password_prompt: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    """The human's verdict on a Change's write set (3.4 П2, the `plan` Human Gate, М7).
+
+    Accepted: only when `decomposed.plan` is the first requirement that does not hold (the product sets
+    `workflow.human_gates: [spec, plan]`); the verdict names the digest of the set it accepted, and the
+    gates that now hold are recorded by the loop `done` runs (by the human). A set that changes after
+    the verdict is no longer the one accepted. Rejected: from Decompose on, with or without the `plan`
+    gate (B-8's way back to Decompose, owner's decision 6): `void_from: decomposed` - Decompose's bit
+    and every later gate are void, the Writer takes tasks again, and the note is in the instruction."""
+    from deltafuse.core.protocol import Refused, record_gates
+
+    if status not in PLAN_STATUSES:
+        raise DecideError(f"--plan takes --status accepted or rejected, got {status!r}")
+    _require_change_dir(change_dir, "--plan")
+    _check_note(note)
+    product_root = find_repo_root(change_dir)
+    state = _fold(change_dir)
+    ctx = gates.Ctx(change_dir, state=state)
+    act: dict[str, Any] = {"verdict": "plan", "status": status, "id": state.change_id}
+    if note:
+        act["note"] = note.strip()
+    if status == "accepted":
+        answer = gates.first_unmet(ctx)
+        if answer is None or answer.id != "decomposed.plan":
+            named = answer.id if answer is not None else f"the current gate {state.current!r}"
+            raise DecideError(f"there is no plan for the Human Gate to answer: {named} comes first; nothing was written")
+        act["write_set_digest"] = gates.write_set_now(ctx)["digest"]
+    else:
+        if not note or not note.strip():
+            raise DecideError('rejecting a plan needs the reason for Decompose: --note "<why>"')
+        if state.held.get("specified") is None:
+            raise DecideError(f"the Change has no plan to reject yet (current gate {state.current!r}); nothing was written")
+        act["void_from"] = "decomposed"
+    human_check = _check_password(product_root, password_prompt)
+    recorded: list[str] = []
+    gate_errors: list[str] = []
+    with ProductMutationLock(product_root):
+        _record(change_dir, act=act, human_check=human_check)
+        if status == "accepted":
+            try:
+                recorded = record_gates(change_dir, by="human")
+            except Refused as ex:
+                gate_errors = ex.errors
+    return _result(
+        "plan", status, human_check, {"recorded": recorded}, [_rel(product_root, change_dir / receipts.JOURNAL)],
+        ok=not gate_errors, change_status=gates.fold(change_dir).last_gate, gate_errors=gate_errors,
+    )
+
+
+ALLOW_NOTE_MAX = 4000
+
+
+def _allowed_files(product_root: Path, raw: str) -> list[str]:
+    """The product files one `--allow` argument names: a file (present or deleted), or every file of a
+    directory as it is now. A glob is refused: an allowance is for bytes, not for a pattern."""
+    from deltafuse.core.layout import PathRefused, product_relpath
+
+    if any(ch in raw for ch in "*?["):
+        raise DecideError(f"--allow takes files, not a glob: '{raw}'; name each file (a directory is expanded)")
+    try:
+        rel = product_relpath(raw, product_root, resolve=True)
+    except PathRefused as ex:
+        raise DecideError(f"--allow: {ex}") from None
+    target = product_root / rel
+    if target.is_dir():
+        found = sorted(
+            p.relative_to(product_root).as_posix() for p in target.rglob("*")
+            if p.is_file() and ".git" not in p.relative_to(product_root).parts
+        )
+        if not found:
+            raise DecideError(f"--allow: the directory '{rel}' holds no file")
+        return found
+    return [rel]
+
+
+def _allow_refusal(rel: str) -> str | None:
+    """What an allowance never covers: the pin, the Core-owned files, the Core's records."""
+    from deltafuse.core.leash import CORE_OWNED, LOCK_REL
+
+    if rel == LOCK_REL:
+        return "the pin (.deltafuse/lock.yaml) is changed only by `deltafuse init`, its removal only by the human"
+    if rel.startswith(".deltafuse/") and rel.split("/", 1)[1] in CORE_OWNED:
+        return "a Core-owned file is written only by the Core"
+    if receipts.record_path_kind(rel) is not None:
+        return "the Core's records are written only by the Core"
+    return None
+
+
+def allow_paths(
+    start: Path | str,
+    paths: list[str],
+    *,
+    note: str | None,
+    password_prompt: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    """The human's allowance (3.4 П2): these files, with these bytes (or their removal), are changed
+    outside any Change. One product-level `allow` record vouches for them: the leash's scope (the
+    hook, CI, `done`), the phases at the gates and the guard of the human's settings pass them while
+    the bytes stay the same. It replaces `git commit --no-verify` for a human's own commit."""
+    product_root = load_product_root(Path(start).resolve())
+    if not note or not note.strip():
+        raise DecideError('--allow needs the reason: --note "<why>"')
+    if len(note) > ALLOW_NOTE_MAX:
+        raise DecideError(f"--note is longer than {ALLOW_NOTE_MAX} characters")
+    files: list[str] = []
+    for raw in paths:
+        files += [rel for rel in _allowed_files(product_root, raw) if rel not in files]
+    refused = [f"'{rel}': {why}" for rel in files if (why := _allow_refusal(rel)) is not None]
+    if refused:
+        raise DecideError("--allow cannot cover " + "; ".join(refused) + "; nothing was written")
+    human_check = _check_password(product_root, password_prompt)
+    allowed = {rel: receipts.file_digest(product_root / rel) for rel in files}
+    with ProductMutationLock(product_root):
+        try:
+            target, _ = receipts.write_product_record(
+                product_root, kind="allow", act={"note": note.strip()}, paths=allowed, by="human",
+                human_check=human_check,
+            )
+        except (ReceiptError, OSError) as ex:
+            raise DecideError(f"the allowance was not recorded: {ex}") from ex
+    record = _rel(product_root, target)
+    result = _result("allow", "accepted", human_check, {"allowed": allowed}, [record])
+    result["commit"] = (
+        f"commit {record} together with these paths (`git add -f {record}` where .deltafuse/ is not tracked); "
+        "other bytes of them need a new allowance"
+    )
+    return result
+
+
 def latest_gap_reopen(change_dir: Path) -> dict[str, Any] | None:
     """The newest `reopened/verify.<n>/reopen.yaml`, with its `path` relative to the Change."""
     return _latest_run(change_dir, "verify")
@@ -547,9 +685,11 @@ def latest_gap_reopen(change_dir: Path) -> dict[str, Any] | None:
 def apply_decision(
     start: Path | str,
     *,
-    status: str,
+    status: str | None = None,
+    allow: list[str] | None = None,
     decision: str | None = None,
     spec: bool = False,
+    plan: bool = False,
     task: str | None = None,
     gap: str | None = None,
     note: str | None = None,
@@ -561,6 +701,16 @@ def apply_decision(
     `password_prompt` is called only when the product has a Human Gate password;
     it is asked before the mutation lock, so a human typing holds nothing.
     """
+    if allow:
+        if decision or spec or task or gap or close or status is not None:
+            raise DecideError("--allow goes alone, with --note: no --status, --decision, --spec, --task, --gap or --close")
+        return allow_paths(start, list(allow), note=note, password_prompt=password_prompt)
+    if status is None:
+        raise DecideError("--status is required (except with --allow)")
+    if plan:
+        if decision or spec or task or gap or close:
+            raise DecideError("Pass exactly one of --decision, --spec, --plan, --task, --gap or --close")
+        return decide_plan(Path(start).resolve(), status, note=note, password_prompt=password_prompt)
     if close:
         if decision or spec or task or gap:
             raise DecideError("Pass exactly one of --decision, --spec, --task, --gap or --close")

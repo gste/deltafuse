@@ -190,15 +190,23 @@ def test_a_blocking_decision_detached_from_its_change_still_blocks(tmp_path: Pat
     from deltafuse.core.integrity import find_unresolved_decisions_for_change
     from tests.fixtures.git import git
 
+    from deltafuse.core.artifact_write import write_artifact
+
     root = _dec_product(tmp_path, repo_root, "CHG-001")
-    dec = _write_dec(root, "DEC-0001-storage.md", id="DEC-0001", status="proposed", change="CHG-001", body="Use Postgres.")
+    change = root / "docs" / "changes" / "CHG-001"
+    write_artifact(change, "decision", fields={
+        "title": "Store penalties in memory or in Redis", "kind": "architecture",
+        "affects": {"capabilities": ["system.core"], "spec_refs": ["docs/spec/core.md"]}}, body="Use Postgres.\n")
+    dec = root / "docs" / "decisions" / "DEC-0001.md"
     git(root, "init", "-q")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "analyze: DEC-0001 blocks CHG-001")
     assert find_unresolved_decisions_for_change("CHG-001", root)
 
+    # 3.4 П2: the binding is the Writer's `write` record in the Change's journal, not git history -
+    # a detach committed or not is the same.
     dec.write_text(dec.read_text(encoding="utf-8").replace("change: CHG-001", "change: null"), encoding="utf-8")
     assert find_unresolved_decisions_for_change("CHG-001", root), "uncommitted detach"
     git(root, "commit", "-q", "-am", "detach")
     errors = find_unresolved_decisions_for_change("CHG-001", root)
-    assert errors and "DEC-0001-storage.md" in errors[0], errors
+    assert errors and "DEC-0001.md" in errors[0], errors

@@ -54,27 +54,6 @@ def spec_tree_changes(change_path: Path | str, product_root: Path | str, spec_di
     return out
 
 
-def unchanged_since_specified(product_root: Path | str, change_path: Path | str) -> set[str]:
-    """Specification files whose content is still what the Change's latest `specified` gate
-    recorded (`tree.spec` of that record): Specify's output, not a later phase's change.
-
-    Fuse-Back, shopkit (2026-10-08): Specify changed a spec file and nobody committed between
-    steps; Red's Core-computed `changed_paths` took it along with the test and the `declaring`
-    gate refused the record as outside the Declare contract. A file changed after acceptance no
-    longer matches and still counts.
-    """
-    from deltafuse.core import manifest
-    from deltafuse.core.transitions import latest_gate
-
-    record = latest_gate(change_path, "specified")
-    digest = ((record or {}).get("tree") or {}).get("spec")
-    accepted = manifest.load(change_path, digest) if digest else None
-    if not accepted:
-        return set()
-    now = manifest.compute(product_root, None, ("spec",))["spec"]
-    return {rel for rel, sha in accepted.items() if now.get(rel) == sha}
-
-
 def _section_lines(lines: list[str], anchor: str) -> list[str] | None:
     """The lines of the section that holds `anchor`: from its heading to the next heading of the
     same or a higher level. An anchor outside any heading (an id in running text, an HTML anchor

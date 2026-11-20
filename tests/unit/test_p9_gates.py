@@ -46,15 +46,36 @@ def test_gates_are_the_lifecycle_in_order():
 
 
 def test_the_steps_bit_stands_last_in_its_gate():
-    # 3.4 П3: only what the Core does itself follows the bit (`decomposed.baseline` - the suite on the
-    # tree Decompose leaves): `next` names every fact of the Worker first.
+    """Last of the gate's Worker requirements. After it come only the human's plan (3.4 П2: put in front of
+    the human once the Worker says Decompose is done), what the Core does itself (3.4 П3:
+    `decomposed.baseline`, the suite on the tree Decompose leaves), and the write leash last (3.4 П2) - so
+    `next` names every fact of the Worker first."""
     for gate, rid in (("intake", "intake.done"), ("decomposed", "decomposed.done")):
         reqs = gates.TABLE[gate]
         at = [r.id for r in reqs].index(rid)
-        assert reqs[at].bit and all(r.owner == "core" for r in reqs[at + 1:]), gate
+        assert reqs[at].bit and all(r.owner == "worker" for r in reqs[:at] if r.owner != "human"), gate
+        after = [r.id for r in reqs[at + 1:]]
+        leash = [r for r in after if r.endswith(gates.LEASH_REQUIREMENTS)]
+        assert after[len(after) - len(leash):] == leash == [f"{gate}.phase", f"{gate}.scope"], gate
+        for req in reqs[at + 1:]:
+            assert req.id.endswith(gates.LEASH_REQUIREMENTS) or req.owner == "core" or req.id == "decomposed.plan"
+    assert [r.id for r in gates.TABLE["decomposed"]][-4:] == [
+        "decomposed.plan", "decomposed.baseline", "decomposed.phase", "decomposed.scope"]
     assert {req.id for req in gates.requirements() if req.bit} == {
         "intake.done", "analyzed.gap", "specified.slice", "decomposed.done"
     }
+
+
+def test_the_cores_runs_follow_the_workers_facts_and_the_leash_closes_every_gate():
+    """One table for 3.4 П2 and П3: the whole suite the Core runs comes after every fact of the Worker in
+    its gate, and the write leash (phase, then scope) is last, judged at the moment of the record."""
+    runs = {"decomposed.baseline", "implemented.suite", "converged.suite"}
+    for gate, reqs in gates.TABLE.items():
+        ids = [r.id for r in reqs]
+        assert ids[-2:] == [f"{gate}.phase", f"{gate}.scope"], gate
+        for rid in runs & set(ids):
+            at = ids.index(rid)
+            assert all(r.owner != "worker" for r in reqs[at + 1:-2]), (gate, ids)
 
 
 def test_human_requirements_name_a_halt(tmp_path: Path, repo_root: Path):

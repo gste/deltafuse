@@ -95,6 +95,16 @@ def commit(root: Path, label: str, *, verify: bool = False) -> subprocess.Comple
     return git(root, *args, check=not verify)
 
 
+def as_branch(root: Path, name: str = "feature") -> str:
+    """Make the walk a Change branch: `name` at HEAD, `main` back at the first commit (the install).
+    Everything the walk did is then the range a pull request shows, and what the leash judges from
+    the merge-base with `main` (3.4 П2). Returns the first commit."""
+    first = git(root, "rev-list", "--max-parents=0", "HEAD").stdout.split()[0]
+    git(root, "checkout", "-q", "-b", name)
+    git(root, "branch", "-f", "main", first)
+    return first
+
+
 def put(root: Path, rel: str, text: str = "x = 1\n") -> Path:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)

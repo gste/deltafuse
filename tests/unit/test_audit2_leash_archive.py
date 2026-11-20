@@ -1,5 +1,6 @@
 """Audit 2026-11-17 (df-leash), FW-4, owner's decision R6: in a range that holds a Change's work
-and its archive, the archived Change's envelopes count like an active one's.
+and its archive, the archived Change's write set counts like an active one's (3.4 П2; a Change file
+removed by hand before the close is the `converged` gate's phase to refuse - test_p2_phases).
 
 3.4 П9: there is no `archive` command; `done` closes the Change to the archive when it records
 `converged` (the walk's "converged" commit holds the archive)."""
@@ -67,16 +68,6 @@ def test_ci_still_refuses_what_the_archived_change_could_not_write(product_at):
     code, data = leash(root, "--base", _commit_of(root, "decomposed"), "--head", _sha(root, "HEAD"))
     assert code == 1 and any("lib/extra.py" in v for v in data["violations"]), data
     assert not any("src/app.py" in v for v in data["violations"]), data
-
-
-def test_a_change_file_missing_from_the_archive_is_a_deletion(product_at):
-    """The twin of the move: a file of the Change that is in neither place was deleted."""
-    root, change = product_at("implemented")
-    _verify(root, change)
-    (change / "request.md").unlink()
-    cli("done", change, check=False)  # whether or not `done` closes the damaged Change
-    code, data = leash(root)
-    assert code == 1 and any("request.md" in v for v in data["violations"]), data
 
 
 def test_a_range_that_only_archives_opens_no_product_envelope(product_at):

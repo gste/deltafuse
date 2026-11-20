@@ -12,7 +12,7 @@ additionalProperties: true
 required: [kind, prompt, choices]
 properties:
   kind:
-    enum: [decision, spec, blocked, done]
+    enum: [decision, spec, plan, blocked, done]
     description: Why through-mode stopped. Hosts MUST NOT invent extra kinds.
   prompt:
     type: string

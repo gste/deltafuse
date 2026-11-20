@@ -156,17 +156,10 @@ def test_next_json_declare_envelope_keeps_tests_and_task_paths(
     assert "src/secret.py" not in envelope["write"]
     assert "src/**" not in envelope["write"]
 
-    from deltafuse.core.leash import check_paths
+    from deltafuse.core.leash import envelope_errors
 
-    assert check_paths(
-        ["src/core.py", "tests/test_task-001.py"],
-        [envelope],
-        baseline="accepted",
-        product_root=tmp_path,
-    ) == []
-    refused = check_paths(
-        ["src/other.py"], [envelope], baseline="accepted", product_root=tmp_path
-    )
+    assert envelope_errors(["src/core.py", "tests/test_task-001.py"], envelope, baseline="accepted") == []
+    refused = envelope_errors(["src/other.py"], envelope, baseline="accepted")
     assert any("outside the declare write envelope" in e for e in refused)
 
 
@@ -221,13 +214,15 @@ def test_leash_intake_rejects_src_file(tmp_path: Path, repo_root: Path, capsys):
     assert ret == 1
     assert data["ok"] is False
     assert data["skipped"] is False
-    assert data["envelope"]["step"] == "intake"
-    assert data["violations"]
+    assert any("src/foo.py" in row and "write set of no Change" in row for row in data["violations"])
 
 
 def test_leash_intake_allows_change_request(tmp_path: Path, repo_root: Path, capsys):
+    """3.4 П2: a Change's own directory is in its write set from the start."""
     install(target_dir=tmp_path, framework_root=repo_root)
     (tmp_path / "docs" / "intake" / "note.md").write_text("# want\n", encoding="utf-8")
+    assert main(["new", str(tmp_path), "CHG-001-example", "--title", "Example"]) == 0
+    capsys.readouterr()
     ret, data = _leash_json(
         tmp_path,
         capsys,
@@ -235,7 +230,7 @@ def test_leash_intake_allows_change_request(tmp_path: Path, repo_root: Path, cap
     )
     assert ret == 0
     assert data["ok"] is True
-    assert data["envelope"]["step"] == "intake"
+    assert data["changes"] == ["CHG-001-example"]
 
 
 def test_leash_advisory_same_violations_exit_zero(tmp_path: Path, repo_root: Path, capsys):
@@ -256,8 +251,7 @@ def test_leash_exempt_path_when_no_ready_step(tmp_path: Path, repo_root: Path, c
     install(target_dir=tmp_path, framework_root=repo_root)
     ret, data = _leash_json(tmp_path, capsys, files=["AGENTS.md"])
     assert ret == 0
-    assert data["skipped"] is True
-    assert data["envelope"] is None
+    assert data["ok"] is True
     assert data["violations"] == []
 
 
@@ -267,15 +261,15 @@ def test_leash_orphan_src_without_change(tmp_path: Path, repo_root: Path, capsys
     ret, data = _leash_json(tmp_path, capsys, files=["src/x.py"])
     assert ret == 1
     assert data["skipped"] is False
-    assert data["envelope"] is None
-    assert any("not covered by any Change" in row for row in data["violations"])
+    assert data["changes"] == []
+    assert any("write set of no Change" in row for row in data["violations"])
 
 
 def test_leash_draft_src_is_orphan(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
     ret, data = _leash_json(tmp_path, capsys, files=["src/x.py"])
     assert ret == 1
-    assert any("not covered by any Change" in row for row in data["violations"])
+    assert any("write set of no Change" in row for row in data["violations"])
 
 
 def test_leash_draft_spec_is_not_orphan(tmp_path: Path, repo_root: Path, capsys):
@@ -290,7 +284,7 @@ def test_leash_accepted_spec_is_orphan(tmp_path: Path, repo_root: Path, capsys):
     _set_baseline(tmp_path)
     ret, data = _leash_json(tmp_path, capsys, files=["docs/spec/core.md"])
     assert ret == 1
-    assert any("not covered by any Change" in row for row in data["violations"])
+    assert any("write set of no Change" in row for row in data["violations"])
 
 
 def test_leash_implement_covers_allowed_src(tmp_path: Path, repo_root: Path, capsys):
@@ -302,15 +296,12 @@ def test_leash_implement_covers_allowed_src(tmp_path: Path, repo_root: Path, cap
         .step_declare()
     )
     builder._core_advance("declared")
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(
-        task.read_text(encoding="utf-8").replace("status: pending", "status: implementing"),
-        encoding="utf-8",
-    )
-    ret, data = _leash_json(tmp_path, capsys, files=["src/core.py"])
-    assert ret == 0
+    # `--file` judges the files named; the Change acts when it is named too (`leash <change-dir>`).
+    ret, data = _leash_json(builder.change_dir, capsys, files=["src/core.py"])
+    assert ret == 0, data
     assert data["ok"] is True
-    assert data["envelope"]["step"] == "implement"
+    ret, data = _leash_json(builder.change_dir, capsys, files=["src/other.py"])
+    assert ret == 1 and any("src/other.py" in row for row in data["violations"])
 
 
 def test_leash_docs_route_allows_spec_rejects_src(tmp_path: Path, repo_root: Path, capsys):
@@ -323,11 +314,11 @@ def test_leash_docs_route_allows_spec_rejects_src(tmp_path: Path, repo_root: Pat
     )
     # The specify envelope opens only after the Core analyzed receipt.
     docs_change._core_advance("analyzed")
-    ret_ok, data_ok = _leash_json(tmp_path, capsys, files=["docs/spec/core.md"])
+    # Before Decompose a Change's set is its directory and the specification (3.4 П2).
+    ret_ok, data_ok = _leash_json(docs_change.change_dir, capsys, files=["docs/spec/core.md"])
     assert ret_ok == 0
     assert data_ok["ok"] is True
-    assert data_ok["envelope"]["step"] == "specify"
-    ret_bad, data_bad = _leash_json(tmp_path, capsys, files=["src/x.py"])
+    ret_bad, data_bad = _leash_json(docs_change.change_dir, capsys, files=["src/x.py"])
     assert ret_bad == 1
     assert data_bad["ok"] is False
     assert data_bad["violations"]
@@ -360,19 +351,19 @@ def test_posix_relpath_keeps_dot_directories():
     assert matches_contract_globs(".deltafuse/config.yaml", [".deltafuse/**"])
 
 
-def test_deltafuse_dir_is_exempt_but_core_journals_stay_guarded():
+def test_deltafuse_dir_is_exempt_but_core_journals_stay_guarded(tmp_path: Path):
     """`.deltafuse/**` is exempt as a whole; the DF3-007 guard on Core-owned
     journals must still fire, so it runs before the exemptions."""
     from deltafuse.core.leash import check_paths, is_exempt_path
 
     assert is_exempt_path(".deltafuse/tmp/scratch.json")
-    assert check_paths([".deltafuse/tmp/scratch.json"], [], baseline="draft") == []
+    assert check_paths([".deltafuse/tmp/scratch.json"], product_root=tmp_path, base=None, head=None) == []
     for journal in ("transitions.jsonl", "gate-journal.jsonl", "journal-head", "gate-password.yaml"):  # noqa
-        errors = check_paths([f".deltafuse/{journal}"], [], baseline="draft")
+        errors = check_paths([f".deltafuse/{journal}"], product_root=tmp_path, base=None, head=None)
         assert errors and "Core-owned" in errors[0], journal
 
 
-def test_bench_yaml_is_not_the_workers_to_rewrite():
+def test_bench_yaml_is_not_the_workers_to_rewrite(tmp_path: Path):
     """F13: `.deltafuse/bench.yaml` is the bench's seed-integrity trust root -
     score.py reads `seed_hashes` from it to judge `code.untouched` - and
     `.deltafuse/**` is exempt as a whole, so rewriting those digests erased the
@@ -380,7 +371,7 @@ def test_bench_yaml_is_not_the_workers_to_rewrite():
     from deltafuse.core.leash import check_paths, is_exempt_path
 
     assert is_exempt_path(".deltafuse/bench.yaml")  # exempt, and still guarded
-    errors = check_paths([".deltafuse/bench.yaml"], [], baseline="draft")
+    errors = check_paths([".deltafuse/bench.yaml"], product_root=tmp_path, base=None, head=None)
     assert errors and "Core-owned" in errors[0], errors
     assert "bench harness" in errors[0]
 
@@ -476,10 +467,10 @@ def test_leash_accepts_decide_spec_and_rejects_an_edited_verdict(tmp_path: Path,
 
 
 def test_leash_without_product_root_still_refuses_core_journals():
-    """The pure check (no repository to verify against) keeps DF3-007 strict."""
-    from deltafuse.core.leash import check_paths
+    """The host's check of an envelope (no repository to verify against) keeps DF3-007 strict."""
+    from deltafuse.core.leash import envelope_errors
 
-    errors = check_paths([".deltafuse/transitions.jsonl"], [], baseline="draft")
+    errors = envelope_errors([".deltafuse/transitions.jsonl"], None, baseline="draft")
     assert errors and "Core-owned" in errors[0]
 
 
@@ -567,44 +558,6 @@ def test_task_forbidding_docs_keeps_the_changes_own_files(tmp_path: Path, repo_r
     assert f"{home}/evidence/red/**" in write
     assert f"{home}/change.yaml" in write
     assert "src/secret.py" not in write
-
-
-def test_a_writer_input_inside_the_change_directory_is_refused_with_the_right_place():
-    """glm47flash-334c: `docs/changes/<id>/.deltafuse/tmp/TASK-001.json` was refused 224
-    times without saying that the scratch directory is the product root's."""
-    from deltafuse.core.leash import check_paths
-
-    envelope = {"step": "decompose", "allowed_write": ["docs/changes/CHG-001/tasks/**"]}
-    inside = check_paths(["docs/changes/CHG-001/.deltafuse/tmp/TASK-001.json"], [envelope], baseline="draft")
-    assert inside and "product root" in inside[0] and "not inside the Change" in inside[0]
-    # The product root's own scratch directory stays exempt.
-    assert check_paths([".deltafuse/tmp/TASK-001.json"], [envelope], baseline="draft") == []
-
-
-def test_a_tasks_evidence_is_judged_by_its_own_step_when_the_step_moved_on(tmp_path: Path, repo_root: Path):
-    """gemma-31b M01 (2026-09-26): green evidence written, the gate advanced and the next step
-    selected inside one Worker turn, `state` called only afterwards. The task file was not
-    dirty, so the receipt chain gave the implement step no task and its evidence was refused
-    as outside the verify envelope."""
-    from deltafuse.core.leash import check_paths, collect_chain_envelopes
-    from tests.fixtures.change_builder import MockChangeBuilder
-
-    (
-        MockChangeBuilder(tmp_path, "CHG-501")
-        .step_through_decompose()
-        .step_declare()
-        .step_implement()
-    )
-    evidence = "docs/changes/CHG-501/evidence/green/TASK-001.yaml"
-    assert (tmp_path / evidence).is_file()
-
-    envelopes = collect_chain_envelopes(tmp_path, base=None, dirty=[evidence])
-    assert any(env.get("step") == "implement" for env in envelopes), [e.get("step") for e in envelopes]
-    assert check_paths([evidence], envelopes, baseline="draft", product_root=tmp_path) == []
-
-    # No evidence dirty and no task file dirty: nothing is claimed for the task.
-    quiet = collect_chain_envelopes(tmp_path, base=None, dirty=[])
-    assert not any(env.get("step") == "implement" and env.get("task") for env in quiet)
 
 
 def test_leash_in_a_repo_with_no_commits_names_the_missing_commit(

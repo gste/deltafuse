@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from deltafuse.core.decide import apply_decision
-from deltafuse.core.leash_run import leash_at_advance
+from deltafuse.core.leash_run import scope_at_gate  # the gate's scope (3.4 П2)
 from tests.fixtures.change_builder import record, record_green_attempt
 from tests.unit.test_gap_reopen import _gap_found
 
@@ -42,7 +42,7 @@ def test_the_analyzed_gate_passes_after_a_gap_reopen_nobody_committed(tmp_path: 
     _git_commit_all(tmp_path)
 
     apply_decision(builder.change_dir, status="reopened", gap="spec-gap", note="the catalogue row is missing")
-    leash = leash_at_advance(builder.change_dir, tmp_path)
+    leash = scope_at_gate(builder.change_dir, tmp_path)
     assert leash is not None and leash["checked"], leash
     assert leash["violations"] == [], leash["violations"]
     # 3.4 П9: the gap pass closes with `done` (the gate is recorded under the same leash, enforce).
@@ -57,7 +57,7 @@ def test_the_gap_pass_is_committed_after_the_analyzed_gate(tmp_path: Path, repo_
     """2026-10-27, an owner's service: the reopen committed, the gap pass's routing and the coverage
     the `analyzed` gate wrote were refused at the commit, judged against Specify alone - the chain
     since base ran from Verify back to Specify, and a chain going backwards added no envelope."""
-    from deltafuse.core.leash import check_paths, collect_chain_envelopes, git_dirty_paths
+    from deltafuse.core.leash_run import run_leash
 
     builder = _gap_found(tmp_path, repo_root)
     _enforce(tmp_path)
@@ -70,11 +70,9 @@ def test_the_gap_pass_is_committed_after_the_analyzed_gate(tmp_path: Path, repo_
     assert done(builder.change_dir)[1] == 0  # the gap pass's done records `analyzed` (3.4 П9)
     coverage = builder.change_dir / "coverage.yaml"
     coverage.write_text(coverage.read_text(encoding="utf-8") + "# refreshed\n", encoding="utf-8")
-    steps = {env.get("step") for env in collect_chain_envelopes(tmp_path, dirty=git_dirty_paths(tmp_path))}
-    assert {"analyze", "specify"} <= steps, steps
-    assert not [e for e in check_paths(["docs/changes/CHG-220/coverage.yaml"],
-                                       collect_chain_envelopes(tmp_path), product_root=tmp_path)
-                if "outside" in e]
+    # 3.4 П2: no chain of steps - the Change's directory is in its write set, whatever step it is on.
+    payload = run_leash(tmp_path)
+    assert payload["violations"] == [], payload["violations"]
 
 
 def test_a_reopened_task_is_judged_as_the_humans_write_before_a_commit(tmp_path: Path, repo_root: Path):
@@ -91,7 +89,7 @@ def test_a_reopened_task_is_judged_as_the_humans_write_before_a_commit(tmp_path:
     _git_commit_all(tmp_path)
 
     apply_decision(builder.change_dir, status="reopened", task="TASK-001", note="the oracle contradicts itself")
-    leash = leash_at_advance(builder.change_dir, tmp_path)
+    leash = scope_at_gate(builder.change_dir, tmp_path)
     assert leash is not None and leash["checked"], leash
     assert leash["violations"] == [], leash["violations"]
 
@@ -105,11 +103,8 @@ def test_a_hand_edit_after_the_decision_or_a_deletion_without_an_archive_is_stil
     builder = _gap_found(first, repo_root)
     _enforce(first)
     _git_commit_all(first)
-    (builder.change_dir / "evidence" / "green" / "TASK-001.yaml").unlink()  # nobody decided this
-    violations = leash_at_advance(builder.change_dir, first)["violations"]
-    assert any("evidence/green/TASK-001.yaml" in v for v in violations), violations
-
-    _git_commit_all(first)
+    # 3.4 П2: a file of the Change's own directory removed by hand is the phases' to judge at a gate;
+    # the scope covers the Change's directory.
     builder = _gap_found(tmp_path / "second", repo_root)
     root = tmp_path / "second"
     _enforce(root)
@@ -117,7 +112,7 @@ def test_a_hand_edit_after_the_decision_or_a_deletion_without_an_archive_is_stil
     apply_decision(builder.change_dir, status="reopened", gap="spec-gap")
     spec_delta = builder.change_dir / "spec-delta.md"
     spec_delta.write_text(spec_delta.read_text(encoding="utf-8") + "\nA line nobody vouches for.\n", encoding="utf-8")
-    violations = leash_at_advance(builder.change_dir, root)["violations"]
+    violations = scope_at_gate(builder.change_dir, root)["violations"]
     assert any("spec-delta.md" in v for v in violations), violations
 
 

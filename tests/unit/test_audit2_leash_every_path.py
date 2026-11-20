@@ -93,11 +93,10 @@ def test_a_change_writes_a_root_file_the_human_put_in_the_code_roots(product_at)
     assert commit(root, "declare", verify=True).returncode == 0
     put(root, "pom.xml", "<project/>\n")
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    code, data = leash(root)
+    code, data = leash(change)  # the Change judged as at its gate (3.4 П2: its write set)
     assert code == 0 and data["violations"] == [], data
-    assert "pom.xml" in data["envelope"]["write"], data["envelope"]
     put(root, "build.gradle", "plugins {}\n")
-    code, data = leash(root)
+    code, data = leash(change)
     assert code == 1 and _named(data["violations"], "build.gradle"), data
 
 
@@ -176,15 +175,15 @@ def test_a_new_directory_whose_only_file_is_ignored_is_judged(product_at):
     assert code == 1 and _named(data["violations"], "src/newpkg/hidden.py"), data
 
 
-def test_advance_sees_the_ignored_file_too(product_at):
-    from deltafuse.core.leash_run import leash_at_advance
+def test_the_gate_sees_the_ignored_file_too(product_at):
+    from deltafuse.core.leash_run import scope_at_gate
 
     root, change = product_at("declared")
     gitignore = root / ".gitignore"
     gitignore.write_text(gitignore.read_text(encoding="utf-8") + "src/hidden.py\n", encoding="utf-8")
     commit(root, "the human's ignore rules")
     put(root, "src/hidden.py")
-    verdict = leash_at_advance(change, root)
+    verdict = scope_at_gate(change, root)
     assert any("src/hidden.py" in v for v in verdict["violations"]), verdict
 
 

@@ -69,5 +69,5 @@ def test_a_3_3_journal_name_is_still_not_the_workers(product_at):
     (root / ".deltafuse" / "transitions.jsonl").write_text("{}\n", encoding="utf-8")
     from deltafuse.core.leash import check_paths
 
-    found = check_paths([".deltafuse/transitions.jsonl"], [], product_root=root)
+    found = check_paths([".deltafuse/transitions.jsonl"], product_root=root, base="HEAD", head=None)
     assert found and "Core-owned" in found[0]

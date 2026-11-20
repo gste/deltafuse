@@ -69,7 +69,7 @@ class MockChangeBuilder:
     def _baseline_revision(self) -> str:
         from deltafuse.core.manifest import base_revision
 
-        return base_revision(self.root_dir)
+        return base_revision(self.root_dir, self.change_dir)
 
     def _update_change_yaml(self, updates: dict[str, Any]) -> None:
         cfile = self.change_dir / "change.yaml"
@@ -103,11 +103,15 @@ class MockChangeBuilder:
         if skipped:
             act["skipped"] = True
         copies: dict[str, str] = {}
+        if gate == "decomposed":
+            from deltafuse.core import writeset
+
+            act["write_set"] = writeset.compute(self.change_dir)  # 3.4 П2: what the gate records
         if gate == "declared":
             copies = record_declaring_snapshot(self.root_dir, self.change_dir)
             act["copied"] = declaring_paths(self.change_dir)
         append(self.change_dir, change=self.change_id, kind="gate", act=act, paths=copies,
-               tree=manifest.record_tree(self.root_dir, self.change_dir))
+               tree=manifest.record_tree(self.root_dir, self.change_dir, write_set=act.get("write_set")))
 
     def _held(self, gate: str) -> bool:
         from deltafuse.core import gates

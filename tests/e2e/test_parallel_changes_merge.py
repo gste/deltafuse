@@ -64,8 +64,10 @@ def _new(root: Path, change_id: str, part: str) -> Path:
     return change
 
 
-def _to_declared(root: Path, change_id: str, part: str, *, label=None) -> Path:
-    """Intake .. declaring; ``label(stage)`` commits a stage when given (intermediate commits)."""
+def _to_declared(root: Path, change_id: str, part: str, *, label=None, extra: tuple[str, ...] = (),
+                 upto: str = "declared") -> Path:
+    """Intake .. declaring; ``label(stage)`` commits a stage when given (intermediate commits); ``extra``
+    are more `allowed_paths` of its task (a shared `pom.xml`); ``upto="decomposed"`` stops before Red."""
     step = label or (lambda stage: None)
     change = _new(root, change_id, part)
     step("intake")
@@ -89,10 +91,12 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None) -> Path:
     write(root, "task", {"identity": "TASK-001", "fields": {
         "slice": "SLICE-01", "title": f"Offer {part}", "kind": "feature", "depends_on": [],
         "requirement_delta": "added", "spec_refs": [f"docs/spec/{part}.md#REQ-02"], "design_ref": None,
-        "allowed_paths": [f"src/{part}.py", f"tests/test_{part}.py"], "forbidden_paths": []},
+        "allowed_paths": [f"src/{part}.py", f"tests/test_{part}.py", *extra], "forbidden_paths": []},
         "body": f"Offer {part}. Oracle: tests/test_{part}.py."}, change=change)
     cli("done", change)  # Decompose closes
     step("decomposed")
+    if upto == "decomposed":
+        return change
     put(root, f"tests/test_{part}.py",
         f"from pathlib import Path\n\n\ndef test_{part}():\n"
         f"    assert Path('src/{part}.py').is_file() and 'OFFER' in Path('src/{part}.py').read_text()\n")
@@ -201,9 +205,9 @@ def test_active_changes_merge_mid_implement_and_both_go_on(tmp_path: Path):
     assert code == 0 and data["violations"] == [], data
 
     # Both Changes go on from where they were: the queue hands each its Implement step, and each
-    # records its Green on the merged tree. (Running both to the archive in one tree needs П2's
-    # write set per Change and П3's sibling Red as an expected failure: `advance` judges the whole
-    # dirty tree against one Change, and each regression runs the other's Red.)
+    # records its Green on the merged tree, then - both Greens recorded, so neither regression runs a
+    # Red still red (a lagging Change's Red during regression is П3's) - both go to the archive in one
+    # tree: each gate judges its own write set (3.4 П2).
     code, out = cli("next", root, "--json", check=False)
     answer = json.loads(out[out.index("{"):out.rindex("}") + 1])
     assert code == 0 and (answer["change"], answer["step"]) == ("CHG-002", "implement"), out
@@ -217,6 +221,75 @@ def test_active_changes_merge_mid_implement_and_both_go_on(tmp_path: Path):
 
     for change_id in ("CHG-002", "CHG-003"):
         assert fold(root / "docs" / "changes" / change_id).chain_errors == []
+
+    # 3.4 П2: on to the archive. A Green does not go stale (3.4 П3): each gate's whole suite is the Core's
+    # run on the merged tree, in the `done` that records the gate.
+    change_a, change_b = (root / "docs" / "changes" / cid for cid in ("CHG-002", "CHG-003"))
+    for change in (change_a, change_b):
+        cli("done", change)  # the implemented gate, judged by its own write set
+    for change in (change_a, change_b):
+        put(root, f"{change.relative_to(root).as_posix()}/verification.md",
+            "# Change Verification\n\n- Outcome: `converged`\n")
+        cli("done", change)  # the converged gate: to the archive
+    assert not change_a.exists() and not change_b.exists()
+    archived = {cid for cid, folder in _archived(root).items() if "archive" in folder.parts}
+    assert {"CHG-002", "CHG-003"} <= archived, archived
+    _chains_intact(root)
+    _hooked(root, "both archived")
+    code, data = leash(root, "--base", base, "--head", git(root, "rev-parse", "HEAD").stdout.strip())
+    assert code == 0 and data["violations"] == [], data
+    clone = tmp_path / "clone-archived"
+    subprocess.run(["git", "-c", "core.autocrlf=true", "clone", "-q", str(root), str(clone)], check=True,
+                   capture_output=True, env=env())
+    git(clone, "config", "core.autocrlf", "true")
+    _chains_intact(clone)
+    code, data = leash(clone, "--base", base, "--head", "HEAD")
+    assert code == 0 and data["violations"] == [], data
+
+
+def test_a_merge_with_a_conflict_in_a_shared_file_is_judged_from_the_newest_merge_base(tmp_path: Path):
+    """Both Changes name `pom.xml` (in the code roots, the human's setting) and both change it: the
+    merge conflicts there, and the hook judges the resolution's commit from the newest merge-base
+    (MERGE_HEAD), with both Changes' write sets."""
+    root = tmp_path / "p"
+    set_roots = ["src/**", "tests/**", "pom.xml"]
+    base = _base(root)
+    set_workflow(root, code_roots=set_roots)
+    put(root, "pom.xml", "<project>\n  <version>1</version>\n</project>\n")
+    commit(root, "the human: pom.xml is product code")
+    base = git(root, "rev-parse", "HEAD").stdout.strip()
+    git(root, "checkout", "-q", "-b", "b")
+    change_b = _to_declared(root, "CHG-003", "beta", extra=("pom.xml",))
+    put(root, "pom.xml", "<project>\n  <version>beta</version>\n</project>\n")
+    _hooked(root, "CHG-003 in Implement, pom.xml changed")
+    git(root, "checkout", "-q", "main")
+    git(root, "checkout", "-q", "-b", "a")
+    change_a = _to_declared(root, "CHG-002", "alpha", extra=("pom.xml",))
+    put(root, "pom.xml", "<project>\n  <version>alpha</version>\n</project>\n")
+    _hooked(root, "CHG-002 in Implement, pom.xml changed")
+    merged = git(root, "merge", "--no-edit", "b", check=False)
+    assert merged.returncode != 0 and "pom.xml" in merged.stdout + merged.stderr, merged.stdout + merged.stderr
+    put(root, "pom.xml", "<project>\n  <version>alpha+beta</version>\n</project>\n")
+    _hooked(root, "the merge, the conflict resolved")
+    code, data = leash(root, "--base", base, "--head", git(root, "rev-parse", "HEAD").stdout.strip())
+    assert code == 0 and data["violations"] == [], data
+    assert {"CHG-002", "CHG-003"} <= set(data["changes"]), data
+    _chains_intact(root)
+
+
+def test_decompose_warns_of_a_path_another_live_change_names(tmp_path: Path):
+    """Owner's decision 4: a warning at `decomposed`, not a refusal."""
+    root = tmp_path / "p"
+    _base(root)
+    set_workflow(root, code_roots=["src/**", "tests/**", "pom.xml"])
+    put(root, "pom.xml", "<project/>\n")
+    commit(root, "pom.xml is product code")
+    # 3.4 П3 at the merge: CHG-002's `done` of Decompose runs the baseline suite, so CHG-003 stops before
+    # its Red here; a lagging Change's Red in another's suite run is the next commit's (seam 2).
+    _to_declared(root, "CHG-003", "beta", extra=("pom.xml",), upto="decomposed")
+    change = _to_declared(root, "CHG-002", "alpha", extra=("pom.xml",))
+    decomposed = [r for r in receipts.records(change) if r["kind"] == "gate" and r["act"]["gate"] == "decomposed"]
+    assert decomposed[-1]["act"]["write_set_overlaps"] == {"CHG-003": ["pom.xml"]}, decomposed[-1]["act"]
 
 
 def test_one_change_number_on_two_branches_is_a_real_git_conflict(tmp_path: Path):

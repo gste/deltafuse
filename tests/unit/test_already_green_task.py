@@ -146,32 +146,6 @@ def test_red_may_be_retaken_while_the_change_is_in_declare(tmp_path: Path, repo_
         _refuse_red_after_declare(builder.change_dir, "TASK-001")
 
 
-def test_a_sibling_stub_in_a_red_record_is_inside_the_contract(tmp_path: Path, repo_root: Path):
-    """ref-m02-340: TASK-002's Declare stub src/ratelimit/policy.py sat in TASK-001's and
-    TASK-003's Core-computed Red changed_paths (nothing commits between tasks) and the
-    declaring gate refused them; no retaken Red could drop it."""
-    import yaml as _yaml
-    from deltafuse.core.fsm import _validate_evidence_changed_paths_contract
-
-    change = tmp_path / "CHG-001"
-    (change / "tasks").mkdir(parents=True)
-    (change / "tasks" / "TASK-001.md").write_text(
-        "---\nid: TASK-001\nstatus: declared\nallowed_paths: [tests/test_a.py]\n---\n", encoding="utf-8")
-    (change / "tasks" / "TASK-002.md").write_text(
-        "---\nid: TASK-002\nstatus: declared\nallowed_paths: [src/shop/policy.py]\n---\n", encoding="utf-8")
-    red = change / "evidence" / "red"
-    red.mkdir(parents=True)
-    (red / "TASK-001.yaml").write_text(
-        _yaml.safe_dump({"task": "TASK-001", "changed_paths": ["tests/test_a.py", "src/shop/policy.py"]}),
-        encoding="utf-8")
-    assert _validate_evidence_changed_paths_contract(change, "red", "declare", gate="declared") == []
-
-    (red / "TASK-001.yaml").write_text(
-        _yaml.safe_dump({"task": "TASK-001", "changed_paths": ["src/shop/core.py"]}), encoding="utf-8")
-    errors = _validate_evidence_changed_paths_contract(change, "red", "declare", gate="declared")
-    assert errors and "TASK-001.yaml" in errors[0] and "src/shop/core.py" in errors[0]
-
-
 def test_a_superseded_task_has_no_green_and_its_green_does_not_block_the_gate(tmp_path: Path, repo_root: Path):
     """ref-m03-346 (2026-10-07): a Green recorded for a task superseded on an already-green Red
     was accepted, then the implemented gate refused it with every task done."""

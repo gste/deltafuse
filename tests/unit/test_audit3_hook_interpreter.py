@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from deltafuse.core.installer import install
-from deltafuse.core.leash import HOOK_SCRIPT, hook_script
+from deltafuse.core.hook import HOOK_SCRIPT, hook_script
 
 SH = shutil.which("sh") or shutil.which("bash")
 REPO_ROOT = Path(__file__).resolve().parents[2]

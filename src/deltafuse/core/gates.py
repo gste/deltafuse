@@ -57,7 +57,7 @@ STEP_GATE: dict[str, str] = {step: gate for gate, step in GATE_STEP.items()}
 OWNERS = ("worker", "human", "core")
 UNITS = (None, "capability", "slice", "task")
 # The halt kinds of contract v1 a human requirement stops with.
-HALT_KINDS = ("decision", "spec", "blocked", "done")
+HALT_KINDS = ("decision", "spec", "plan", "blocked", "done")
 
 
 
@@ -175,7 +175,7 @@ class Fold:
 
 
 # The gate a verdict stands on: a later verdict that voids from it or an earlier gate drops it.
-_VERDICT_GATE = {"spec": "specified"}
+_VERDICT_GATE = {"spec": "specified", "plan": "decomposed"}
 
 
 def void_from_of(row: dict[str, Any]) -> str | None:
@@ -354,7 +354,7 @@ class Ctx:
     def current_revision(self) -> str:
         from deltafuse.core.manifest import base_revision
 
-        return self.cached("rev", lambda: base_revision(self.root))
+        return self.cached("rev", lambda: base_revision(self.root, self.path))
 
     def record(self, phase: str, task: str | None = None) -> dict[str, Any] | None:
         name = "run" if phase == "verification" else task
@@ -614,7 +614,7 @@ def _open_package(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import _hand_written_causes, _validate_package
 
     if ctx.state.held.get("decomposed") is not None:
-        from deltafuse.core.leash import task_envelope_errors
+        from deltafuse.core.writeset import task_envelope_errors
 
         # The tasks' paths were fixed when Decompose closed (the Writer refuses to widen them); a
         # task widened past that gate is a hand edit only the human can settle (SEC-04).
@@ -921,7 +921,7 @@ def _spec_requirement(gate: str) -> Callable[[Ctx], Outcome | None]:
 
 def _decomposed_tasks(ctx: Ctx) -> Outcome | None:
     if not ctx.tasks:
-        return missing("Decompose the slices into tasks, each one result with its tests",
+        return missing("Decompose the slices into tasks, each one result with its tests" + plan_rejection_note(ctx),
                        do=[_write(ctx, "task"), _done(ctx)])
     covered = {
         meta.get("slice") for tid, (_, meta) in ctx.tasks.items() if ctx.task_state(tid) != "cancelled"
@@ -932,18 +932,86 @@ def _decomposed_tasks(ctx: Ctx) -> Outcome | None:
     return None
 
 
-def _decomposed_envelope(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.leash import task_envelope_errors, unreachable_green_errors
+def write_set_now(ctx: Ctx) -> dict[str, Any]:
+    """The write set the tasks and records give now (core/writeset.py): what `decomposed` records."""
+    from deltafuse.core import writeset
+
+    return ctx.cached("write_set", lambda: writeset.compute(ctx.path, held=ctx.state.held))
+
+
+def _decomposed_bounds(ctx: Ctx) -> Outcome | None:
+    from deltafuse.core.writeset import task_envelope_errors, unreachable_green_errors
 
     found = task_envelope_errors(ctx.path) + [f"Gate decomposed: {e}" for e in unreachable_green_errors(ctx.path)]
     return errors_of(found, "fix the tasks' paths", do=[_write(ctx, "task"), _done(ctx)])
 
 
+def _decomposed_ownership(ctx: Ctx) -> Outcome | None:
+    from deltafuse.core.writeset import ownership_errors
+
+    found = [f"Gate decomposed: {e}" for e in ownership_errors(ctx.path, write_set_now(ctx))]
+    return errors_of(found, "narrow the tasks' allowed_paths to the code of the capabilities this Change routes "
+                     "as primary", do=[_write(ctx, "task"), _done(ctx)])
+
+
 def _decomposed_done(ctx: Ctx) -> Outcome | None:
     if ctx.state.bit("decompose") is not None:
         return None
-    return missing("When every requirement of the accepted specification has a task, say so: Decompose closes",
-                   do=[_done(ctx)])
+    return missing("When every requirement of the accepted specification has a task, say so: Decompose closes"
+                   + plan_rejection_note(ctx), do=[_done(ctx)])
+
+
+def plan_verdict(ctx: Ctx) -> dict[str, Any] | None:
+    """The human's standing word on the plan: the latest `--plan` verdict no later verdict voided."""
+    for row in reversed(ctx.state.verdicts):
+        if (row.get("act") or {}).get("verdict") == "plan":
+            return row
+    return None
+
+
+def _plan_lines(ws: dict[str, Any]) -> str:
+    def named(key: str) -> str:
+        rows = [str(p) for p in ws.get(key) or []]
+        return ", ".join(rows) if rows else "none"
+
+    return (f"paths: {named('paths')}; without an owning capability: {named('unowned')}; tests under: "
+            f"{named('tests')}; specification: {named('spec')}"
+            + (f"; forbidden: {named('forbidden')}" if ws.get("forbidden") else ""))
+
+
+def _decomposed_plan(ctx: Ctx) -> Outcome | None:
+    """`decomposed.plan` (М7): with `plan` in `workflow.human_gates`, the human accepted this very set."""
+    from deltafuse.core.config import load_human_gates
+
+    if "plan" not in load_human_gates(ctx.root):
+        return None
+    ws = write_set_now(ctx)
+    row = plan_verdict(ctx)
+    act = (row or {}).get("act") or {}
+    if act.get("status") == "accepted" and act.get("write_set_digest") == ws.get("digest"):
+        return None
+    again = " (the set changed after the human accepted it)" if act.get("status") == "accepted" else ""
+    return human(
+        "plan",
+        f"The plan of {ctx.change_id} waits for the human's verdict{again}: what the Change may change - "
+        + _plan_lines(ws),
+        [
+            (f"accept-plan:{ctx.change_id}", f"Accept the plan of {ctx.change_id}",
+             _decide(ctx, '--plan --status accepted --note "<why>"')),
+            (f"reject-plan:{ctx.change_id}", f"Reject the plan of {ctx.change_id} (Decompose again)",
+             _decide(ctx, '--plan --status rejected --note "<what to change>"')),
+        ],
+    )
+
+
+def plan_rejection_note(ctx: Ctx) -> str:
+    """The human's note on a rejected plan, for the Decompose instruction (until П5: `act.note`)."""
+    last = ctx.state.last_void()
+    act = (last or {}).get("act") or {}
+    if act.get("verdict") != "plan" or ctx.state.bit("decompose") is not None:
+        return ""
+    note = str(act.get("note") or "").strip()
+    return f". The human rejected the plan: {note}" if note else ". The human rejected the plan"
 
 
 def _decomposed_baseline(ctx: Ctx) -> Outcome | None:
@@ -1057,13 +1125,6 @@ def _declared_red(ctx: Ctx) -> Outcome | None:
     return None
 
 
-def _declared_paths(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import _validate_evidence_changed_paths_contract
-
-    return errors_of(_validate_evidence_changed_paths_contract(ctx.path, "red", route=ctx.route),
-                     "record Red again with only the paths Declare may write")
-
-
 # --- implemented -------------------------------------------------------------------------------
 
 
@@ -1096,13 +1157,6 @@ def _implemented_green(ctx: Ctx) -> Outcome | None:
             return errors_of(found, instruction, unit=tid, do=_implement_do(ctx, tid), task_path=ctx.task_rel(tid),
                              run=_select_run(ctx, "green", tid))
     return None
-
-
-def _implemented_paths(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import _validate_evidence_changed_paths_contract
-
-    found = _validate_evidence_changed_paths_contract(ctx.path, "green", route=ctx.route)
-    return errors_of(found, "keep Implement's writes inside the tasks' paths")
 
 
 def _core_requirement(ctx: Ctx) -> Outcome | None:
@@ -1150,6 +1204,74 @@ def _implemented_suite(ctx: Ctx) -> Outcome | None:
 
 def _converged_suite(ctx: Ctx) -> Outcome | None:
     return _suite_requirement(ctx, "converged")
+# --- every gate: the write leash (3.4 П2) ---------------------------------------------------------
+
+
+def scope_facts(ctx: Ctx) -> dict[str, Any] | None:
+    """The scope of the working tree against the write sets (core/leash_run.py), computed once; None
+    when `workflow.leash` is off."""
+    from deltafuse.core.leash_run import scope_at_gate
+
+    return ctx.cached("scope", lambda: scope_at_gate(ctx.path, ctx.root))
+
+
+def phase_facts(ctx: Ctx, gate: str) -> dict[str, Any] | None:
+    """The phase of the step that ends at ``gate``: what changed since the step began, among the
+    Change's own paths (core/writeset.py, section 6), computed once; None when the leash is off."""
+    from deltafuse.core.leash import load_baseline, verdict_leash_mode
+    from deltafuse.core.writeset import phase_errors
+
+    def make() -> dict[str, Any] | None:
+        mode = verdict_leash_mode(ctx.root, base="HEAD", head=None)
+        if mode == "off":
+            return None
+        found = phase_errors(ctx.path, gate, rows=ctx.state.rows, held=ctx.state.held,
+                             baseline=load_baseline(ctx.root))
+        return {"mode": mode, "violations": found}
+
+    return ctx.cached(f"phase:{gate}", make)
+
+
+def _phase(gate: str) -> Callable[[Ctx], Outcome | None]:
+    def check(ctx: Ctx) -> Outcome | None:
+        """`<gate>.phase`: the step wrote only what it writes (section 6.1); no git."""
+        facts = phase_facts(ctx, gate)
+        if facts is None or facts["mode"] != "enforce" or not facts["violations"]:
+            return None
+        return errors_of(list(facts["violations"]),
+                         f"restore each path named - the {GATE_STEP[gate]} step does not write it - or have the "
+                         "human allow it", do=[_done(ctx)])
+
+    return check
+
+
+def _scope(ctx: Ctx) -> Outcome | None:
+    """`<gate>.scope`: every changed path of the tree is in the write set of a Change that acted, or
+    vouched for by a record of the Core (an allowance among them). `advisory` reports, `enforce`
+    refuses; the gate record keeps what advisory found (`act.leash`)."""
+    facts = scope_facts(ctx)
+    if facts is None or facts["mode"] != "enforce" or not facts["violations"]:
+        return None
+    return errors_of(
+        list(facts["violations"]),
+        "restore each path named (with its content as it was), or have the human allow it "
+        "(`deltafuse decide <product-root> --allow <path> --note \"<why>\"`)",
+        do=[_done(ctx)],
+    )
+
+
+def _leash_requirements(gate: str) -> tuple[Requirement, ...]:
+    """The write leash's requirements, last of every gate (3.4 П2, section 6.2): judged once every other
+    requirement holds, which is the moment the gate is recorded."""
+    return (
+        _r(f"{gate}.phase", gate, "worker", None, f"the {GATE_STEP[gate]} step changed only what it writes",
+           _phase(gate)),
+        _r(f"{gate}.scope", gate, "worker", None, "every changed path is in a write set of this diff, or allowed",
+           _scope),
+    )
+
+
+LEASH_REQUIREMENTS = (".phase", ".scope")
 
 
 # --- converged ---------------------------------------------------------------------------------
@@ -1241,7 +1363,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("intake.spec_clean", "intake", "worker", None, "a bugfix starts on a committed specification",
            _intake_spec_clean),
         _r("intake.done", "intake", "worker", None, "`done` of Intake", _intake_done, bit=True),
-    ),
+    ) + _leash_requirements("intake"),
     "analyzed": (
         _r("analyzed.routing", "analyzed", "worker", None, "routing.yaml", _analyzed_routing),
         _r("analyzed.gap", "analyzed", "worker", None, "after a reopened gap, the gap pass's `done`", _analyzed_gap,
@@ -1250,7 +1372,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("analyzed.name_family", "analyzed", "worker", None, "no unrouted name family", _analyzed_name_family),
         _r("analyzed.draft_code", "analyzed", "worker", None, "no draft capability over code", _analyzed_draft_code),
         _r("analyzed.coverage", "analyzed", "core", None, "coverage derives", _analyzed_coverage),
-    ),
+    ) + _leash_requirements("analyzed"),
     "specified": (
         _r("specified.needed", "specified", "core", None, "Specify is needed", _specified_needed),
         _r("specified.slice", "specified", "worker", "slice", "`done` of each slice's Specify", _specified_slice,
@@ -1258,37 +1380,40 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("specified.delta", "specified", "worker", None, "the spec delta passes the machine checks", _specified_delta),
         _r("specified.verdict", "specified", "human", None, "the human accepted this specification", _specified_verdict),
         _r("specified.drafts", "specified", "human", None, "the routed capabilities are active", _specified_drafts),
-    ),
+    ) + _leash_requirements("specified"),
     "decomposed": (
         _r("decomposed.tasks", "decomposed", "worker", None, "a task for every slice", _decomposed_tasks),
         _r("decomposed.spec", "decomposed", "worker", None, "the accepted specification stands",
            _spec_requirement("decomposed")),
-        _r("decomposed.envelope", "decomposed", "worker", None, "the tasks' paths", _decomposed_envelope),
+        _r("decomposed.bounds", "decomposed", "worker", None, "the tasks' paths inside their slices' bounds",
+           _decomposed_bounds),
+        _r("decomposed.ownership", "decomposed", "worker", None, "the tasks' paths in the primary capabilities' code",
+           _decomposed_ownership),
         _r("decomposed.done", "decomposed", "worker", None, "`done` of Decompose", _decomposed_done, bit=True),
+        _r("decomposed.plan", "decomposed", "human", None, "the human accepted this write set (`plan` in "
+           "workflow.human_gates)", _decomposed_plan),
         _r("decomposed.baseline", "decomposed", "core", None, "the suite on the gate's tree, nothing unexpected",
            _decomposed_baseline),
-    ),
+    ) + _leash_requirements("decomposed"),
     "declared": (
         _r("declared.live", "declared", "human", None, "a live task", _declared_live),
         _r("declared.contradiction", "declared", "human", "task", "no already-green Red against a delta",
            _declared_contradiction),
         _r("declared.red", "declared", "worker", "task", "an authentic Red per task", _declared_red),
-        _r("declared.paths", "declared", "worker", None, "Red's paths inside Declare", _declared_paths),
         _r("declared.spec", "declared", "worker", None, "the accepted specification stands",
            _spec_requirement("declared")),
-    ),
+    ) + _leash_requirements("declared"),
     "implemented": (
         _r("implemented.green", "implemented", "worker", "task", "an authentic Green per task", _implemented_green),
-        _r("implemented.paths", "implemented", "worker", None, "Implement's paths", _implemented_paths),
+
         _r("implemented.spec", "implemented", "worker", None, "the accepted specification stands",
            _spec_requirement("implemented")),
         _r("implemented.suite", "implemented", "core", None,
            "the suite on the current tree passes; every frozen test passed", _implemented_suite),
         _r("implemented.coverage", "implemented", "core", None, "coverage.yaml with the evidence summary",
            _core_requirement),
-    ),
+    ) + _leash_requirements("implemented"),
     "converged": (
-        _r("converged.suite", "converged", "core", None, "the suite on the gate's tree passes", _converged_suite),
         _r("converged.outcome", "converged", "worker", None, "verification.md records `converged`",
            _converged_outcome),
         _r("converged.claims", "converged", "worker", None, "every claim has its tasks' evidence", _converged_claims),
@@ -1296,8 +1421,9 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("converged.drafts", "converged", "human", None, "no draft capability", _converged_drafts),
         _r("converged.spec", "converged", "worker", None, "the accepted specification stands",
            _spec_requirement("converged")),
+        _r("converged.suite", "converged", "core", None, "the suite on the gate's tree passes", _converged_suite),
         _r("converged.trace", "converged", "core", None, "the trace warnings are written", _core_requirement),
-    ),
+    ) + _leash_requirements("converged"),
 }
 
 

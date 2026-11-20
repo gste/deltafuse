@@ -46,6 +46,7 @@ Do not read all raw intake, the entire spec/codebase, or unrelated Changes/tasks
 3. To change a task, call `artifact write` again with the same `identity` and only the fields that change.
 4. Order `depends_on`. A task that promises a requirement delta (`requirement_delta` other than `none`) turns its own Red green, so on the `code` route it needs the product paths its tests exercise in `allowed_paths` - or it must depend on the task that changes them. Do not split "write the tests" from "implement" with the tests first.
 5. For an implementation bug, derive tasks from observation, reproduction, exact existing spec refs, oracle, unchanged behavior, and scope with `requirement_delta: none`.
+6. The tasks' `allowed_paths` become the Change's **write set** when Decompose closes: the Core computes it (the paths, the test side of the code roots, the specification Specify changed) and nothing outside it is written later - a path added to a task afterwards opens nothing. Keep each path inside the code of the capability this Change routes as primary: a path in another capability's `code_roots` is refused (`decomposed.ownership`) - narrow it; a file no capability owns (`pom.xml`) is allowed and shown to the human. When the product sets `workflow.human_gates: [spec, plan]`, the human accepts the set before the gate is recorded; a rejection comes back with a note, and Decompose runs again.
 
 Do not copy normative spec text, hide a design choice inside a task, estimate primarily by lines of code, or modify production code.
 

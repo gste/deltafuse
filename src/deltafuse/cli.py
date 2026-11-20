@@ -451,7 +451,18 @@ def _main(argv: list[str] | None = None) -> int:
         help="Answer this blocked task of the Change on the path (--status cancelled or reopened)",
     )
     decide_parser.add_argument(
-        "--status", required=True,
+        "--plan", action="store_true",
+        help="The plan Human Gate (`plan` in workflow.human_gates): accept the Change's write set, or reject it "
+        "(--status rejected --note) - Decompose again, also without that gate",
+    )
+    decide_parser.add_argument(
+        "--allow", nargs="+", default=None, metavar="PATH",
+        help="The human's allowance: these files, with their bytes now (or their removal), are changed outside any "
+        "Change - the leash passes them while the bytes stay the same (a directory is expanded; no globs; --note "
+        "required)",
+    )
+    decide_parser.add_argument(
+        "--status", default=None,
         choices=["accepted", "rejected", "cancelled", "reopened", "duplicate", "superseded", "not-reproduced"],
         help="Recorded human choice (cancelled, reopened: only with --task or --gap; duplicate, "
         "superseded, not-reproduced: only with --close)",
@@ -699,13 +710,15 @@ def _main(argv: list[str] | None = None) -> int:
     elif args.command == "decide":
         target = Path(args.path)
         which = (f"--decision {args.decision}" if args.decision else f"--task {args.task}" if args.task
-                 else f"--gap {args.gap}" if args.gap else "--close" if args.close else "--spec")
+                 else f"--gap {args.gap}" if args.gap else "--close" if args.close else "--plan" if args.plan
+                 else "--allow " + " ".join(args.allow) if args.allow else "--spec")
         try:
             result = apply_decision(
-                target, status=args.status, decision=args.decision, spec=args.spec, task=args.task,
+                target, status=args.status, allow=args.allow, decision=args.decision, spec=args.spec, plan=args.plan,
+                task=args.task,
                 gap=args.gap, note=args.note, close=args.close,
                 password_prompt=lambda: _gate_password_prompt(
-                    f"deltafuse decide {args.path} {which} --status {args.status}"
+                    f"deltafuse decide {args.path} {which}" + (f" --status {args.status}" if args.status else "")
                 ),
             )
         except (DecideError, QueueError) as ex:
@@ -729,6 +742,10 @@ def _main(argv: list[str] | None = None) -> int:
                 print(f"change_status: {result['change_status']}")
             for rel in result.get("written") or []:
                 print(f"wrote: {rel}")
+            for rel, digest in (result.get("allowed") or {}).items():
+                print(f"allowed: {rel} ({digest if digest == 'deleted' else digest[:12]})")
+            if result.get("commit"):
+                print(f"next: {result['commit']}")
             if result.get("ok") and result.get("status") == "reopened":
                 # GAP-REOPEN-COMMIT (Fuse-Back, 2026-10-21): the leash knows these writes are the
                 # human's, but a step's diff reads clearest against a commit that holds them.
@@ -763,14 +780,14 @@ def _main(argv: list[str] | None = None) -> int:
                 print(f"deltafuse: warning: {warning}", file=sys.stderr)
             if args.json:
                 print(json.dumps(payload, ensure_ascii=False, indent=2))
-            elif payload.get("note"):
-                print(f"leash: not judged: {payload['note']}")
             elif skipped:
-                print("leash: no write envelope (no ready Worker step)")
+                print(f"leash: not judged: {payload.get('note')}")
             elif errors:
-                _print_errors(f"leash: {len(errors)} path(s) outside the write envelope", errors)
+                if payload.get("note"):
+                    print(f"leash: {payload['note']}")
+                _print_errors(f"leash: {len(errors)} path(s) outside the write sets of this diff", errors)
             else:
-                print("leash: diff is inside the write envelope")
+                print("leash: every changed path is in a write set of this diff, or allowed")
             if errors and mode != "advisory":
                 return 1
             return 0

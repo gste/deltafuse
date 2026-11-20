@@ -17,7 +17,7 @@ import pytest
 
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.installer import install
-from deltafuse.core.leash import unreachable_green_errors
+from deltafuse.core.writeset import unreachable_green_errors
 from deltafuse.core.protocol import done
 from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
 

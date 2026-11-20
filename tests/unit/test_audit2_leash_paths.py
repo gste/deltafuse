@@ -76,7 +76,7 @@ def _hand_task(change: Path, allowed: list[str]) -> None:
 def test_the_decomposed_gate_refuses_allowed_paths_with_dotdot(product_at):
     """FW-8: `src/../.deltafuse/gate-password.yaml` starts with `src/`, so the gate took it as under
     `src/**` and `next --json` handed it to the host as a path the Worker may write."""
-    from deltafuse.core.leash import task_envelope_errors
+    from deltafuse.core.writeset import task_envelope_errors
 
     root, change = product_at("specified")
     _hand_task(change, ["src/app.py", *DOTDOT])
@@ -92,7 +92,7 @@ def test_the_decomposed_gate_refuses_allowed_paths_with_dotdot(product_at):
 @pytest.mark.parametrize("bad", ["/etc/passwd", "C:/Windows/x.py", "src" + chr(92) + ".." + chr(92) + "x.py", "./src/app.py", "src//app.py",
                                  "src" + chr(92) + "x.py", " src/x.py"])
 def test_the_decomposed_gate_refuses_other_unnormalised_allowed_paths(product_at, bad):
-    from deltafuse.core.leash import task_envelope_errors
+    from deltafuse.core.writeset import task_envelope_errors
 
     root, change = product_at("specified")
     _hand_task(change, ["src/app.py", bad])

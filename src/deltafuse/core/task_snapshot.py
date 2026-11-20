@@ -114,7 +114,7 @@ def declaring_snapshot(change_path: Path, meta: dict[str, Any] | None = None) ->
     out: dict[str, str] = {}
     for task in [meta] if meta is not None else _tasks(change_path):
         for rel in task_product_paths(task):
-            section = manifest.section_of(root, rel)
+            section = manifest.section_of(root, rel, change_path)
             # The first gate that covered the path (FL-9); a path no gate covered yet: the latest.
             gate = next((g for g in gates if rel in ((g.get("act") or {}).get("copied") or [])), gates[-1])
             digest = gate["tree"].get(section) if section else None

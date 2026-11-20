@@ -1,10 +1,13 @@
 """Audit 2026-11-17, at the merge of the lifecycle and leash branches: the rewinds `decide`
-really writes are step boundaries for the leash and for `advance` under `leash: enforce`.
+really writes, and the Worker's rework after them, pass the leash under `leash: enforce`.
 
 The leash branch tested its rewind rule with receipts it wrote itself, by literals copied from
 core/transitions.py. Here the human's real commands write them (FL-6, FL-8), every step is
 committed through the pre-commit hook, and the Worker's rework passes the leash at `done`.
-3.4 П9: the verdicts carry `void_from`; the leash folds the journal as `next` does.
+3.4 П9: the verdicts carry `void_from`; the leash folds the journal as `next` does. 3.4 П2: the
+leash keeps no chain of steps - a rework is judged by the Change's write set, which a reopened task
+or gap keeps and a rejected specification takes back to the initial one (the Change's directory and
+the specification).
 """
 
 from __future__ import annotations
@@ -34,26 +37,10 @@ def _blocked(change) -> None:
 
 
 def _clean(root) -> None:
-    code, payload = leash(root)
+    """The working tree with the Change acting, as its gate judges it (on `main` the walk commits
+    every step, so the Change's directory need not be in the uncommitted diff)."""
+    code, payload = leash(root / "docs" / "changes" / CHANGE)
     assert code == 0 and not payload.get("violations"), payload.get("violations") or payload
-
-
-def _steps(root, dirty: list[str]) -> list[str]:
-    from deltafuse.core.leash import collect_chain_envelopes
-
-    return [env["step"] for env in collect_chain_envelopes(root, base="HEAD", dirty=dirty)]
-
-
-def test_the_leash_reads_the_rewind_marks_from_the_receipt_chain():
-    """One source: what `decide` writes (`void_from`), the fold reads and the leash reads are the
-    same names (3.4 П9: gates.void_from_of)."""
-    from deltafuse.core import gates, leash as leash_mod
-
-    assert not hasattr(leash_mod, "REWIND_TASK_REOPEN") and not hasattr(leash_mod, "SPEC_REJECTED_GAP")
-    for void_from, standing in (("declared", "decomposed"), ("specified", "analyzed"), ("analyzed", "intake")):
-        row = {"kind": "decide", "act": {"void_from": void_from}}
-        assert gates.void_from_of(row) == void_from and leash_mod.rewind_gate(row) == standing
-    assert leash_mod.rewind_gate({"kind": "decide", "act": {"verdict": "spec", "status": "accepted"}}) is None
 
 
 def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(product_at):
@@ -63,7 +50,6 @@ def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(pr
     cli("decide", change, "--task", "TASK-001", "--status", "reopened", "--note", "the banner is wrong")
     _clean(root)
     _hooked(root, "the human reopens the task")
-    assert _steps(root, [TASK_FILE]) == ["declare"]  # the reopen voided `declared` (3.4 П9); not Verify
 
     # Declare again: the oracle, Red, the gate.
     put(root, "tests/test_banner.py", ORACLE.replace("BANNER", "GREETING").replace("no banner", "no greeting"))
@@ -76,10 +62,9 @@ def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(pr
     assert fold(change).last_gate == "declared"
     _clean(root)
     _hooked(root, "declared again")
-    # Implement again: the product file the task owns is inside the envelope, not Verify's.
+    # Implement again: the product file the task owns is in the Change's write set.
     put(root, "src/app.py", "GREETING = 'hello'\n")
-    code, payload = leash(root)
-    assert code == 0 and not payload.get("violations"), payload.get("violations") or payload
+    _clean(root)
     cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     # The step's writes are inside the Implement envelope, and the gate holds again.
     _clean(root)
@@ -142,7 +127,7 @@ def test_product_code_written_while_the_specification_is_rejected_is_refused(pro
     cli("decide", change, "--spec", "--status", "rejected")
     commit(root, "rejected")
     put(root, "src/app.py", "BANNER = 'again'\n")
-    code, payload = leash(root)
+    code, payload = leash(change)  # the rejection voided `decomposed`: the set is the initial one
     assert code != 0 and any("src/app.py" in v for v in payload["violations"]), payload
 
 

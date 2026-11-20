@@ -436,10 +436,12 @@ def changed_since(before: dict[str, str], after: dict[str, str]) -> list[str]:
     return sorted(manifest.diff(before, after))
 
 
-def code_now(product_root: Path | str) -> dict[str, str]:
+def code_now(product_root: Path | str, change_dir: Path | str | None = None) -> dict[str, str]:
+    """The code manifest of the disk now; a Change's own (*change_dir*) holds its write set's files outside
+    the code roots too (3.4 П2, `pom.xml`), as its records' `tree.code` does."""
     from deltafuse.core import manifest
 
-    return manifest.compute(product_root, None, ("code",))["code"]
+    return manifest.compute(product_root, change_dir, ("code",))["code"]
 
 
 def declared_test_files(product_root: Path | str, change_dir: Path | str) -> list[str] | None:
@@ -455,7 +457,7 @@ def declared_test_files(product_root: Path | str, change_dir: Path | str) -> lis
     before = gate_code(change_dir)
     if before is None:
         return None
-    now = code_now(product_root)
+    now = code_now(product_root, change_dir)
     layout = product_layout(product_root)
     return [rel for rel in changed_since(before, now) if rel in now and layout.is_test_source(rel)]
 
@@ -595,10 +597,12 @@ def suite_path(change_dir: Path | str, code_digest: str) -> Path:
     return Path(change_dir) / "evidence" / SUITE_DIR / f"{suite_key(code_digest)}.yaml"
 
 
-def current_code_digest(product_root: Path | str) -> str:
+def current_code_digest(product_root: Path | str, change_dir: Path | str | None = None) -> str:
+    """The suite's key now: the Change's code manifest, as `run_suite` records it in `tree.code` (with
+    the write set's files outside the code roots, 3.4 П2) - one definition for the record and its reader."""
     from deltafuse.core import manifest
 
-    return manifest.section_digests(product_root, ("code",))["code"]
+    return manifest.section_digests(product_root, ("code",), change_dir)["code"]
 
 
 def suite_record(change_dir: Path | str, product_root: Path | str, templates: Templates,
@@ -608,7 +612,7 @@ def suite_record(change_dir: Path | str, product_root: Path | str, templates: Te
     `workflow.tests` is a new run) or for another manifest."""
     import yaml
 
-    digest = code_digest or current_code_digest(product_root)
+    digest = code_digest or current_code_digest(product_root, change_dir)
     path = suite_path(change_dir, digest)
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -771,7 +775,7 @@ def preserves_errors(change_dir: Path | str, task: str, product_root: Path | str
     elif now.get("unexpected") or now.get("refused"):
         errors.append(f"the suite on the current code is not green: {'; '.join(suite_failures(now))}")
     before = tree_code(change_dir, base)
-    after = code_now(root)
+    after = code_now(root, change_dir)
     if before is None:
         return errors + ["the baseline record's code manifest does not rebuild"]
     layout = product_layout(root)

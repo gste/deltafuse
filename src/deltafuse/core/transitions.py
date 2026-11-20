@@ -84,9 +84,17 @@ def record_decide(
 ) -> dict[str, Any]:
     """One `decide` record for one act of the human: every file it wrote, moved, restored or
     removed in `paths`. The caller holds the product mutation lock."""
+    tree = None
+    if act.get("void_from"):
+        # A verdict that voids gates is where the next step begins (3.4 П2, section 6.1): the phases
+        # judge from its manifest, as from a gate's.
+        from deltafuse.core import manifest
+        from deltafuse.core.fsm import find_repo_root
+
+        tree = manifest.record_tree(find_repo_root(Path(change_path)), change_path)
     return receipts.append(
         change_path, change=change_id_of(change_path), kind="decide", act=act, paths=paths, by="human",
-        human_check=human_check,
+        human_check=human_check, tree=tree,
     )
 
 

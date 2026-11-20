@@ -150,35 +150,35 @@ def test_a_command_from_the_worker_is_refused_and_nothing_runs(tmp_path: Path, r
 def test_core_changed_paths_hold_only_the_workers_changes(tmp_path: Path):
     """q0 run 20260921T081038Z: the Core-derived dirty set also held the Core's
     own journals, interpreter caches and the evidence file `deltafuse evidence`
-    had just written, and the Worker was told to list them."""
-    import subprocess
-
-    from deltafuse.core.evidence import _core_computed_changed_paths
+    had just written, and the Worker was told to list them. 3.4 П2: the set is the
+    manifests' - the Change's own write set changed since its step began."""
+    from deltafuse.core import manifest, receipts, writeset
 
     def write(rel: str, text: str = "x\n") -> None:
         path = tmp_path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
+    write(".deltafuse/config.yaml", "schema_version: 3\nworkflow: {}\n")
     write("src/core.py")
-    write(".deltafuse/transitions.jsonl", "{}\n")
-    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
-    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
-    subprocess.run(
-        ["git", "-c", "user.email=e@test", "-c", "user.name=e", "-c", "commit.gpgsign=false",
-         "commit", "-m", "init"],
-        cwd=tmp_path, check=True, capture_output=True,
-    )
+    write("src/other.py")
+    change = tmp_path / "docs" / "changes" / "CHG-001-x"
+    write("docs/changes/CHG-001-x/change.yaml", "id: CHG-001-x\n")
+    ws = {**writeset.initial(), "initial": False, "paths": ["src/core.py"], "spec": [], "tests": ["src/**", "tests/**"]}
+    receipts.append(change, change="CHG-001-x", kind="gate", act={"gate": "decomposed", "write_set": ws},
+                    tree=manifest.record_tree(tmp_path, change, write_set=ws))
 
     write("src/core.py", "y\n")
+    write("src/other.py", "y\n")  # not this Change's: the scope judges it
     write("tests/test_core.py")
     write(".deltafuse/transitions.jsonl", "{}\n{}\n")
     write("src/__pycache__/core.cpython-312.pyc")
     write("tests/.pytest_cache/v/cache/lastfailed", "{}\n")
     write("docs/changes/CHG-001-x/evidence/red/TASK-001.yaml", "phase: red\n")
     write("docs/changes/CHG-001-x/tasks/TASK-001.md")
-
-    paths = sorted(p.replace("\\", "/") for p in _core_computed_changed_paths(tmp_path))
+    paths = sorted(p.replace("\\", "/") for p in writeset.phase_changed_paths(tmp_path, change))
+    # The Change's own files are its bookkeeping (q0 run M03 20260921T215701Z:
+    # task files rewritten by `state` and coverage.yaml were demanded).
     assert paths == ["src/core.py", "tests/test_core.py"]
 
 
