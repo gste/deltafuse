@@ -34,7 +34,6 @@ from deltafuse.core.integrity import (
     load_capability_catalog,
     spec_ref_is_under_docs_spec,
     validate_catalog_capability_specs,
-    scan_changed_paths_for_private_test_access,
 )
 from deltafuse.core import manifest as manifest_module
 from deltafuse.core.receipts import TERMINAL_STATUSES
@@ -502,9 +501,6 @@ def _red_record_rules(ev_data: dict[str, Any], route: str, repo_root: Path) -> l
                 "red expected-failure must have failure_category 'behavioral-mismatch' "
                 f"(got '{category}')" + _red_category_hint(ev_data)
             )
-        changed = ev_data.get("changed_paths") or []
-        if isinstance(changed, list):
-            errors.extend(scan_changed_paths_for_private_test_access(repo_root, changed))
     return errors
 
 

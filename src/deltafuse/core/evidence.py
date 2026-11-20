@@ -28,7 +28,6 @@ from deltafuse.core.fsm import (
 )
 from deltafuse.core.hasher import compute_red_oracle_digest
 from deltafuse.core.oracle import freeze_red_oracle, isolation_plan
-from deltafuse.core.integrity import scan_changed_paths_for_private_test_access
 from deltafuse.core.red_cause import environment_error, own_code_error
 from deltafuse.core.runners import report_less_runner_error, runner_is_authorized
 from deltafuse.core.test_reports import (
@@ -834,9 +833,6 @@ def _run_evidence(
             if own_code:
                 category = ENVIRONMENT_RED_CATEGORY
     summary = (log[-800:] if log else ("timed out" if timed_out else "no output"))
-    private_errors: list[str] = []
-    if phase == "red" and route == "code":
-        private_errors = scan_changed_paths_for_private_test_access(repo_root, rel_paths)
 
     if timed_out:
         result = "blocked"
@@ -949,7 +945,6 @@ def _run_evidence(
                 "evidence: changed_paths must include the Core-computed dirty set; "
                 f"missing {missing}"
             )
-    errors.extend(private_errors)
     errors.extend(_contract_errors_now(change_path, phase, dest, route))
     if phase == "red" and route == "code" and result == "blocked" and red_why:
         errors.append(f"Red is not authentic: {red_why}")

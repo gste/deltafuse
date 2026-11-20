@@ -95,7 +95,7 @@ def test_run_evidence_red_import_not_authentic(tmp_path: Path, repo_root: Path):
     assert any("behavioral-mismatch" in e for e in errs)
 
 
-def test_run_evidence_red_private_not_authentic(tmp_path: Path, repo_root: Path):
+def test_run_evidence_red_reading_a_private_attribute_is_authentic(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, "CHG-023")
     tests_dir = tmp_path / "tests"
     tests_dir.mkdir(parents=True, exist_ok=True)
@@ -112,10 +112,9 @@ def test_run_evidence_red_private_not_authentic(tmp_path: Path, repo_root: Path)
         argv=_run_file_cmd("tests/test_task-001.py"),
         changed_paths=["tests/test_task-001.py"],
     )
-    assert not outcome.authentic
-    assert any("private symbols" in e for e in outcome.errors)
-    errs = check_gate(builder.change_dir, "declared")
-    assert any("private symbols" in e for e in errs)
+    # 3.4 П3 step 1 (owner's decision 4): Red is judged by behaviour, not by what the test reads.
+    assert outcome.authentic, outcome.errors
+    assert not any("private" in e for e in check_gate(builder.change_dir, "declared"))
 
 
 def test_run_evidence_already_green(tmp_path: Path, repo_root: Path):

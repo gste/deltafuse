@@ -532,30 +532,6 @@ def test_targeting_rejects_import_error_red(tmp_path: Path, repo_root: Path):
     assert any("behavioral-mismatch" in e for e in errs)
 
 
-def test_targeting_rejects_private_red_test(tmp_path: Path, repo_root: Path):
-    """F-009: Red tests must not poke _-prefixed product internals."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-017", title="Private red")
-        .step_through_decompose()
-        .step_declare()
-    )
-    tests_dir = tmp_path / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    (tests_dir / "test_task-001.py").write_text(
-        "def test_penalty_lifts_after_window(limiter):\n"
-        "    limiter._blocked_until['u'] = 0.0\n"
-        "    assert limiter.consume('u', 1) is True\n",
-        encoding="utf-8",
-    )
-    red_file = builder.change_dir / "evidence" / "red" / "TASK-001.yaml"
-    red = yaml.safe_load(red_file.read_text(encoding="utf-8"))
-    red["changed_paths"] = ["tests/test_task-001.py"]
-    write_stamped_evidence(red_file, red, tmp_path)
-    errs = check_gate(builder.change_dir, "declared")
-    assert any("private symbols" in e for e in errs)
-
-
 def test_implemented_rejects_stale_green_after_spec_change(tmp_path: Path, repo_root: Path):
     """F-006 / RM-006: old green yaml must not pass after docs/spec changes."""
     install(target_dir=tmp_path, framework_root=repo_root)
