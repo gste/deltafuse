@@ -472,6 +472,14 @@ def _gate_act(ctx: gates.Ctx, gate: str) -> dict[str, Any]:
         act["intent"] = intent if isinstance(intent, str) else None
     if gate == "specified" and ctx.specify_skipped:
         act["skipped"] = True
+    if gate == "decomposed":
+        # 3.4 П2: what the Change may change from now on, computed by the Core (core/writeset.py).
+        from deltafuse.core.writeset import overlaps
+
+        act["write_set"] = gates.write_set_now(ctx)
+        shared = overlaps(ctx.root, ctx.path, act["write_set"])
+        if shared:
+            act["write_set_overlaps"] = shared
     return act
 
 
@@ -509,6 +517,10 @@ def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None 
             list(leash["violations"]),
         )
     act = _gate_act(ctx, gate)
+    if notes is not None:
+        # Two live Changes in one tree naming the same paths: a warning, not a refusal (П2, decision 4).
+        notes += [f"write set of {ctx.change_id} shares {', '.join(paths)} with {other}"
+                  for other, paths in (act.get("write_set_overlaps") or {}).items()]
     copies: dict[str, str] = {}
     if gate == "declared":
         # The tasks' product files before Implement, copied into the Change: a reopened task is
@@ -519,8 +531,8 @@ def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None 
         act["copied"] = declaring_paths(ctx.path)
     # Every gate record carries the manifest of the code, the specification and the Change (`tree`):
     # what Specify accepted, what Declare found, what changed in a step (3.4 П1).
-    return receipts.append(ctx.path, change=ctx.change_id, kind="gate", act=act, paths=copies,
-                           tree=manifest.record_tree(ctx.root, ctx.path), by=by)
+    tree = manifest.record_tree(ctx.root, ctx.path, write_set=act.get("write_set"))
+    return receipts.append(ctx.path, change=ctx.change_id, kind="gate", act=act, paths=copies, tree=tree, by=by)
 
 
 def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | None = None) -> list[str]:

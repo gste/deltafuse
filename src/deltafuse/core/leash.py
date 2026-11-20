@@ -37,6 +37,7 @@ from deltafuse.core.lock import LEASH_MODES, normalize_leash_mode
 from deltafuse.core.frontmatter import iter_frontmatter, parse_frontmatter
 from deltafuse.core.queue import WorkItem, _item_for_step, _load_tasks
 from deltafuse.core.steps import STEP_CONTRACTS, STEP_ORDER
+from deltafuse.core.writeset import _segments_match
 
 DEFAULT_LEASH_MODE = "enforce"
 # `head` for "the index": the pre-commit hook judges the staged tree, which is what git commits
@@ -412,17 +413,6 @@ def build_envelope(item: WorkItem | None, product_root: Path) -> dict[str, Any] 
     }
 
 
-def _segments_match(path: list[str], glob: list[str]) -> bool:
-    if not glob:
-        return not path
-    if glob[0] == "**":
-        # A trailing `**` is everything below (at least one segment); elsewhere, any depth.
-        if len(glob) == 1:
-            return bool(path)
-        return any(_segments_match(path[skip:], glob[1:]) for skip in range(len(path) + 1))
-    return bool(path) and fnmatch.fnmatchcase(path[0], glob[0]) and _segments_match(path[1:], glob[1:])
-
-
 def path_in_envelope(rel_path: str, write_globs: list[str]) -> bool:
     """A Change's own files are matched segment by segment: `*` stays inside one directory, `**`
     crosses them (FW-11: fnmatch's `*` crosses `/`, so `docs/changes/*/request.md` covered
@@ -796,153 +786,6 @@ def _covered_by(rel_path: str, envelopes: list[dict[str, Any]]) -> dict[str, Any
             return env
     return None
 
-
-
-def capability_roots(product_root: Path | None) -> tuple[str, ...]:
-    """What a task may write when its slice names no bounds (DF3-006): the code roots
-    (`workflow.code_roots` when set, else src/** and tests/**; see code_write_globs) and
-    the specification."""
-    return code_write_globs(product_root) + ("docs/spec/**",)
-
-
-def _glob_covers(task_glob: str, slice_glob: str) -> bool:
-    """True when task_glob is bounded by slice_glob (path-prefix semantics)."""
-    norm = lambda g: g.replace("\\", "/").strip().lstrip("/")
-    task, sl = norm(task_glob), norm(slice_glob)
-    if any(ch in sl for ch in "*?["):
-        # A bound with a wildcard segment (`workflow.code_roots: ["*/src/**"]`) is matched segment by
-        # segment; it was compared as text, and `svc/src/x.py` read as outside `*/src/**`.
-        path = task[:-3] if task.endswith("/**") else task
-        parts = path.split("/")
-        return _segments_match(parts, sl.split("/")) or (
-            sl.endswith("/**") and _segments_match(parts, sl[:-3].split("/"))
-        )
-    if sl.endswith("/**"):
-        base = sl[:-3]
-        return task == base or task.startswith(base + "/")  # task == sl starts with base + "/"
-    return task == sl
-
-
-def task_envelope_errors(change_path: Path) -> list[str]:
-    """SEC-04 / DF3-006: task allowed_paths must stay inside their slice
-    target_paths (or the capability-catalog roots when the slice declares
-    none). A task cannot widen its write envelope by editing YAML."""
-    tasks_dir = change_path / "tasks"
-    if not tasks_dir.is_dir():
-        return []
-    slice_bounds: dict[str, list[str]] = {}
-    for sf, meta in iter_frontmatter(change_path / "slices", "*.md", "*.yaml"):
-        bounds = [str(g) for g in meta.get("target_paths") or []]
-        if bounds:
-            slice_bounds[str(meta.get("id") or sf.stem)] = bounds
-
-    # A slice that declares no target_paths is bounded by the capability roots
-    # plus what the Change's route may write in Declare and Implement. The
-    # roots alone (src, tests, docs/spec) never cover an ops route's
-    # deploy/**, docs/ops/**, ops/**: every ops task was blocked, and the slice
-    # that could widen it is outside the decompose envelope. The route's own
-    # write globs are already the widest envelope it has.
-    route, _ = load_change_route(change_path)
-    product_root = product_root_of(change_path)
-    route_globs = [
-        glob
-        for phase in ("declare", "implement")
-        for glob in phase_write_globs(phase, route or DEFAULT_CHANGE_ROUTE, product_root)
-        if not glob.replace("\\", "/").startswith("docs/changes")
-    ]
-    default_bounds = list(dict.fromkeys(list(capability_roots(product_root)) + route_globs))
-
-    errors: list[str] = []
-    for tf, meta in iter_frontmatter(tasks_dir):
-        tid = str(meta.get("id") or tf.stem)
-        sid = str(meta.get("slice") or "")
-        bounds = slice_bounds.get(sid) or default_bounds
-        for field in ("allowed_paths", "forbidden_paths"):
-            for raw in meta.get(field) or []:
-                problem = product_path_error(raw)
-                if problem is not None:
-                    # FW-8: `src/../.deltafuse/gate-password.yaml` begins with `src/` and was
-                    # taken as a path under `src/**`.
-                    errors.append(f"Task {tid}: {field} {problem}")
-        for raw in meta.get("allowed_paths") or []:
-            task_glob = str(raw)
-            if product_path_error(raw) is not None:
-                continue
-            if not any(_glob_covers(task_glob, g) for g in bounds):
-                # The bound, not a field name: slices carry no target_paths in
-                # the schema, so "escapes target_paths" named nothing the
-                # Worker could see or change (roadmap item 4, box B).
-                errors.append(
-                    f"Task {tid}: allowed_paths '{task_glob}' is outside what this Change may "
-                    f"write; use paths under {', '.join(bounds)}"
-                )
-    return errors
-
-
-def unreachable_green_errors(change_path: Path) -> list[str]:
-    """A task that promises a requirement delta must be able to turn its Red green.
-
-    Reference run ref-m03-345 (qwen3.8-27b, M03, 2026-10-07): Decompose split "write the
-    tests" (TASK-001, allowed_paths tests/ only, src/** forbidden) from "implement" (TASK-002,
-    depending on TASK-001). TASK-001's Red could never pass inside its own envelope, and it ran
-    first: the reference proved it and halted. An older run (c336b-m01) closed the same split
-    only by writing src/ outside the task's allowed_paths. A delta task that may change no
-    product file is fine only after a task that may - so it must depend on one.
-    """
-    route, _ = load_change_route(change_path)
-    if (route or DEFAULT_CHANGE_ROUTE) != "code":
-        return []
-    tasks_dir = change_path / "tasks"
-    if not tasks_dir.is_dir():
-        return []
-    product_root = product_root_of(change_path)
-    roots = configured_code_roots(product_root)
-    if roots:
-        # A module keeps code and tests under one root (svc/src/**): the root is the product.
-        product_globs = list(roots)
-    else:
-        declare = set(phase_write_globs("declare", "code"))
-        product_globs = [
-            g for g in phase_write_globs("implement", "code")
-            if g not in declare and not g.replace("\\", "/").startswith("docs/")
-        ]
-    tasks = {str(meta.get("id") or tf.stem): meta for tf, meta in iter_frontmatter(tasks_dir)}
-    from deltafuse.core.gates import closed_tasks
-
-    closed = closed_tasks(change_path)
-
-    def owns_product(tid: str) -> bool:
-        paths = [str(p) for p in tasks.get(tid, {}).get("allowed_paths") or []]
-        return any(_glob_covers(p, g) for p in paths for g in product_globs)
-
-    def depends_on_product(tid: str) -> bool:
-        seen: set[str] = set()
-        todo = [str(d) for d in tasks.get(tid, {}).get("depends_on") or []]
-        while todo:
-            dep = todo.pop()
-            if dep in seen or dep not in tasks:
-                continue
-            seen.add(dep)
-            if owns_product(dep):
-                return True
-            todo.extend(str(d) for d in tasks[dep].get("depends_on") or [])
-        return False
-
-    errors: list[str] = []
-    for tid, meta in tasks.items():
-        delta = str(meta.get("requirement_delta") or "").strip().lower()
-        if delta in {"", "none"} or tid in closed:
-            continue
-        if owns_product(tid) or depends_on_product(tid):
-            continue
-        paths = [str(p) for p in meta.get("allowed_paths") or []]
-        errors.append(
-            f"Task {tid} promises requirement_delta '{delta}' but may change no product file "
-            f"(allowed_paths {paths}) and depends on no task that may: its Red tests could never "
-            "turn Green. Give it the product paths its tests need, merge it with the task that "
-            "changes the product, or make it depend on that task"
-        )
-    return errors
 
 
 def _change_dirs(product_root: Path) -> dict[str, Path]:

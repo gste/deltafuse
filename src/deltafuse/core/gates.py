@@ -350,7 +350,7 @@ class Ctx:
     def current_revision(self) -> str:
         from deltafuse.core.manifest import base_revision
 
-        return self.cached("rev", lambda: base_revision(self.root))
+        return self.cached("rev", lambda: base_revision(self.root, self.path))
 
     def record(self, phase: str, task: str | None = None) -> dict[str, Any] | None:
         name = "run" if phase == "verification" else task
@@ -558,7 +558,7 @@ def _open_package(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import _hand_written_causes, _validate_package
 
     if ctx.state.held.get("decomposed") is not None:
-        from deltafuse.core.leash import task_envelope_errors
+        from deltafuse.core.writeset import task_envelope_errors
 
         # The tasks' paths were fixed when Decompose closed (the Writer refuses to widen them); a
         # task widened past that gate is a hand edit only the human can settle (SEC-04).
@@ -876,11 +876,26 @@ def _decomposed_tasks(ctx: Ctx) -> Outcome | None:
     return None
 
 
-def _decomposed_envelope(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.leash import task_envelope_errors, unreachable_green_errors
+def write_set_now(ctx: Ctx) -> dict[str, Any]:
+    """The write set the tasks and records give now (core/writeset.py): what `decomposed` records."""
+    from deltafuse.core import writeset
+
+    return ctx.cached("write_set", lambda: writeset.compute(ctx.path, held=ctx.state.held))
+
+
+def _decomposed_bounds(ctx: Ctx) -> Outcome | None:
+    from deltafuse.core.writeset import task_envelope_errors, unreachable_green_errors
 
     found = task_envelope_errors(ctx.path) + [f"Gate decomposed: {e}" for e in unreachable_green_errors(ctx.path)]
     return errors_of(found, "fix the tasks' paths", do=[_write(ctx, "task"), _done(ctx)])
+
+
+def _decomposed_ownership(ctx: Ctx) -> Outcome | None:
+    from deltafuse.core.writeset import ownership_errors
+
+    found = [f"Gate decomposed: {e}" for e in ownership_errors(ctx.path, write_set_now(ctx))]
+    return errors_of(found, "narrow the tasks' allowed_paths to the code of the capabilities this Change routes "
+                     "as primary", do=[_write(ctx, "task"), _done(ctx)])
 
 
 def _decomposed_done(ctx: Ctx) -> Outcome | None:
@@ -1207,7 +1222,10 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("decomposed.tasks", "decomposed", "worker", None, "a task for every slice", _decomposed_tasks),
         _r("decomposed.spec", "decomposed", "worker", None, "the accepted specification stands",
            _spec_requirement("decomposed")),
-        _r("decomposed.envelope", "decomposed", "worker", None, "the tasks' paths", _decomposed_envelope),
+        _r("decomposed.bounds", "decomposed", "worker", None, "the tasks' paths inside their slices' bounds",
+           _decomposed_bounds),
+        _r("decomposed.ownership", "decomposed", "worker", None, "the tasks' paths in the primary capabilities' code",
+           _decomposed_ownership),
         _r("decomposed.done", "decomposed", "worker", None, "`done` of Decompose", _decomposed_done, bit=True),
     ),
     "declared": (

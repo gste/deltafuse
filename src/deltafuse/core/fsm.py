@@ -457,7 +457,7 @@ def _validate_package(
                 if phase in {"green", "regression", "verification"}:
                     recorded = ev_data.get("base_revision")
                     if current is None:
-                        current = manifest_module.base_revision(repo_root)
+                        current = manifest_module.base_revision(repo_root, change_path)
                     if not recorded:
                         errors.append(
                             f"{rel_ev}: missing base_revision; Green/regression/verification "
@@ -979,7 +979,7 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
     """
     from deltafuse.core.gates import task_states
 
-    current = manifest_module.base_revision(repo_root)
+    current = manifest_module.base_revision(repo_root, change_path)
     evidence = change_path / "evidence"
     code_route = load_change_route(change_path)[0] == "code"
     states = task_states(change_path)

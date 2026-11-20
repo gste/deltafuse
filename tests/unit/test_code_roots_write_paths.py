@@ -18,7 +18,8 @@ from deltafuse.cli import main
 from deltafuse.core.context import code_write_globs, phase_allowed_paths, phase_write_globs
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.leash import is_product_path, task_envelope_errors, unreachable_green_errors
+from deltafuse.core.leash import is_product_path
+from deltafuse.core.writeset import task_envelope_errors, unreachable_green_errors
 from tests.fixtures.change_builder import MockChangeBuilder
 
 MODULE_TASK = {

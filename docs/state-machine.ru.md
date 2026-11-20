@@ -85,7 +85,8 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 |---|---|---|---|
 | `decomposed.tasks` | worker | - | a task for every slice |
 | `decomposed.spec` | worker | - | the accepted specification stands |
-| `decomposed.envelope` | worker | - | the tasks' paths |
+| `decomposed.bounds` | worker | - | the tasks' paths inside their slices' bounds |
+| `decomposed.ownership` | worker | - | the tasks' paths in the primary capabilities' code |
 | `decomposed.done` | worker | - | `done` of Decompose (bit) |
 
 **`declared`** (step declare)

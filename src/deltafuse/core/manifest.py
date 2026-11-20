@@ -8,7 +8,8 @@ without git and without commits (3.4-leash.md, decision 2).
 Sections:
 
 * `code` - the code roots (`workflow.code_roots`, core/product_layout.py) without caches and build
-  output, and the ops roots (`deploy/**`, `docs/ops/**`, `ops/**`);
+  output, the ops roots (`deploy/**`, `docs/ops/**`, `ops/**`), and - in a Change's manifest - the
+  files its write set names outside the code roots (`pom.xml`; 3.4 П2);
 * `spec` - `docs/spec/**`;
 * `change` - the Change directory without its journal, manifests and snapshots.
 
@@ -48,7 +49,18 @@ def _rel_dir(product_root: Path, change_dir: Path) -> str:
     return Path(change_dir).resolve().relative_to(Path(product_root).resolve()).as_posix()
 
 
-def section_files(product_root: Path | str, section: str, change_dir: Path | str | None = None) -> list[str]:
+def _extra_code(product_root: Path, change_dir: Path | str | None, write_set: dict | None) -> list[str]:
+    """The files a Change's write set names outside the code roots (its standing set, or ``write_set``)."""
+    from deltafuse.core import writeset
+
+    if write_set is not None:
+        return writeset.outside_code_roots(product_root, write_set)
+    return writeset.outside_code_roots_of(product_root, change_dir)
+
+
+def section_files(
+    product_root: Path | str, section: str, change_dir: Path | str | None = None, *, write_set: dict | None = None
+) -> list[str]:
     """The files of one section, product-relative POSIX paths, sorted."""
     root = Path(product_root)
     layout = product_layout(root)
@@ -56,6 +68,7 @@ def section_files(product_root: Path | str, section: str, change_dir: Path | str
         found = set(layout.code_files())
         for glob in OPS_ROOTS:
             found.update(rel for rel in layout.glob(glob) if not rel.startswith(BOOKKEEPING_PREFIXES))
+        found.update(_extra_code(root, change_dir, write_set))
         return sorted(found)
     if section == "spec":
         return layout.spec_files()
@@ -74,14 +87,15 @@ def section_files(product_root: Path | str, section: str, change_dir: Path | str
 
 
 def compute(
-    product_root: Path | str, change_dir: Path | str | None = None, sections: Iterable[str] = SECTIONS
+    product_root: Path | str, change_dir: Path | str | None = None, sections: Iterable[str] = SECTIONS,
+    *, write_set: dict | None = None,
 ) -> dict[str, dict[str, str]]:
     """Section -> {path: sha256}, as the disk is now."""
     root = Path(product_root)
     out: dict[str, dict[str, str]] = {}
     for section in sections:
         entries: dict[str, str] = {}
-        for rel in section_files(root, section, change_dir):
+        for rel in section_files(root, section, change_dir, write_set=write_set):
             try:
                 entries[rel] = content_sha256(root / rel)
             except OSError:
@@ -204,6 +218,7 @@ def record_tree(
     sections: Iterable[str] = SECTIONS,
     previous: dict[str, str] | None = None,
     overrides: dict[str, str] | None = None,
+    write_set: dict | None = None,
 ) -> dict[str, str]:
     """Take the manifest of each section now, store it in the Change, return {section: digest}.
 
@@ -216,7 +231,7 @@ def record_tree(
     sections = tuple(sections)
     if previous is None:
         previous = latest_tree(records(change_dir))
-    now = compute(product_root, change_dir, sections)
+    now = compute(product_root, change_dir, sections, write_set=write_set)
     for rel, sha in (overrides or {}).items():
         for section in sections:
             if rel in now[section] or section_of(product_root, rel, change_dir) == section:
@@ -244,12 +259,16 @@ def section_of(product_root: Path | str, rel: str, change_dir: Path | str | None
         return "spec"
     if layout.is_code(rel) or any(fnmatch(rel, glob) for glob in OPS_ROOTS):
         return "code"
+    if change_dir is not None and rel in _extra_code(root, change_dir, None):
+        return "code"
     return None
 
 
-def section_digests(product_root: Path | str, sections: Iterable[str] = EVIDENCE_SECTIONS) -> dict[str, str]:
+def section_digests(
+    product_root: Path | str, sections: Iterable[str] = EVIDENCE_SECTIONS, change_dir: Path | str | None = None
+) -> dict[str, str]:
     """{section: digest} as the disk is now, nothing stored."""
-    return {section: digest(entries) for section, entries in compute(product_root, None, sections).items()}
+    return {section: digest(entries) for section, entries in compute(product_root, change_dir, sections).items()}
 
 
 def base_revision_of(tree: dict[str, str]) -> str:
@@ -259,8 +278,10 @@ def base_revision_of(tree: dict[str, str]) -> str:
     return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def base_revision(product_root: Path | str) -> str:
-    return base_revision_of(section_digests(product_root))
+def base_revision(product_root: Path | str, change_dir: Path | str | None = None) -> str:
+    """The freshness key of the tree now; a Change's own (``change_dir``) counts its write set's
+    files outside the code roots, as its evidence records them."""
+    return base_revision_of(section_digests(product_root, EVIDENCE_SECTIONS, change_dir))
 
 
 def file_errors(name: str, reader: Callable[[str], str | None]) -> list[str]:
