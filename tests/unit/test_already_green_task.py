@@ -32,7 +32,7 @@ def _decomposed(tmp_path: Path, repo_root: Path, *, delta: str) -> MockChangeBui
     )
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(
-        task.read_text(encoding="utf-8").replace("requirement_delta: added", f"requirement_delta: {delta}"),
+        task.read_text(encoding="utf-8").replace("requirement_delta: changes", f"requirement_delta: {delta}"),
         encoding="utf-8",
     )
     return builder
@@ -72,7 +72,7 @@ def test_superseded_needs_an_already_green_red(tmp_path: Path, repo_root: Path):
 
 
 def test_a_task_that_promised_a_delta_halts_for_the_human(tmp_path: Path, repo_root: Path):
-    builder = _decomposed(tmp_path, repo_root, delta="added")
+    builder = _decomposed(tmp_path, repo_root, delta="changes")
     _already_green_red(tmp_path, builder)
 
     assert gates.Ctx(builder.change_dir).task_state("TASK-001") != "superseded"
@@ -92,7 +92,7 @@ def test_the_evidence_command_names_the_way_out(tmp_path: Path, repo_root: Path)
     assert "superseded by that fact" in advice and "deltafuse done" in advice
     assert advice.startswith("Red is already-green") and "Do not proceed to Implement" in advice
     task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("requirement_delta: none", "requirement_delta: added"),
+    task.write_text(task.read_text(encoding="utf-8").replace("requirement_delta: none", "requirement_delta: changes"),
                     encoding="utf-8")
     assert "for the human to settle" in already_green_advice(builder.change_dir, "TASK-001")
 
@@ -101,7 +101,7 @@ def test_a_blocked_task_halts_the_queue_and_says_why(tmp_path: Path, repo_root: 
     """ref-m02-338 (2026-10-04): the reference proved its own declared oracle for TASK-004
     unsatisfiable, and with no way back to declare the queue selected implement five times.
     Owner decision: the Worker marks such a task blocked and the human settles it."""
-    builder = _decomposed(tmp_path, repo_root, delta="added")
+    builder = _decomposed(tmp_path, repo_root, delta="changes")
     record_green_attempt(builder.change_dir, "TASK-001")
     # The Worker's `done --blocked` (its record; the Green-attempt rule has its own tests).
     record(builder.change_dir, builder.change_id, "done",
@@ -116,7 +116,7 @@ def test_red_is_not_taken_again_after_declare(tmp_path: Path, repo_root: Path):
     Red for the task again three times, each accepted - re-freezing the declared oracle."""
     from deltafuse.core.evidence import EvidenceRunError
 
-    builder = _decomposed(tmp_path, repo_root, delta="added")
+    builder = _decomposed(tmp_path, repo_root, delta="changes")
     red = builder.change_dir / "evidence" / "red" / "TASK-001.yaml"
     red.parent.mkdir(parents=True, exist_ok=True)
     red.write_text("frozen: true\n", encoding="utf-8")
@@ -135,7 +135,7 @@ def test_red_may_be_retaken_while_the_change_is_in_declare(tmp_path: Path, repo_
     legitimate - nothing has consumed the oracle yet - and left the reference no way out."""
     from deltafuse.core.evidence import _refuse_red_after_declare
 
-    builder = _decomposed(tmp_path, repo_root, delta="added")
+    builder = _decomposed(tmp_path, repo_root, delta="changes")
     # 3.4 П9: Declare is open while its gate is not recorded - the records say so, not a status.
     _refuse_red_after_declare(builder.change_dir, "TASK-001")  # allowed: no raise
 
@@ -198,7 +198,7 @@ def test_the_coverage_summary_names_what_the_implemented_gate_refuses(tmp_path: 
     from deltafuse.core.fsm import task_evidence_summary
     from tests.fixtures.change_builder import record_green_attempt
 
-    builder = _decomposed(tmp_path, repo_root, delta="added")
+    builder = _decomposed(tmp_path, repo_root, delta="changes")
     _already_green_red(tmp_path, builder)
     record_green_attempt(builder.change_dir, "TASK-001")
     problems = task_evidence_summary(builder.change_dir, tmp_path)["TASK-001"]["problems"]

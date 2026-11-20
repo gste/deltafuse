@@ -165,7 +165,7 @@ def test_the_ownership_refusal_is_not_bypassed_by_a_routing_rewrite(tmp_path: Pa
     assert code == 0, out
     d.commit("accept")
     code, out = write(d, "task", {"identity": "TASK-001", "fields": {
-        "slice": "system.core", "title": "t", "depends_on": [], "requirement_delta": "added",
+        "slice": "system.core", "title": "t", "depends_on": [], "requirement_delta": "changes",
         "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/other/x.py", "tests/test_t1.py"]}, "body": "t"})
     assert code == 0, out
     code, data = d.done()
@@ -235,3 +235,26 @@ def _input(d: Driver, envelope: dict[str, Any]) -> Path:
     source = tmp / "input.json"
     source.write_text(json.dumps(envelope), encoding="utf-8")
     return source
+
+
+# --- step 9: requirement_delta is none | changes, `changes` cites the Change's difference -------------
+
+
+def test_a_task_that_changes_cites_a_requirement_the_change_adds(tmp_path: Path, repo_root: Path):
+    """Owner's decision 3, O2 of the plan: a task `changes` only a requirement this Change adds or modifies;
+    with no difference (a bugfix that leaves the specification) it is refused; `none` is always written."""
+    from deltafuse.core.installer import install
+    from deltafuse.core.writer import Refused, write_artifact
+    from tests.fixtures.change_builder import MockChangeBuilder
+
+    install(target_dir=tmp_path, framework_root=repo_root)
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-910", title="Delta").step_intake().step_analyze().step_specify()
+    task = {"slice": "system.core", "title": "Fix", "depends_on": [], "spec_refs": ["docs/spec/core.md#REQ-01"],
+            "allowed_paths": ["src/core.py"]}
+    with pytest.raises(Refused, match="requirement_delta"):
+        write_artifact(builder.change_dir, "task", identity="TASK-001", fields={**task, "requirement_delta": "changes"})
+    write_artifact(builder.change_dir, "task", identity="TASK-001", fields={**task, "requirement_delta": "none"})
+    delta = builder.change_dir / "spec-delta.md"
+    delta.write_text(delta.read_text(encoding="utf-8").replace("modified: []", "modified: [docs/spec/core.md#REQ-01]"),
+                     encoding="utf-8")
+    write_artifact(builder.change_dir, "task", identity="TASK-002", fields={**task, "requirement_delta": "changes"})

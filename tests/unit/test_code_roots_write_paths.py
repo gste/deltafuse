@@ -61,7 +61,7 @@ def _write_task(builder: MockChangeBuilder) -> None:
     tasks.mkdir(parents=True, exist_ok=True)
     (tasks / "TASK-001.md").write_text(
         "---\nid: TASK-001\nchange: CHG-190\nslice: system.core\nkind: feature\nstatus: pending\n"
-        "depends_on: []\nrequirement_delta: modified\nspec_refs: [docs/spec/core.md#REQ-01]\n"
+        "depends_on: []\nrequirement_delta: changes\nspec_refs: [docs/spec/core.md#REQ-01]\n"
         f"design_ref: null\nallowed_paths: {MODULE_TASK['allowed_paths']}\nforbidden_paths: []\n"
         "context_budget: {max_tokens: 16000, max_files: 24}\n---\n\n# TASK-001\n",
         encoding="utf-8",

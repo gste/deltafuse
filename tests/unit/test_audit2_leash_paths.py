@@ -64,7 +64,7 @@ def _hand_task(change: Path, allowed: list[str]) -> None:
     import yaml
 
     meta = {"id": "TASK-001", "change": "CHG-701", "slice": "system.core", "status": "pending",
-            "depends_on": [], "requirement_delta": "added",
+            "depends_on": [], "requirement_delta": "changes",
             "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": allowed, "context_budget": {"max_tokens": 64000, "max_files": 24}}
     (change / "tasks").mkdir(exist_ok=True)
     (change / "tasks" / "TASK-001.md").write_text(

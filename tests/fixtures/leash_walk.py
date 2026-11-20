@@ -33,7 +33,7 @@ ORACLE = (
 )
 TASK_FIELDS = {
     "slice": "system.core", "title": "Print the banner", "depends_on": [],
-    "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }
+    "requirement_delta": "changes", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _WALK: Path | None = None
 

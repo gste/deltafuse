@@ -132,6 +132,6 @@ def test_the_writer_does_not_create_a_task_already_closed(tmp_path: Path, repo_r
     source = tmp_path / "task.json"
     source.write_text(json.dumps({"identity": "TASK-003", "fields": {
         "slice": "system.core", "title": "hard", "depends_on": [], "status": "cancelled",
-        "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": ["src/core.py"]}, "body": "hard"}), encoding="utf-8")
+        "requirement_delta": "changes", "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": ["src/core.py"]}, "body": "hard"}), encoding="utf-8")
     assert main(["artifact", "write", "--kind", "task", "--change", str(builder.change_dir), "--input", str(source)]) != 0
     assert not (builder.change_dir / "tasks" / "TASK-003.md").exists()

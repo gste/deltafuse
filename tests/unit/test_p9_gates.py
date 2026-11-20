@@ -198,7 +198,7 @@ def test_an_already_green_task_promising_a_delta_is_the_humans(tmp_path: Path, r
     builder = MockChangeBuilder(root).step_through_decompose()
     builder.close_task("TASK-001", "superseded")
     task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("requirement_delta: none", "requirement_delta: added"),
+    task.write_text(task.read_text(encoding="utf-8").replace("requirement_delta: none", "requirement_delta: changes"),
                     encoding="utf-8")
     answer = _first(builder.change_dir)
     assert answer is not None and answer.id == "declared.contradiction" and answer.outcome.halt == "blocked"

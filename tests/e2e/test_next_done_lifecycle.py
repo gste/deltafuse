@@ -148,7 +148,7 @@ def test_a_feature_goes_from_intake_to_the_archive_in_nine_dones(tmp_path: Path)
 
 def test_a_bugfix_on_an_unchanged_specification_records_specify_skipped(tmp_path: Path):
     root = product(tmp_path / "p")
-    plan = Plan("CHG-961", intent="bugfix", spec_change=False, tasks=[Task("TASK-001", "FIX = True", delta="modified")])
+    plan = Plan("CHG-961", intent="bugfix", spec_change=False, tasks=[Task("TASK-001", "FIX = True", delta="none")])
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
     specified = [a for a in _gates(archived) if a["gate"] == "specified"]

@@ -31,7 +31,7 @@ Do not read all raw intake, the entire spec/codebase, or unrelated Changes/tasks
        "slice": "<domain>.<capability>",
        "title": "One line of the outcome",
        "depends_on": [],
-       "requirement_delta": "added",
+       "requirement_delta": "changes",
        "spec_refs": ["docs/spec/<domain>/<capability>.md#REQ-ID"],
        "allowed_paths": ["src/<module>.py", "tests/test_<module>.py"]
      },
@@ -39,7 +39,7 @@ Do not read all raw intake, the entire spec/codebase, or unrelated Changes/tasks
    }
    ```
 
-   `requirement_delta`: none | added | modified | removed | mixed. It names a change in behavior: a task that only guards behavior the product already has - backward compatibility, "stays as before" - is `none`, even when this Change writes that requirement down for the first time; its Red is already-green, which makes it superseded - nothing is set - and its test stays as regression.
+   `requirement_delta`: `changes` when a `spec_ref` of the task is a requirement this Change adds or modifies (the Writer checks it against spec-delta.md), else `none`. It names a change in behavior: a task that only guards behavior the product already has - backward compatibility, "stays as before" - is `none`, even when this Change writes that requirement down for the first time; its Red is already-green, which makes it superseded - nothing is set - and its test stays as regression.
 3. To change a task, call `artifact write` again with the same `identity` and only the fields that change.
 4. Order `depends_on`. A task that promises a requirement delta (`requirement_delta` other than `none`) turns its own Red green, so on the `code` route it needs the product paths its tests exercise in `allowed_paths` - or it must depend on the task that changes them. Do not split "write the tests" from "implement" with the tests first.
 5. For an implementation bug, derive tasks from observation, reproduction, exact existing spec refs, oracle, unchanged behavior, and scope with `requirement_delta: none`.

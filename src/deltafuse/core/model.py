@@ -319,8 +319,9 @@ TASK = Kind(
         F("title", Text(min_length=1), "one line of the task's outcome", readers=("core/gates.py:_declare_instruction",)),
         F("depends_on", ListOf(Text(pattern=_TASK_ID)), "tasks that must be implemented first",
           readers=("core/gates.py:_ordered_tasks",)),
-        F("requirement_delta", Enum(("none", "added", "modified", "removed", "mixed")),
-          "how the task changes the requirements it delivers", readers=("core/gates.py:_declared_contradiction",)),
+        F("requirement_delta", Enum(("none", "changes")),
+          "changes: it delivers a requirement this Change adds or modifies; none: the requirement stands as it is",
+          readers=("core/gates.py:_declared_contradiction",)),
         F("spec_refs", ListOf(Text(), min=1), "the requirements it delivers: <spec file>#<anchor>",
           readers=("core/context.py:validate_task_context_budget",)),
         F("allowed_paths", _STRINGS, "every file it may write: code and its tests",
@@ -457,6 +458,27 @@ def request_claims(change_dir: Path) -> list[str]:
     """The claims of the Change's request, in order: what routing, slices and coverage refer to (3.4 П10:
     the keys of `claims` in request.md's frontmatter, numbered by the Core - no expression over prose)."""
     return list(request_claim_rows(change_dir))
+
+
+def spec_difference(change_dir: Path) -> set[str]:
+    """The requirements this Change adds or modifies (`<spec file>#<anchor>`, and each file as a whole), as
+    spec-delta.md lists them; empty when Specify is not written or skipped."""
+    from deltafuse.core.frontmatter import parse_frontmatter
+
+    delta = Path(change_dir) / "spec-delta.md"
+    if not delta.is_file():
+        return set()
+    try:
+        meta, _ = parse_frontmatter(delta.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - an unreadable delta changes nothing; open.package names it
+        return set()
+    out: set[str] = set()
+    for key in ("added", "modified"):
+        for ref in meta.get(key) or [] if isinstance(meta, dict) else []:
+            if isinstance(ref, str) and ref.strip():
+                out.add(ref.strip())
+                out.add(ref.split("#", 1)[0].strip())
+    return out
 
 
 def slice_claims(change_dir: Path, capability: str) -> list[str]:
@@ -708,6 +730,17 @@ def reference_problems(kind: str, change_dir: Path, root: Path, ident: str | Non
                 out.append(Problem("/depends_on", f"the tasks depend on each other in a cycle: {' -> '.join(cycle)}",
                                    "invalid_payload"))
         out += _spec_ref_problems("/spec_refs", meta.get("spec_refs"), change_dir, root)
+        if meta.get("requirement_delta") == "changes":
+            # 3.4 П10, owner's decision 3: `changes` cites a requirement the Change adds or modifies (O2 of
+            # the plan: a bugfix that changes no specification has no task that `changes`).
+            diff = spec_difference(change_dir)
+            refs = [r for r in meta.get("spec_refs") or [] if isinstance(r, str)]
+            if not any(r in diff for r in refs):
+                shown = sorted(r for r in diff if "#" in r) or sorted(diff)
+                out.append(Problem("/requirement_delta", "changes: a spec_ref of the task is a requirement this "
+                                   f"Change adds or modifies; none of {', '.join(refs) or 'its spec_refs'} is - "
+                                   f"the Change's: {_valid(shown)}; a task that guards what stands is `none`",
+                                   "invalid_payload"))
         from deltafuse.core.layout import product_path_error
 
         for name in ("allowed_paths",):

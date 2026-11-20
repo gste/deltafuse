@@ -68,13 +68,13 @@ def test_task_schema_error_names_the_whole_shape(tmp_path: Path, repo_root: Path
     builder = MockChangeBuilder(tmp_path, change_id="CHG-801", title="Shape").step_through_decompose()
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(
-        task.read_text(encoding="utf-8").replace("requirement_delta: added", "requirement_delta: sideways"),
+        task.read_text(encoding="utf-8").replace("requirement_delta: changes", "requirement_delta: sideways"),
         encoding="utf-8",
     )
     errors = validate_change_package(builder.change_dir)
     hint = [e for e in errors if "expected frontmatter keys" in e]
     assert hint and hint[0].startswith("TASK-001.md: ")
-    assert "requirement_delta (none|added|modified|removed|mixed)" in hint[0]
+    assert "requirement_delta (none|changes)" in hint[0]
     assert "change" in hint[0] and "slice" in hint[0]
 
 

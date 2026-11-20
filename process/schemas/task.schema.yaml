@@ -37,10 +37,7 @@ properties:
   requirement_delta:
     enum:
     - none
-    - added
-    - modified
-    - removed
-    - mixed
+    - changes
   spec_refs:
     type: array
     minItems: 1

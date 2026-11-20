@@ -122,7 +122,7 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     assert _selected(root)["skill"] == "decompose"
     _write(capsys, inputs, change, "task", {"identity": "TASK-001", "fields": {
         "slice": "system.core", "title": "Print the banner", "depends_on": [],
-        "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }, "body": "Print the banner. Oracle: tests/test_banner.py."})
+        "requirement_delta": "changes", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }, "body": "Print the banner. Oracle: tests/test_banner.py."})
     _cli(capsys, "done", str(change))
     _step_done(root, capsys, "decompose")
 

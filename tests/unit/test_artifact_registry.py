@@ -24,7 +24,7 @@ def test_structured_diagnostics_format():
         "change": "CHG-001",
         "slice": "system.core",
         "depends_on": [],
-        "requirement_delta": "added",
+        "requirement_delta": "changes",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],
         "allowed_paths": ["src/auth.py"],
         "forbidden_paths": ["src/billing.py"],
@@ -45,7 +45,7 @@ def test_reference_validation_scope(tmp_path: Path):
 
     task_payload = {
         "id": "TASK-001", "change": "CHG-001", "slice": "SLICE-99", "depends_on": [],
-        "requirement_delta": "added", "spec_refs": [], "allowed_paths": ["src/auth.py"], "context_budget": {"max_tokens": 16000, "max_files": 24},
+        "requirement_delta": "none", "spec_refs": [], "allowed_paths": ["src/auth.py"], "context_budget": {"max_tokens": 16000, "max_files": 24},
     }
     found = reference_problems("task", tmp_path, tmp_path, "TASK-001", task_payload)
     assert [p.path for p in found] == ["/slice"] and "SLICE-99" in found[0].message

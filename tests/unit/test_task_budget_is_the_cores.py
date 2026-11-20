@@ -51,7 +51,7 @@ def test_the_writer_refuses_a_budget_from_the_worker(tmp_path: Path, repo_root: 
     builder = MockChangeBuilder(tmp_path, change_id="CHG-251", title="Budget").step_intake().step_analyze()
     builder.step_specify()
     (tmp_path / "docs" / "spec").mkdir(parents=True, exist_ok=True)
-    fields = {"title": "T", "slice": "system.core", "depends_on": [], "requirement_delta": "added",
+    fields = {"title": "T", "slice": "system.core", "depends_on": [], "requirement_delta": "none",
               "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": ["src/core.py"]}
     with pytest.raises(Refused, match="context_budget is the Core's"):
         write_artifact(builder.change_dir, "task", identity="TASK-009",

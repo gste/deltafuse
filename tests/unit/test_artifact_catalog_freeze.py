@@ -70,7 +70,7 @@ def test_injected_schema_version_rejected_by_closed_nested_schemas(registry: Sch
         "slice": "system.core",
         "status": "pending",
         "depends_on": [],
-        "requirement_delta": "added",
+        "requirement_delta": "changes",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],
         "allowed_paths": ["src/auth.py"],
         "forbidden_paths": ["src/billing.py"],

@@ -38,7 +38,7 @@ CONTENT = ("artifact", "capability", "evidence", "new")
 class Task:
     tid: str
     flag: str  # the line Implement adds to src/calc.py
-    delta: str = "added"
+    delta: str = "changes"
     depends_on: list[str] = field(default_factory=list)
 
 

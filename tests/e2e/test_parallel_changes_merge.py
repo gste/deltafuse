@@ -88,7 +88,7 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None, extra: tu
     step("specified")
     write(root, "task", {"identity": "TASK-001", "fields": {
         "slice": f"system.{part}", "title": f"Offer {part}", "depends_on": [],
-        "requirement_delta": "added", "spec_refs": [f"docs/spec/{part}.md#REQ-02"], "allowed_paths": [f"src/{part}.py", f"tests/test_{part}.py", *extra]},
+        "requirement_delta": "changes", "spec_refs": [f"docs/spec/{part}.md#REQ-02"], "allowed_paths": [f"src/{part}.py", f"tests/test_{part}.py", *extra]},
         "body": f"Offer {part}. Oracle: tests/test_{part}.py."}, change=change)
     cli("done", change)  # Decompose closes
     step("decomposed")

@@ -15,7 +15,7 @@ import yaml
 from deltafuse.core.fsm import change_test_ids
 
 
-def _task(change: Path, tid: str, delta: str = "added") -> None:
+def _task(change: Path, tid: str, delta: str = "changes") -> None:
     (change / "tasks").mkdir(parents=True, exist_ok=True)
     (change / "tasks" / f"{tid}.md").write_text(f"---\nid: {tid}\nrequirement_delta: {delta}\n---\n", encoding="utf-8")
 

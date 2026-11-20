@@ -283,7 +283,7 @@ class MockChangeBuilder:
                 f"slice: {slice_id}\n"
                 f"title: Implement {tid}\n"
                 f"depends_on: {deps_str}\n"
-                f"requirement_delta: added\n"
+                f"requirement_delta: changes\n"
                 f"spec_refs: [docs/spec/core.md#REQ-01]\n"
                 f"allowed_paths: {allowed_str}\n"
                 f"---\n\n# {tid}\nImplementation details\n"
