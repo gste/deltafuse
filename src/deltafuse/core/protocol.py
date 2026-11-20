@@ -504,7 +504,8 @@ def _leash_record(ctx: gates.Ctx, notes: list[str] | None) -> dict[str, Any] | N
     facts = gates.scope_facts(ctx)
     if facts is None:
         return None
-    found = [v for v in facts["violations"] if facts["mode"] != "enforce"]
+    phase = gates.phase_facts(ctx, ctx.state.current) or {"violations": []}
+    found = [v for v in [*phase["violations"], *facts["violations"]] if facts["mode"] != "enforce"]
     if notes is not None:
         notes += [f"leash ({facts['mode']}): {v}" for v in found]
         if facts.get("checked") is False:

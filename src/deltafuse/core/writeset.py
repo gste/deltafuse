@@ -471,7 +471,125 @@ def unreachable_green_errors(change_path: Path) -> list[str]:
     return errors
 
 
+# --- phases at the gates (section 6): the difference of manifests since the step began -------------
+
+# What each step writes in its Change's own directory (besides the Core's own files and what a record
+# of the Core vouches for - the Writer's artifacts, `decide`'s moves).
+PHASE_CHANGE_FILES: dict[str, tuple[str, ...]] = {
+    "intake": ("request.md", "change.yaml"),
+    "analyzed": ("routing.yaml", "analysis.md", "slices/**"),
+    "specified": ("spec-delta.md",),
+    "decomposed": ("tasks/**",),
+    "declared": ("evidence/red/**",),
+    "implemented": ("evidence/green/**", "evidence/regression/**"),
+    "converged": ("verification.md", "evidence/verification/**"),
+}
+CORE_CHANGE_FILES = ("change.yaml", "coverage.yaml")
+# The gates whose step writes product code of its set (Declare its tests and stubs, Implement the rest),
+# and the one whose step writes the specification.
+CODE_GATES = frozenset({"declared", "implemented"})
+SPEC_GATES = frozenset({"specified"})
+
+
+def step_boundary(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Where the current step began: the newest `gate` record, or `decide` record that voids gates."""
+    from deltafuse.core.gates import void_from_of
+
+    for row in reversed(rows):
+        if row.get("kind") == "gate" or void_from_of(row) is not None:
+            return row
+    return None
+
+
+def changed_since_boundary(product_root: Path | str, change_dir: Path | str,
+                           rows: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """Section -> the paths whose content differs between the boundary record's `tree` and the disk now
+    (core/manifest.py; no git). Before any boundary only the Change's own directory is compared, with
+    nothing; a section whose recorded manifest does not rebuild is left out."""
+    from deltafuse.core import manifest
+
+    boundary = step_boundary(rows)
+    tree = (boundary or {}).get("tree") or {}
+    now = manifest.compute(product_root, change_dir)
+    out: dict[str, list[str]] = {}
+    for section in manifest.SECTIONS:
+        if boundary is None:
+            if section != "change":
+                continue
+            old: dict[str, str] | None = {}
+        elif not tree.get(section):
+            continue
+        else:
+            old = manifest.load(change_dir, tree[section])
+        if old is None:
+            continue
+        out[section] = sorted(manifest.diff(old, now[section]))
+    return out
+
+
+def _in_change(tail: str, globs: Iterable[str]) -> bool:
+    return any(_segments_match(tail.split("/"), glob.split("/")) for glob in globs)
+
+
+def phase_errors(change_dir: Path | str, gate: str, *, rows: list[dict[str, Any]],
+                 held: dict[str, dict[str, Any]], baseline: str = "draft") -> list[str]:
+    """`<gate>.phase`: what changed since the step began, among the paths of the Change's own standing
+    set and directory, is what this step writes (section 6.1). Paths of other Changes' sets are their
+    gates' to judge, paths in no set the scope's; bytes a record of the Core vouches for (the Writer,
+    `decide`, the human's allowance, `init`) are not judged. While `project.baseline` is draft the
+    specification is not judged either (Bootstrap)."""
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.gates import GATE_STEP
+    from deltafuse.core.leash import vouched_digests, vouched_path
+
+    change_dir = Path(change_dir).resolve()
+    root = find_repo_root(change_dir)
+    home = change_dir.relative_to(Path(root).resolve()).as_posix()
+    ws = standing(held)
+    changes = changed_since_boundary(root, change_dir, rows)
+    vouched = vouched_digests(root)
+    step = GATE_STEP[gate]
+    allowed = PHASE_CHANGE_FILES[gate] + CORE_CHANGE_FILES
+    errors: list[str] = []
+    for section, paths in changes.items():
+        for rel in paths:
+            if section == "change":
+                if _in_change(rel[len(home) + 1:], allowed):
+                    continue
+            elif not covers(ws, rel, product_root=root):
+                continue  # another Change's, or no Change's: the scope judges it
+            elif section == "spec" and (baseline != "accepted" or gate in SPEC_GATES):
+                continue
+            elif section == "code" and gate in CODE_GATES:
+                continue
+            if vouched_path(root, rel, head=None, vouched=vouched):
+                continue
+            errors.append(
+                f"phase: '{rel}' changed in the {step} step, which does not write it; restore it with "
+                f"its content as the step found it, or have the human allow it "
+                f"(`deltafuse decide <product-root> --allow {rel} --note \"<why>\"`)"
+            )
+    return errors
+
+
+def phase_changed_paths(product_root: Path | str, change_dir: Path | str) -> list[str]:
+    """The product paths of the Change's own set that changed since its step began (code and
+    specification sections): what an evidence record names as `changed_paths` (section 6.3) - a test
+    committed mid-Declare among them, which `git diff HEAD` lost."""
+    from deltafuse.core.gates import fold
+
+    state = fold(change_dir)
+    changes = changed_since_boundary(product_root, change_dir, state.rows)
+    ws = standing(state.held)
+    return sorted(
+        rel for section in ("code", "spec") for rel in changes.get(section, [])
+        if covers(ws, rel, product_root=product_root)
+    )
+
+
 __all__ = [
+    "CODE_GATES", "PHASE_CHANGE_FILES", "SPEC_GATES", "changed_since_boundary", "phase_changed_paths",
+    "phase_errors", "step_boundary",
     "FIELDS", "SPEC_GLOB", "capability_roots", "outside_code_roots", "outside_code_roots_of", "overlaps", "compute", "covers", "digest_of", "initial", "live_task_meta",
     "owners_of", "ownership_errors", "standing", "standing_of", "task_envelope_errors", "unowned",
     "unreachable_green_errors",

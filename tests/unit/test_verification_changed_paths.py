@@ -34,5 +34,7 @@ def test_verification_on_a_dirty_tree_is_authentic(tmp_path: Path, repo_root: Pa
 
     ver = run_evidence(builder.change_dir, phase="verification",
                        argv=[sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "tests"])
-    assert ver.payload["changed_paths"] == ["src/calc.py"]
+    # 3.4 П2: the paths of the Change's set changed since its step began (the fixture's last gate is
+    # `decomposed`; src/calc.py is no path of its set), from the manifests - recorded, not demanded.
+    assert ver.payload["changed_paths"] == ["tests/test_add.py"]
     assert ver.authentic, ver.errors

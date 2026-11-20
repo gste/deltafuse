@@ -975,13 +975,6 @@ def _declared_red(ctx: Ctx) -> Outcome | None:
     return None
 
 
-def _declared_paths(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import _validate_evidence_changed_paths_contract
-
-    return errors_of(_validate_evidence_changed_paths_contract(ctx.path, "red", route=ctx.route),
-                     "record Red again with only the paths Declare may write")
-
-
 # --- implemented -------------------------------------------------------------------------------
 
 
@@ -1066,14 +1059,6 @@ def _implemented_current(ctx: Ctx) -> Outcome | None:
     return None
 
 
-def _implemented_paths(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import _validate_evidence_changed_paths_contract
-
-    found = _validate_evidence_changed_paths_contract(ctx.path, "green", route=ctx.route)
-    found += _validate_evidence_changed_paths_contract(ctx.path, "regression", route=ctx.route)
-    return errors_of(found, "keep Implement's writes inside the tasks' paths")
-
-
 def _core_requirement(ctx: Ctx) -> Outcome | None:
     return None  # the Core does it when it records the gate
 
@@ -1087,6 +1072,36 @@ def scope_facts(ctx: Ctx) -> dict[str, Any] | None:
     from deltafuse.core.leash_run import scope_at_gate
 
     return ctx.cached("scope", lambda: scope_at_gate(ctx.path, ctx.root))
+
+
+def phase_facts(ctx: Ctx, gate: str) -> dict[str, Any] | None:
+    """The phase of the step that ends at ``gate``: what changed since the step began, among the
+    Change's own paths (core/writeset.py, section 6), computed once; None when the leash is off."""
+    from deltafuse.core.leash import load_baseline, verdict_leash_mode
+    from deltafuse.core.writeset import phase_errors
+
+    def make() -> dict[str, Any] | None:
+        mode = verdict_leash_mode(ctx.root, base="HEAD", head=None)
+        if mode == "off":
+            return None
+        found = phase_errors(ctx.path, gate, rows=ctx.state.rows, held=ctx.state.held,
+                             baseline=load_baseline(ctx.root))
+        return {"mode": mode, "violations": found}
+
+    return ctx.cached(f"phase:{gate}", make)
+
+
+def _phase(gate: str) -> Callable[[Ctx], Outcome | None]:
+    def check(ctx: Ctx) -> Outcome | None:
+        """`<gate>.phase`: the step wrote only what it writes (section 6.1); no git."""
+        facts = phase_facts(ctx, gate)
+        if facts is None or facts["mode"] != "enforce" or not facts["violations"]:
+            return None
+        return errors_of(list(facts["violations"]),
+                         f"restore each path named - the {GATE_STEP[gate]} step does not write it - or have the "
+                         "human allow it", do=[_done(ctx)])
+
+    return check
 
 
 def _scope(ctx: Ctx) -> Outcome | None:
@@ -1105,13 +1120,17 @@ def _scope(ctx: Ctx) -> Outcome | None:
 
 
 def _leash_requirements(gate: str) -> tuple[Requirement, ...]:
+    """The write leash's requirements, last of every gate (3.4 П2, section 6.2): judged once every other
+    requirement holds, which is the moment the gate is recorded."""
     return (
+        _r(f"{gate}.phase", gate, "worker", None, f"the {GATE_STEP[gate]} step changed only what it writes",
+           _phase(gate)),
         _r(f"{gate}.scope", gate, "worker", None, "every changed path is in a write set of this diff, or allowed",
            _scope),
     )
 
 
-LEASH_REQUIREMENTS = (".scope",)
+LEASH_REQUIREMENTS = (".phase", ".scope")
 
 
 # --- converged ---------------------------------------------------------------------------------
@@ -1269,7 +1288,6 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("declared.contradiction", "declared", "human", "task", "no already-green Red against a delta",
            _declared_contradiction),
         _r("declared.red", "declared", "worker", "task", "an authentic Red per task", _declared_red),
-        _r("declared.paths", "declared", "worker", None, "Red's paths inside Declare", _declared_paths),
         _r("declared.spec", "declared", "worker", None, "the accepted specification stands",
            _spec_requirement("declared")),
     ) + _leash_requirements("declared"),
@@ -1279,7 +1297,6 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
            _implemented_regression),
         _r("implemented.current", "implemented", "worker", "task", "Green and regression on the current tree",
            _implemented_current),
-        _r("implemented.paths", "implemented", "worker", None, "Implement's paths", _implemented_paths),
         _r("implemented.spec", "implemented", "worker", None, "the accepted specification stands",
            _spec_requirement("implemented")),
         _r("implemented.coverage", "implemented", "core", None, "coverage.yaml with the evidence summary",

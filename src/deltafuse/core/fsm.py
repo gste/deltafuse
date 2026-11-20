@@ -538,9 +538,6 @@ def declared_red_errors(change_path: Path, task_id: str, repo_root: Path) -> lis
         errors.append(f"the record is not a Red of {task_id}")
     errors.extend(_runner_errors(record, route, repo_root))
     errors.extend(_red_record_rules(record, route, repo_root))
-    errors.extend(
-        _validate_evidence_changed_paths_contract(change_path, "red", route=route, only_file=red_file.name)
-    )
     if not errors:
         return []
     return [f"task {task_id} cannot be declared: its Red record is not authentic - {'; '.join(errors)}; {record_red}"]
@@ -1064,117 +1061,6 @@ def _already_green_red_errors(red_file: Path, label: str) -> list[str]:
     ]
 
 
-# Evidence phase -> (the phase whose write contract its changed_paths must keep, its gate).
-CONTRACT_GATES = {
-    "red": ("declare", "declared"),
-    "green": ("implement", "implemented"),
-    "regression": ("implement", "implemented"),
-}
-
-
-def _validate_evidence_changed_paths_contract(
-    change_path: Path,
-    evidence_phase: str,
-    contract_phase: str | None = None,
-    *,
-    gate: str | None = None,
-    route: str = "code",
-    only_file: str | None = None,
-) -> list[str]:
-    """RM-002: evidence changed_paths must stay inside route write globs.
-
-    `contract_phase` and `gate` default to the evidence phase's own (CONTRACT_GATES).
-    `only_file` limits the check to one record (`deltafuse evidence` asks about the one it
-    just wrote).
-
-    Declare additionally honours the task's own `allowed_paths`: on a compiled
-    language the test cannot reference a symbol that does not exist yet, so the
-    throwing stub has to be written in Declare - which is what
-    declare/SKILL.md tells the Worker to do and why test_reports.py reads a JVM
-    `<error>` as a test that ran and failed. The task cannot use this to widen
-    its envelope in Declare: `allowed_paths` is already bounded by its slice at
-    the `decomposed` gate (task_envelope_errors) and `tasks/**` is outside
-    Declare's write scope.
-    """
-    errors: list[str] = []
-    ev_dir = change_path / "evidence" / evidence_phase
-    if not ev_dir.is_dir():
-        return errors
-    contract_phase = contract_phase or CONTRACT_GATES[evidence_phase][0]
-    gate = gate or CONTRACT_GATES[evidence_phase][1]
-    write_globs = phase_write_globs(contract_phase, route, product_root_of(change_path))
-    from deltafuse.core.gates import closed_tasks
-
-    tasks = _task_frontmatter_by_id(change_path)
-    cancelled = {tid for tid, why in closed_tasks(change_path).items() if why == "cancelled"}
-    sibling_declared = [
-        p
-        for tid, meta in tasks.items()
-        if tid not in cancelled and isinstance(meta.get("allowed_paths"), list)
-        for p in meta["allowed_paths"]
-        if isinstance(p, str)
-    ]
-    for ev_file in ev_dir.glob("*.yaml"):
-        if only_file is not None and ev_file.name != only_file:
-            continue
-        try:
-            ev_data = yaml.safe_load(ev_file.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if not isinstance(ev_data, dict):
-            continue
-        changed = ev_data.get("changed_paths") or []
-        if not isinstance(changed, list):
-            continue
-        rel_paths = [p for p in changed if isinstance(p, str)]
-        task_id = ev_data.get("task")
-        declared: list[str] = []
-        forbidden: list[str] = []
-        if isinstance(task_id, str) and task_id in tasks:
-            raw_allowed = tasks[task_id].get("allowed_paths") or []
-            if isinstance(raw_allowed, list):
-                declared = [p for p in raw_allowed if isinstance(p, str)]
-            raw = tasks[task_id].get("forbidden_paths") or []
-            if isinstance(raw, list):
-                forbidden = [p for p in raw if isinstance(p, str)]
-        allowed_globs = list(write_globs)
-        if evidence_phase == "red" and route == "code":
-            allowed_globs += declared
-            # A sibling's stub, written in its own Declare, is in every later Red's
-            # Core-computed changed_paths: nothing commits between tasks. ref-m02-340
-            # (2026-10-05): TASK-002's stub src/ratelimit/policy.py failed the gate for
-            # TASK-001 and TASK-003, and no retaken Red could drop it.
-            allowed_globs += sibling_declared
-        layout = product_layout(product_root_of(change_path))
-        for rel in rel_paths:
-            for msg in validate_paths_against_globs(
-                [rel],
-                allowed_globs,
-                label=f"Gate {gate} {evidence_phase} changed_paths of {ev_file.name}",
-            ):
-                if route == "code" and not layout.is_guarded(rel):
-                    # Since R5 a dirty `README.md`, a build file or un-ignored build output is
-                    # in the Core-computed set: say what it is, not what Red may write.
-                    errors.append(msg + _OUTSIDE_CODE_ROOTS_HINT.format(roots=", ".join(layout.code_roots)))
-                else:
-                    errors.append(msg + (_RED_WRITES_HINT if evidence_phase == "red" else ""))
-        if route in {"docs", "ops"}:
-            for rel in rel_paths:
-                if is_product_code_path(rel, product_root_of(change_path)):
-                    errors.append(
-                        f"Gate {gate}: {ev_file.relative_to(change_path)} {route} route "
-                        f"must not write {' or '.join(code_write_globs(product_root_of(change_path)))} "
-                        f"('{rel}')"
-                    )
-        for rel in rel_paths:
-            if path_is_listed(rel, forbidden):
-                errors.append(
-                    f"Gate {gate}: {ev_file.relative_to(change_path)} changed_paths "
-                    f"'{rel}' is listed in task forbidden_paths"
-                )
-    return errors
-
-
 def _spec_delta_ops(spec_delta_file: Path) -> tuple[dict[str, list[str]], list[str]]:
     ops: dict[str, list[str]] = {"added": [], "modified": [], "removed": []}
     errors: list[str] = []
@@ -1231,18 +1117,6 @@ def _validate_spec_delta_matches_disk(
         elif "Path traversal" in s_err:
             errors.append(f"Gate {gate}: {s_err}")
     return errors
-
-
-_OUTSIDE_CODE_ROOTS_HINT = (
-    " (it lies outside the product's code roots ({roots}): if it is not this task's work, commit "
-    "or revert it; a Change writes it only when the human names it in `workflow.code_roots`; "
-    "build output and caches belong in .gitignore)"
-)
-_RED_WRITES_HINT = (
-    " (Red writes tests, plus only the product paths this task's allowed_paths declares - a "
-    "compiled-language stub; the rest of the product code is written in Implement, after Red "
-    "is recorded)"
-)
 
 
 def _red_category_hint(ev_data: dict) -> str:

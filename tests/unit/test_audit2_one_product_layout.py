@@ -172,14 +172,12 @@ def test_a_dirty_file_outside_the_code_roots_is_named_for_what_it_is(tmp_path: P
     red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv("tests/test_calc.py"))
     assert red.authentic and red.payload["changed_paths"] == ["tests/test_calc.py"], red.errors
 
+    # 3.4 П2: a dirty README or un-ignored build output is no path of the Change's write set, so it is
+    # not in Red's changed_paths; the leash names it at the gate (`declared.scope`).
     write(tmp_path / "README.md", "edited\n")
     write(tmp_path / "build/out.bin", "un-ignored build output")
     red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv("tests/test_calc.py"))
-    assert not red.authentic
-    for rel in ("README.md", "build/out.bin"):
-        named = [e for e in red.errors if f"'{rel}'" in e]
-        assert named and "outside the product's code roots (src/**, tests/**)" in named[0], red.errors
-        assert ".gitignore" in named[0] and "Red writes tests" not in named[0]
+    assert red.authentic and red.payload["changed_paths"] == ["tests/test_calc.py"], red.errors
 
 
 # --- an honest Change on a Maven product ------------------------------------------------------

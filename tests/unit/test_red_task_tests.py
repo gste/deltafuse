@@ -23,8 +23,19 @@ def _pytest(*targets: str) -> list[str]:
     return [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *targets]
 
 
-def _product(tmp_path: Path, repo_root: Path, change_id: str) -> MockChangeBuilder:
+LEGACY = "def test_legacy():\n    assert 1 == 2\n"
+
+
+def _product(tmp_path: Path, repo_root: Path, change_id: str, *, legacy: bool = False) -> MockChangeBuilder:
+    """The product as Decompose left it: src/calc.py and - with ``legacy`` - a broken test of the
+    product's own, both there before the `decomposed` record (3.4 П2: Red's changed_paths are what
+    changed since it)."""
     install(target_dir=tmp_path, framework_root=repo_root)
+    (tmp_path / "src").mkdir(exist_ok=True)
+    (tmp_path / "src" / "calc.py").write_text("def add(a, b):\n    return 0\n", encoding="utf-8")
+    (tmp_path / "tests").mkdir(exist_ok=True)
+    if legacy:
+        (tmp_path / "tests" / "test_old.py").write_text(LEGACY, encoding="utf-8")
     builder = (
         MockChangeBuilder(tmp_path, change_id=change_id, title="Red of the task")
         .step_intake()
@@ -33,9 +44,6 @@ def _product(tmp_path: Path, repo_root: Path, change_id: str) -> MockChangeBuild
         .step_decompose([{"id": "TASK-001", "slice": "SLICE-01", "depends_on": [],
                           "allowed_paths": ["src/calc.py", "tests/**"]}])
     )
-    (tmp_path / "src").mkdir(exist_ok=True)
-    (tmp_path / "src" / "calc.py").write_text("def add(a, b):\n    return 0\n", encoding="utf-8")
-    (tmp_path / "tests").mkdir(exist_ok=True)
     return builder
 
 
@@ -49,8 +57,7 @@ def _declaring_errors(builder: MockChangeBuilder) -> list[str]:
 
 
 def test_a_failure_of_another_test_is_not_the_tasks_red(tmp_path: Path, repo_root: Path):
-    builder = _product(tmp_path, repo_root, "CHG-220")
-    (tmp_path / "tests" / "test_old.py").write_text("def test_legacy():\n    assert 1 == 2\n", encoding="utf-8")
+    builder = _product(tmp_path, repo_root, "CHG-220", legacy=True)
     (tmp_path / "tests" / "test_new.py").write_text(
         HEADER + "\ndef test_add_zero():\n    assert add(0, 0) == 0\n", encoding="utf-8"
     )
@@ -64,8 +71,7 @@ def test_a_failure_of_another_test_is_not_the_tasks_red(tmp_path: Path, repo_roo
 
 
 def test_the_tasks_failing_test_is_red_next_to_another_broken_one(tmp_path: Path, repo_root: Path):
-    builder = _product(tmp_path, repo_root, "CHG-221")
-    (tmp_path / "tests" / "test_old.py").write_text("def test_legacy():\n    assert 1 == 2\n", encoding="utf-8")
+    builder = _product(tmp_path, repo_root, "CHG-221", legacy=True)
     (tmp_path / "tests" / "test_new.py").write_text(
         HEADER + "\ndef test_add():\n    assert add(1, 2) == 3\n", encoding="utf-8"
     )
@@ -77,10 +83,13 @@ def test_the_tasks_failing_test_is_red_next_to_another_broken_one(tmp_path: Path
 
 
 def test_a_red_that_names_no_test_is_refused(tmp_path: Path, repo_root: Path):
-    builder = _product(tmp_path, repo_root, "CHG-222")
+    """No test of the task changed since the step began (3.4 П2: changed_paths are the manifests'),
+    and the command names a directory, not a test of the task."""
+    (tmp_path / "tests").mkdir(parents=True, exist_ok=True)
     (tmp_path / "tests" / "test_new.py").write_text(
         HEADER + "\ndef test_add():\n    assert add(1, 2) == 3\n", encoding="utf-8"
     )
+    builder = _product(tmp_path, repo_root, "CHG-222")
     red = _red(builder, _pytest("tests"), ["src/calc.py"])
     assert not red.authentic
     assert red.payload["failure_category"] == "tests-not-named"
@@ -88,8 +97,7 @@ def test_a_red_that_names_no_test_is_refused(tmp_path: Path, repo_root: Path):
 
 def test_a_committed_test_the_command_names_is_the_tasks(tmp_path: Path, repo_root: Path):
     """No test file was written in Declare: the test the command names is the task's."""
-    builder = _product(tmp_path, repo_root, "CHG-223")
-    (tmp_path / "tests" / "test_old.py").write_text("def test_legacy():\n    assert 1 == 2\n", encoding="utf-8")
+    builder = _product(tmp_path, repo_root, "CHG-223", legacy=True)
     (tmp_path / "tests" / "test_add.py").write_text(
         HEADER + "\ndef test_add():\n    assert add(1, 2) == 3\n", encoding="utf-8"
     )
@@ -184,7 +192,8 @@ def test_a_committed_red_test_is_frozen(tmp_path: Path, repo_root: Path):
     git(tmp_path, "commit", "-q", "-m", "base")
     red = _red(builder, _pytest("tests/test_add.py"), None)
     assert red.authentic, red.errors
-    assert "tests/test_add.py" not in red.payload["changed_paths"]
+    # 3.4 П2: changed_paths are the manifests' since the step began - a test committed in Declare is in.
+    assert "tests/test_add.py" in red.payload["changed_paths"]
     frozen = red.payload.get("red_oracle_tests") or {}
     assert [(t["path"], t["test"]) for t in frozen.get("tests", [])] == [("tests/test_add.py", "test_add")]
 

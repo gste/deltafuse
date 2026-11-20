@@ -20,9 +20,7 @@ import yaml
 from deltafuse.core.config import load_evidence_timeout
 from deltafuse.core.context import load_change_route, posix_relpath
 from deltafuse.core.fsm import (
-    CONTRACT_GATES,
     _load_record,
-    _validate_evidence_changed_paths_contract,
     find_repo_root,
     green_record_errors,
 )
@@ -48,7 +46,6 @@ from deltafuse.core.test_reports import (
     wants_junit_flag,
     worker_junit_path,
 )
-from deltafuse.core.leash import git_dirty_paths, is_exempt_path, LeashError
 
 AUTHENTIC_RED_CATEGORY = "behavioral-mismatch"
 OWN_CODE_RED_CATEGORY = "test-own-error"
@@ -284,29 +281,6 @@ def _launch(
         return 124, out or b"", err or b"", True
 
 
-def _contract_errors_now(change_path: Path, phase: str, dest: Path, route: str) -> list[str]:
-    """The gate's changed_paths check on this record, now rather than at the gate.
-
-    Fuse-Back shopkit (2026-10-08): evidence said "authentic" and the `declared` gate refused the
-    record a step later, when it could no longer be retaken.
-    """
-    if phase not in CONTRACT_GATES:
-        return []
-    contract = CONTRACT_GATES[phase][0]
-    # Selected by file, not by the message text: the forbidden_paths and docs/ops messages name
-    # the record without a colon after it, and a text filter dropped both at record time.
-    return [
-        msg + (
-            " - the specification changed after the `specified` gate accepted it, and "
-            f"{contract.capitalize()} does not write the specification"
-            if "'docs/spec/" in msg else ""
-        )
-        for msg in _validate_evidence_changed_paths_contract(
-            change_path, phase, route=route, only_file=dest.name
-        )
-    ]
-
-
 def _sanitize_command(argv: list[str]) -> str:
     try:
         return shlex.join(argv)
@@ -477,41 +451,16 @@ def write_stamped_evidence(
 
 
 def _core_computed_changed_paths(repo_root: Path, change_path: Path | None = None) -> list[str]:
-    """Core-derived dirty paths the Worker is accountable for.
-
-    Worker lists are an expected subset of this set, so it must hold only the
-    Worker's own changes. q0 run 20260921T081038Z: the raw git diff also held
-    the Core's journals (`.deltafuse/**`), interpreter caches (`__pycache__`)
-    and the evidence file this very command had just written, and the Worker
-    was told to list them - the same class of defect the leash had.
-    """
-    try:
-        paths = git_dirty_paths(repo_root)
-    except LeashError:
-        # No git repository (bench sandbox, fresh install): nothing to derive.
+    """The product paths the Worker is accountable for in this step (3.4 П2, section 6.3): the paths of
+    the Change's own write set whose content differs between the step's boundary record (its last
+    `gate`, or a `decide` that voided gates) and the disk now - the manifests, not git. A test committed
+    mid-Declare is still the step's (`git diff HEAD` lost it), Specify's accepted specification is not,
+    and the Change's own bookkeeping never is."""
+    if change_path is None:
         return []
-    accepted: set[str] = set()
-    if change_path is not None:
-        # Specify's output, uncommitted and untouched since the `specified` gate accepted it,
-        # is not this phase's change (core/spec_acceptance.py; Fuse-Back shopkit 2026-10-08).
-        from deltafuse.core.spec_acceptance import unchanged_since_specified
+    from deltafuse.core.writeset import phase_changed_paths
 
-        accepted = unchanged_since_specified(repo_root, change_path)
-    out: list[str] = []
-    for raw in paths:
-        rel = posix_relpath(raw)
-        parts = rel.split("/")
-        if is_exempt_path(rel):
-            continue  # .deltafuse/**, interpreter caches, the other leash exemptions
-        if rel in accepted:
-            continue
-        if parts[:2] == ["docs", "changes"]:
-            # The Change's own bookkeeping, not a product change: its evidence
-            # (written by this command), task files `state` rewrites, coverage.
-            # q0 run M03 20260921T215701Z asked the Worker to list them.
-            continue
-        out.append(raw)
-    return out
+    return phase_changed_paths(repo_root, change_path)
 
 def _task_status(change_path: Path, task: str) -> tuple[str, None] | None:
     """(the task's canonical id, None); None when the task is unknown or unreadable, which is
@@ -728,14 +677,12 @@ def _run_evidence(
         _refuse_red_over_a_siblings_oracle(change_path, str(task), repo_root)
     change_id = _load_change_id(change_path)
     route, route_errs = load_change_route(change_path)
-    rel_paths = _posix_paths(changed_paths or [])
-    if not rel_paths:
-        # The Core computes the changed set from git anyway and refused a list
-        # that missed any of it; with no list it records its own (roadmap item
-        # 4: box B -> box A). A list the Worker gives is still checked.
-        # Verification too: it recorded none and then refused itself for not
-        # listing the dirty set (audit 2026-11-16, df-gates #10).
-        rel_paths = _posix_paths(_core_computed_changed_paths(repo_root, change_path))
+    # 3.4 П2 (section 6.3): the Core computes the changed set from the manifests - the paths of the
+    # Change's own write set changed since the step began. A path the Worker names on top is kept (a
+    # file it wants read as the task's); nothing it leaves out is lost, so a short list is no error.
+    rel_paths = list(dict.fromkeys(
+        _posix_paths(_core_computed_changed_paths(repo_root, change_path)) + _posix_paths(changed_paths or [])
+    ))
 
     _as_text = decode_output
 
@@ -940,17 +887,7 @@ def _run_evidence(
     report_less = report_less_runner_error(argv, route=route, product_root=repo_root)
     if report_less:
         errors.append(f"evidence: {report_less}")
-    computed = _core_computed_changed_paths(repo_root, change_path)
-    if computed:
-        worker_paths = set(rel_paths)
-        missing = sorted(p for p in computed if p not in worker_paths)
-        if missing:
-            errors.append(
-                "evidence: changed_paths must include the Core-computed dirty set; "
-                f"missing {missing}"
-            )
     errors.extend(private_errors)
-    errors.extend(_contract_errors_now(change_path, phase, dest, route))
     if phase == "red" and route == "code" and result == "blocked" and red_why:
         errors.append(f"Red is not authentic: {red_why}")
     if phase == "red" and route == "code" and result == "expected-failure":
