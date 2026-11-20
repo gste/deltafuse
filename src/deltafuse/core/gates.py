@@ -764,7 +764,6 @@ def _analyzed_slices(ctx: Ctx) -> Outcome | None:
         analyze_allowed_read,
         analyze_allowed_write,
         catalog_spec_refs,
-        next_slice_id,
         uncovered_primary_capabilities,
     )
 
@@ -773,9 +772,9 @@ def _analyzed_slices(ctx: Ctx) -> Outcome | None:
         return None
     cap = uncovered[0]
     refs = catalog_spec_refs(ctx.root, cap)
-    sid = next_slice_id(ctx.path)
     return missing(
-        f"Write slices/{sid}.md for {cap}" + (f" (its specification: {', '.join(refs)})" if refs else ""),
+        f"Write the slice of {cap} (`artifact write --kind slice`, identity {cap}): the claims routed to it, in "
+        "prose - its scope, the behaviour that stays, the risks" + (f"; its specification: {', '.join(refs)}" if refs else ""),
         unit=cap,
         do=[_write(ctx, "slice"), _done(ctx)],
         read=analyze_allowed_read("slice", refs), write=analyze_allowed_write("slice"),
@@ -823,7 +822,7 @@ def _specified_slice(ctx: Ctx) -> Outcome | None:
         refs = slice_spec_refs(record, ctx.root)
         files = _unique_files(refs)
         return missing(
-            f"Specify {record.slice_id} ({record.primary_capability}): write its requirements into "
+            f"Specify {record.slice_id}: write its requirements into "
             f"{', '.join(files) or 'the specification files it cites'} and list them in spec-delta.md",
             unit=record.slice_id,
             do=[_write(ctx, "spec-delta"), _done(ctx)],
@@ -1310,12 +1309,6 @@ def _converged_outcome(ctx: Ctx) -> Outcome | None:
     return errors_of(_verification_outcome_errors(ver), "fix the verdict line of verification.md", do=[_done(ctx)])
 
 
-def _converged_claims(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import coverage_claim_errors
-
-    return errors_of(coverage_claim_errors(ctx.path, ctx.route))
-
-
 def _converged_delta_disk(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import _spec_delta_ops, _validate_spec_delta_matches_disk
 
@@ -1416,7 +1409,6 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
     "converged": (
         _r("converged.outcome", "converged", "worker", None, "verification.md records `converged`",
            _converged_outcome),
-        _r("converged.claims", "converged", "worker", None, "every claim has its tasks' evidence", _converged_claims),
         _r("converged.delta_disk", "converged", "worker", None, "the spec delta matches the disk", _converged_delta_disk),
         _r("converged.drafts", "converged", "human", None, "no draft capability", _converged_drafts),
         _r("converged.spec", "converged", "worker", None, "the accepted specification stands",

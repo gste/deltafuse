@@ -33,7 +33,7 @@ def _other(root: Path) -> Path:
     builder = (
         MockChangeBuilder(root, change_id="CHG-901", title="The other Change")
         .step_intake().step_analyze().step_specify()
-        .step_decompose([{"id": "TASK-001", "slice": "SLICE-01", "depends_on": [],
+        .step_decompose([{"id": "TASK-001", "slice": "system.core", "depends_on": [],
                           "allowed_paths": ["src/calc.py", "tests/test_task_002.py"]}])
     )
     return builder.change_dir

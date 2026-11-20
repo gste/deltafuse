@@ -94,7 +94,7 @@ def routing_primary_capabilities(change_path: Path | str) -> list[str]:
 
 
 def slice_primary_capabilities(change_path: Path | str) -> dict[str, str]:
-    """Map SLICE-NN -> primary_capability for readable slice files."""
+    """Slice id (its capability) -> its capability, for the slices written."""
     return {row.slice_id: row.primary_capability for row in load_slice_records(change_path)}
 
 
@@ -105,16 +105,6 @@ def covered_primary_capabilities(change_path: Path | str) -> set[str]:
 def uncovered_primary_capabilities(change_path: Path | str) -> list[str]:
     covered = covered_primary_capabilities(change_path)
     return [cap for cap in routing_primary_capabilities(change_path) if cap not in covered]
-
-
-def next_slice_id(change_path: Path | str) -> str:
-    existing = set(slice_primary_capabilities(change_path))
-    n = 1
-    while True:
-        candidate = f"SLICE-{n:02d}"
-        if candidate not in existing:
-            return candidate
-        n += 1
 
 
 def catalog_spec_refs(product_root: Path | str, capability: str) -> list[str]:
@@ -165,44 +155,22 @@ def routing_claim_capabilities(change_path: Path | str) -> dict[str, str]:
 
 
 def load_slice_records(change_path: Path | str) -> list[SliceRecord]:
+    """The slices written so far: one per primary capability, named by it (3.4 П10). Its claims are the
+    claims routing.yaml routes to the capability - a group cannot drift from the routing."""
+    from deltafuse.core.model import slice_claims
+
+    change_path = Path(change_path)
     records: list[SliceRecord] = []
-    for _, meta in iter_frontmatter(Path(change_path) / "slices"):
-        slice_id = meta.get("id")
-        cap = meta.get("primary_capability")
-        if not isinstance(slice_id, str) or not isinstance(cap, str) or not cap:
+    for _, meta in iter_frontmatter(change_path / "slices"):
+        cap = meta.get("id")
+        if not isinstance(cap, str) or not cap:
             continue
-        raw_claims = meta.get("claims") or []
-        claims = tuple(c for c in raw_claims if isinstance(c, str)) if isinstance(raw_claims, list) else ()
         raw_refs = meta.get("spec_refs") or []
         refs = tuple(r for r in raw_refs if isinstance(r, str)) if isinstance(raw_refs, list) else ()
-        records.append(
-            SliceRecord(
-                slice_id=slice_id,
-                primary_capability=cap,
-                claims=claims,
-                spec_refs=refs,
-            )
-        )
+        records.append(SliceRecord(slice_id=cap, primary_capability=cap,
+                                   claims=tuple(slice_claims(change_path, cap)), spec_refs=refs))
     records.sort(key=lambda row: row.slice_id)
     return records
-
-
-def _assign_slice(
-    claim_id: str,
-    routing_cap: str | None,
-    slices: list[SliceRecord],
-) -> SliceRecord | None:
-    listed = [row for row in slices if claim_id in row.claims]
-    if listed:
-        # A claim two slices list goes where routing sends it (a gap pass routes it on and may leave
-        # the old slice's list as it was).
-        routed = [row for row in listed if routing_cap and row.primary_capability == routing_cap]
-        return min(routed or listed, key=lambda row: row.slice_id)
-    if routing_cap:
-        same = [row for row in slices if row.primary_capability == routing_cap]
-        if same:
-            return min(same, key=lambda row: row.slice_id)
-    return None
 
 
 def _change_id(change_path: Path) -> str:
@@ -228,32 +196,6 @@ def _slice_tasks(change_path: Path) -> dict[str, list[str]]:
     for ids in out.values():
         ids.sort()
     return out
-
-
-# A task's computed state (core/gates.py) as the lifecycle step its claim has reached. A
-# superseded task's behaviour is already there (its Red passed on unchanged code); a blocked one is
-# still being implemented.
-_CLAIM_STEP_OF_TASK = {
-    "pending": "decomposed",
-    "declared": "declared",
-    "blocked": "implementing",
-    "implemented": "implemented",
-    "superseded": "implemented",
-}
-_CLAIM_STEPS = ("decomposed", "declaring", "declared", "implementing", "implemented", "verified")
-# Outcomes the Core records for a claim that tasks do not express.
-_CLAIM_TERMINAL = frozenset({"rejected", "not-reproduced"})
-
-
-def _claim_status(task_ids: list[str], statuses: dict[str, str]) -> str:
-    """The least advanced step among the claim's tasks; `pending` when it has none.
-
-    Audit 2026-11-16 (df-evidence #12): the status was never derived and stayed `pending`.
-    """
-    steps = [_CLAIM_STEP_OF_TASK.get(statuses.get(tid, ""), "decomposed") for tid in task_ids]
-    if not steps:
-        return "pending"
-    return min(steps, key=_CLAIM_STEPS.index)
 
 
 def _derived_evidence(change_path: Path, task_ids: list[str]) -> dict[str, str]:
@@ -355,15 +297,10 @@ def build_coverage_document(change_path: Path | str) -> dict[str, Any]:
     if not req_claims:
         raise CoverageError("request.md has no claims")
 
-    slices = load_slice_records(path)
+    slices = {row.slice_id: row for row in load_slice_records(path)}
     caps = routing_claim_capabilities(path)
-    existing = _load_yaml_mapping(path / "coverage.yaml") or {}
-    existing_claims = existing.get("claims") if isinstance(existing.get("claims"), dict) else {}
-    slice_ids = {row.slice_id for row in slices}
     slice_tasks = _slice_tasks(path)
-    from deltafuse.core.gates import task_states
-
-    task_statuses = task_states(path)
+    product_root = None
 
     # P12 (workflow.trace_claims: warn, default off): costs one config read and, only when
     # asked for, a scan of each claim's own test files. `off` changes nothing below.
@@ -376,37 +313,20 @@ def build_coverage_document(change_path: Path | str) -> dict[str, Any]:
     claims_out: dict[str, Any] = {}
     unmapped: list[str] = []
     for cid in req_claims:
-        prev = existing_claims.get(cid) if isinstance(existing_claims.get(cid), dict) else {}
-        record: SliceRecord | None = _assign_slice(cid, caps.get(cid), slices)
-        prev_slice = prev.get("slice") if isinstance(prev, dict) else None
-        if record is None and isinstance(prev_slice, str) and prev_slice in slice_ids:
-            record = next(row for row in slices if row.slice_id == prev_slice)
+        # 3.4 П10: a claim's slice is the group of its primary capability; tasks, evidence derive from it
+        # every time and nothing is kept from the file (no status: the state is folded from the records).
+        record = slices.get(caps.get(cid) or "")
         if record is None:
             unmapped.append(cid)
             continue
-        if prev_slice != record.slice_id:
-            # Routed to another slice (a tasks-missing gap pass, 2026-10-27): the old slice's
-            # spec_refs, tasks and evidence are not this claim's any more.
-            prev = {}
-        prev_refs = prev.get("spec_refs") if isinstance(prev, dict) else None
-        if isinstance(prev_refs, list) and any(isinstance(item, str) for item in prev_refs):
-            spec_refs = [item for item in prev_refs if isinstance(item, str)]
-        else:
-            spec_refs = list(record.spec_refs)
-        # Tasks, evidence and status are derived every time, never kept from the file: a task
-        # added later was never listed, a cancelled one kept covering the claim, and a hand-written
-        # link to another task's evidence covered a claim with no task at all (audit 2026-11-16,
-        # df-evidence #12, df-gates #3).
+        if product_root is None:
+            product_root = find_repo_root(path)
         tasks = list(slice_tasks.get(record.slice_id, []))
-        evidence = _derived_evidence(path, tasks)
-        prev_status = prev.get("status") if isinstance(prev, dict) else None
-        status = prev_status if prev_status in _CLAIM_TERMINAL else _claim_status(tasks, task_statuses)
         claims_out[cid] = {
             "slice": record.slice_id,
             "tasks": tasks,
-            "spec_refs": spec_refs,
-            "evidence": evidence,
-            "status": status,
+            "spec_refs": list(record.spec_refs) or catalog_spec_refs(product_root, record.slice_id),
+            "evidence": _derived_evidence(path, tasks),
         }
         if trace_repo_root is not None:
             claims_out[cid]["tests"] = _claim_covering_tests(path, trace_repo_root, tasks, cid)

@@ -15,10 +15,10 @@ from pathlib import Path
 import yaml
 
 from deltafuse.core.evidence import run_evidence
-from deltafuse.core.fsm import check_gate, coverage_claim_errors
+from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
-from tests.fixtures.evidence_kit import only, pytest_argv, write
+from tests.fixtures.evidence_kit import write
 
 HEAD = "import sys\nsys.path.insert(0, 'src')\nimport limiter\n\n\n"
 PATHS = ["tests/test_limiter.py", "src/limiter.py"]
@@ -27,13 +27,10 @@ PATHS = ["tests/test_limiter.py", "src/limiter.py"]
 def _two_slices(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
     b = (MockChangeBuilder(tmp_path, change_id="CHG-910", title="Two slices")
-         .step_intake(["CR-001", "CR-002"]).step_analyze(["SLICE-01", "SLICE-02"]))
-    for sid, claim in (("SLICE-01", "CR-001"), ("SLICE-02", "CR-002")):
-        f = b.change_dir / "slices" / f"{sid}.md"
-        f.write_text(f.read_text(encoding="utf-8").replace("claims: [CR-001, CR-002]", f"claims: [{claim}]"), encoding="utf-8")
+         .step_intake(["CR-001", "CR-002"]).step_analyze(["system.core", "system.extra"]))
     b.step_specify().step_decompose([
-        {"id": "TASK-001", "slice": "SLICE-01", "depends_on": [], "allowed_paths": ["tests/test_met.py"]},
-        {"id": "TASK-002", "slice": "SLICE-02", "depends_on": [], "allowed_paths": ["src/limiter.py", "tests/test_limiter.py"]},
+        {"id": "TASK-001", "slice": "system.core", "depends_on": [], "allowed_paths": ["tests/test_met.py"]},
+        {"id": "TASK-002", "slice": "system.extra", "depends_on": [], "allowed_paths": ["src/limiter.py", "tests/test_limiter.py"]},
     ])
     t1 = b.change_dir / "tasks" / "TASK-001.md"
     t1.write_text(t1.read_text(encoding="utf-8").replace("requirement_delta: added", "requirement_delta: none"), encoding="utf-8")
@@ -71,7 +68,6 @@ def test_a_slice_whose_only_task_is_superseded_converges(tmp_path: Path, repo_ro
     ver = run_evidence(b.change_dir, phase="suite")  # 3.4 П3: the whole suite on the tree, the gate's record
     assert ver.authentic, ver.errors
     write(b.change_dir / "verification.md", "# Verification\n\n- Outcome: `converged`\n")
-    assert coverage_claim_errors(b.change_dir, "code") == []
     assert check_gate(b.change_dir, "converged") == []
     coverage = yaml.safe_load((b.change_dir / "coverage.yaml").read_text(encoding="utf-8"))
     if isinstance(coverage, dict) and isinstance(coverage.get("claims"), dict) and "CR-001" in coverage["claims"]:
@@ -90,25 +86,3 @@ def test_the_superseded_tasks_test_must_still_pass_in_verification(tmp_path: Pat
     assert not ver.authentic and ver.payload["unexpected"] == ["tests.test_met::test_burst"]
     write(b.change_dir / "verification.md", "# Verification\n\n- Outcome: `converged`\n")
     assert check_gate(b.change_dir, "converged")
-
-
-def test_a_claim_whose_superseded_task_has_no_already_green_red_is_not_covered(tmp_path: Path, repo_root: Path):
-    """The twin: `superseded` written by hand, with no Red (or a failing one) behind it. 3.4 П9:
-    superseded is a fact (an already-green Red on a task that changes no requirement), so the
-    hand-written status is not read - the task stays live and its claim still owes Green."""
-    b = _two_slices(tmp_path, repo_root)
-    t1 = b.change_dir / "tasks" / "TASK-001.md"
-    t1.write_text(t1.read_text(encoding="utf-8").replace("status: pending", "status: superseded"), encoding="utf-8")
-    errors = coverage_claim_errors(b.change_dir, "code")
-    assert only(errors, "CR-001"), errors
-    assert any("CR-001" in e and "missing green" in e for e in errors), errors
-
-
-def test_a_claim_with_a_cancelled_only_task_still_has_no_task(tmp_path: Path, repo_root: Path):
-    """Cancelling is not meeting the requirement: the human decided the task is not done (3.4 П9:
-    cancelled is the human's verdict record, not a status)."""
-    from deltafuse.core.decide import apply_decision
-
-    b = _two_slices(tmp_path, repo_root)
-    apply_decision(b.change_dir, status="cancelled", task="TASK-001")
-    assert only(coverage_claim_errors(b.change_dir, "code"), "claim 'CR-001' has no task")

@@ -207,8 +207,8 @@ def test_the_writer_accepts_a_slice_citing_the_spec_a_draft_promises(product: Pa
             self.valid = not self.diagnostics
 
     def refs(*spec_refs: str):
-        return Result(reference_problems("slice", change_dir, product, "SLICE-01", {
-            "id": "SLICE-01", "change": "CHG-201", "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
+        return Result(reference_problems("slice", change_dir, product, "system.core", {
+            "id": "system.core", "change": "CHG-201", "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
             "spec_refs": list(spec_refs), "depends_on": [],
         }))
 
@@ -267,11 +267,13 @@ def test_proposing_does_not_wait_on_a_capability_only_the_human_can_accept(
         claim["primary_capability"] = "monitoring.usage_stats"
     routing_file.write_text(yaml.safe_dump(routing), encoding="utf-8")
     ref = "docs/spec/monitoring/usage_stats.md#REQ-MON-01"
-    slice_file = builder.change_dir / "slices" / "SLICE-01.md"
-    meta, body = parse_frontmatter(slice_file.read_text(encoding="utf-8"))
-    meta["primary_capability"] = "monitoring.usage_stats"
+    # 3.4 П10: a slice is named by its capability, so the rerouted claims make the draft's slice.
+    old_slice = builder.change_dir / "slices" / "system.core.md"
+    meta, body = parse_frontmatter(old_slice.read_text(encoding="utf-8"))
+    old_slice.unlink()
+    meta["id"] = "monitoring.usage_stats"
     meta["spec_refs"] = [ref]
-    slice_file.write_text(
+    (builder.change_dir / "slices" / "monitoring.usage_stats.md").write_text(
         f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8"
     )
     spec_dir = tmp_path / "docs" / "spec" / "monitoring"

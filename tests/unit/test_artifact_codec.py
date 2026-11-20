@@ -41,7 +41,7 @@ def test_canonical_key_ordering():
         "title": "Add auth handler",
         "status": "pending",
         "change": "CHG-001",
-        "slice": "SLICE-01",
+        "slice": "system.core",
         }
     encoded = strict_encode_yaml(data, kind="task")
     lines = [line.split(":")[0].strip() for line in encoded.splitlines() if ":" in line and not line.startswith(" ")]
@@ -68,6 +68,6 @@ def test_the_writer_writes_frontmatter_then_the_body():
     from deltafuse.core.model import KINDS
     from deltafuse.core.writer import serialize
 
-    meta = {"id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01"}
+    meta = {"id": "TASK-001", "change": "CHG-001", "slice": "system.core"}
     out = serialize(KINDS["task"], meta, "## Heading\n\nBody paragraph 1.\n\n\n")
     assert out.startswith("---\nid: TASK-001\n") and out.endswith("---\n\n## Heading\n\nBody paragraph 1.\n")

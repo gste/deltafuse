@@ -54,7 +54,7 @@ def _spec_proposed(root: Path) -> None:
         "removed: []\n---\n\n# Spec Delta\n",
         encoding="utf-8",
     )
-    record(builder.change_dir, "CHG-304", "done", {"step": "specify", "unit": "SLICE-01"})
+    record(builder.change_dir, "CHG-304", "done", {"step": "specify", "unit": "system.core"})
 
 
 def _decision(root: Path) -> None:

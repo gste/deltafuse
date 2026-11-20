@@ -45,7 +45,7 @@ def test_next_specify_pass_names_first_slice(tmp_path: Path, repo_root: Path):
     answer = _specify_answer(builder.change_dir)
     assert answer is not None
     assert answer.id == "specified.slice"
-    assert answer.outcome.unit == "SLICE-01"
+    assert answer.outcome.unit == "system.core"
     assert "system.core" in answer.outcome.instruction
     assert "docs/spec/core.md" in answer.outcome.read
     assert "docs/spec/core.md" in answer.outcome.write
@@ -58,18 +58,18 @@ def test_next_specify_pass_second_slice_then_close(tmp_path: Path, repo_root: Pa
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-071", title="Specify two slices")
-        .step_intake()
-        .step_analyze(slices=["SLICE-01", "SLICE-02"])
+        .step_intake(claims=["CR-001", "CR-002"])
+        .step_analyze(slices=["system.core", "system.extra"])
     )
     builder._core_advance("analyzed")
     answer = _specify_answer(builder.change_dir)
-    assert (answer.id, answer.outcome.unit) == ("specified.slice", "SLICE-01")
+    assert (answer.id, answer.outcome.unit) == ("specified.slice", "system.core")
 
-    _specified(builder, "SLICE-01")
+    _specified(builder, "system.core")
     answer = _specify_answer(builder.change_dir)
-    assert (answer.id, answer.outcome.unit) == ("specified.slice", "SLICE-02")
+    assert (answer.id, answer.outcome.unit) == ("specified.slice", "system.extra")
 
-    _specified(builder, "SLICE-02")
+    _specified(builder, "system.extra")
     answer = _specify_answer(builder.change_dir)
     # Every slice specified: what is left is the delta's own checks (no spec-delta.md yet here).
     assert answer.id == "specified.delta" and answer.outcome.unit is None
@@ -89,7 +89,7 @@ def test_next_after_analyze_selects_specify_slice(tmp_path: Path, repo_root: Pat
     data, code = next_payload(tmp_path)
     assert exit_code(data) == 0
     assert data["skill"] == "specify"
-    assert data["requirement"] == {"id": "specified.slice", "owner": "worker", "unit": "SLICE-01"}
+    assert data["requirement"] == {"id": "specified.slice", "owner": "worker", "unit": "system.core"}
     assert "system.core" in data["instruction"] and "docs/spec/core.md" in data["instruction"]
     assert "docs/spec/core.md" in data["read"]
     assert "docs/spec/**" not in data["read"]
@@ -106,7 +106,7 @@ def test_next_specify_json_omits_spec_tree(tmp_path: Path, repo_root: Path, caps
     assert ret == 0
     data = json.loads(out)
     assert data["skill"] == "specify"
-    assert data["requirement"]["id"] == "specified.slice" and data["requirement"]["unit"] == "SLICE-01"
+    assert data["requirement"]["id"] == "specified.slice" and data["requirement"]["unit"] == "system.core"
     assert "docs/spec/**" not in data["read"]
     assert "docs/spec/core.md" in data["read"]
     assert "docs/spec/**" not in data["write"]
@@ -118,15 +118,15 @@ def test_next_specify_close_when_slices_specified(tmp_path: Path, repo_root: Pat
     """Every slice's Specify recorded (its `done` bit - a status set by hand in the slice file is no
     bit), and no spec delta: the machine checks name it."""
     builder = _analyzed(tmp_path, repo_root, "CHG-074", "Specify close")
-    _set_slice_status(builder.change_dir, "SLICE-01", "specified")
+    _set_slice_status(builder.change_dir, "system.core", "specified")
     data, _ = next_payload(tmp_path)
     # 3.4 П9: a slice holds no status; one set by hand is a schema error and records nothing.
     assert data["requirement"]["id"] == "open.package"
     assert any("'status' was unexpected" in e for e in data["errors"]), data["errors"]
-    _set_slice_status(builder.change_dir, "SLICE-01", None)
+    _set_slice_status(builder.change_dir, "system.core", None)
     data, _ = next_payload(tmp_path)
     assert data["requirement"]["id"] == "specified.slice"
-    builder.done_bit("specify", "SLICE-01")
+    builder.done_bit("specify", "system.core")
     data, _ = next_payload(tmp_path)
     assert data["skill"] == "specify"
     assert data["requirement"]["id"] == "specified.delta"
@@ -138,7 +138,7 @@ def test_next_human_specify_slice_skips_specified_gate(tmp_path: Path, repo_root
     ret = main(["next", str(builder.change_dir), "--human"])
     out, _ = capsys.readouterr()
     assert ret == 0
-    assert "requirement: specified.slice (worker) unit SLICE-01" in out
+    assert "requirement: specified.slice (worker) unit system.core" in out
     assert "advance" not in out and "deltafuse done" in out
     assert "read: docs/spec/**" not in out
     assert "docs/spec/core.md" in out

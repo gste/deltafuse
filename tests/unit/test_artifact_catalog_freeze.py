@@ -67,7 +67,7 @@ def test_injected_schema_version_rejected_by_closed_nested_schemas(registry: Sch
     valid_task = {
         "id": "TASK-001",
         "change": "CHG-001",
-        "slice": "SLICE-01",
+        "slice": "system.core",
         "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",

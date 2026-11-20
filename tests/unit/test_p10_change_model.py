@@ -56,21 +56,17 @@ def routing(caps: dict[str, str]) -> dict[str, Any]:
     return {"identity": "routing", "fields": {"claims": {cid: {"primary_capability": cap} for cid, cap in caps.items()}}}
 
 
-def a_slice(sid: str, cap: str, claims: list[str], refs: list[str]) -> dict[str, Any]:
-    return {"identity": sid, "fields": {"primary_capability": cap, "claims": claims,
-                                        "spec_refs": refs}, "body": "Scope."}
+def a_slice(cap: str, refs: list[str]) -> dict[str, Any]:
+    """A slice is named by its capability; its claims are the Core's (3.4 П10 step 7)."""
+    return {"identity": cap, "fields": {"spec_refs": refs}, "body": "Scope."}
 
 
 def analyze(d: Driver, caps: dict[str, str]) -> None:
     """Analyze: the routing, one slice per primary capability, `done` records `analyzed`."""
     code, out = write(d, "routing", routing(caps))
     assert code == 0, out
-    by_cap: dict[str, list[str]] = {}
-    for cid, cap in caps.items():
-        by_cap.setdefault(cap, []).append(cid)
-    for n, (cap, claims) in enumerate(sorted(by_cap.items()), 1):
-        spec = f"docs/spec/{cap.split('.', 1)[1]}.md"
-        code, out = write(d, "slice", a_slice(f"SLICE-{n:02d}", cap, claims, [spec]))
+    for cap in sorted(set(caps.values())):
+        code, out = write(d, "slice", a_slice(cap, [f"docs/spec/{cap.split('.', 1)[1]}.md"]))
         assert code == 0, out
     code, data = d.done()
     assert code == 0 and "gate analyzed" in (data.get("recorded") or []), data
@@ -109,14 +105,21 @@ def test_a_routing_that_leaves_a_claim_unrouted_is_refused(tmp_path: Path):
     assert code != 0 and "CR-002" in out, out
 
 
-def test_a_slice_naming_a_claim_the_request_lacks_is_refused(tmp_path: Path):
+def test_a_slices_claims_are_the_routing_and_cannot_name_another(tmp_path: Path):
+    """3.4 П10 step 7: a slice is the group of its capability's claims - the Core writes them; CR-777 (or
+    any list from the Worker) is refused, and a slice of a capability no claim is routed to as well."""
     d = fresh(tmp_path)
     intake(d, "adds", "never negative")
     code, out = write(d, "routing", routing({"CR-001": "system.core", "CR-002": "system.core"}))
     assert code == 0, out
-    code, out = write(d, "slice", a_slice("SLICE-01", "system.core", ["CR-001", "CR-002", "CR-777"],
-                                          ["docs/spec/core.md"]))
-    assert code != 0 and "CR-777" in out, out
+    code, out = write(d, "slice", {"identity": "system.core", "fields": {"claims": ["CR-001", "CR-777"]}})
+    assert code != 0 and "/claims" in out, out
+    code, out = write(d, "slice", a_slice("system.other", ["docs/spec/core.md"]))
+    assert code != 0 and "system.other" in out, out
+    code, out = write(d, "slice", a_slice("system.core", ["docs/spec/core.md"]))
+    assert code == 0, out
+    meta = yaml.safe_load((d.change / "slices" / "system.core.md").read_text(encoding="utf-8").split("---")[1])
+    assert meta["claims"] == ["CR-001", "CR-002"], meta
 
 
 def test_routing_and_slices_are_fixed_once_analyzed_is_recorded(tmp_path: Path):
@@ -128,9 +131,9 @@ def test_routing_and_slices_are_fixed_once_analyzed_is_recorded(tmp_path: Path):
         "CR-001": {"primary_capability": "system.core", "related_capabilities": ["system.core"]}}}})
     assert code != 0 and "analyzed" in out and "--gap" in out, out  # names the human's way back
     assert (d.change / "routing.yaml").read_bytes() == before
-    code, out = write(d, "slice", a_slice("SLICE-02", "system.core", ["CR-001"], ["docs/spec/core.md"]))
+    code, out = write(d, "slice", {"identity": "system.core", "fields": {}, "body": "Another scope."})
     assert code != 0 and "analyzed" in out, out
-    assert sorted(p.name for p in (d.change / "slices").iterdir()) == ["SLICE-01.md"]
+    assert sorted(p.name for p in (d.change / "slices").iterdir()) == ["system.core.md"]
 
 
 def _two_capabilities(d: Driver) -> None:
@@ -162,7 +165,7 @@ def test_the_ownership_refusal_is_not_bypassed_by_a_routing_rewrite(tmp_path: Pa
     assert code == 0, out
     d.commit("accept")
     code, out = write(d, "task", {"identity": "TASK-001", "fields": {
-        "slice": "SLICE-01", "title": "t", "depends_on": [], "requirement_delta": "added",
+        "slice": "system.core", "title": "t", "depends_on": [], "requirement_delta": "added",
         "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/other/x.py", "tests/test_t1.py"]}, "body": "t"})
     assert code == 0, out
     code, data = d.done()

@@ -32,7 +32,7 @@ def _product(tmp_path: Path, *, roots: dict[str, list[str]] | None = None, prima
 
 
 def _task(change: Path, tid: str, allowed: list[str]) -> None:
-    meta = {"id": tid, "slice": "SLICE-01", "allowed_paths": allowed}
+    meta = {"id": tid, "slice": "system.core", "allowed_paths": allowed}
     (change / "tasks" / f"{tid}.md").write_text("---\n" + yaml.safe_dump(meta) + "---\n\nTask.\n", encoding="utf-8")
 
 

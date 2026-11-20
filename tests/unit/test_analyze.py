@@ -25,31 +25,19 @@ def _routing(change_dir: Path, change_id: str, claims: dict[str, str]) -> None:
     (change_dir / "routing.yaml").write_text(yaml.safe_dump(payload), encoding="utf-8")
 
 
-def _slice(
-    change_dir: Path,
-    change_id: str,
-    slice_id: str,
-    capability: str,
-    claims: list[str],
-    spec_refs: list[str] | None = None,
-) -> None:
-    slices = change_dir / "slices"
+def _slice(builder: MockChangeBuilder, capability: str, spec_refs: list[str] | None = None) -> None:
+    """The slice of a capability as the Writer writes it (3.4 П10): named by the capability, its claims
+    the ones routing.yaml routes to it, and the `write` record that vouches for the file."""
+    from deltafuse.core.model import slice_claims
+
+    slices = builder.change_dir / "slices"
     slices.mkdir(parents=True, exist_ok=True)
-    claims_yaml = "[" + ", ".join(claims) + "]"
-    refs = spec_refs or []
-    refs_yaml = "[" + ", ".join(refs) + "]"
-    (slices / f"{slice_id}.md").write_text(
-        (
-            f"---\n"
-            f"id: {slice_id}\n"
-            f"change: {change_id}\n"
-            f"primary_capability: {capability}\n"
-            f"spec_refs: {refs_yaml}\n"
-            f"claims: {claims_yaml}\n"
-            f"---\n\n# {slice_id}\n"
-        ),
-        encoding="utf-8",
-    )
+    meta = {"id": capability, "change": builder.change_id,
+            "claims": slice_claims(builder.change_dir, capability), "spec_refs": list(spec_refs or [])}
+    (slices / f"{capability}.md").write_text(
+        "---\n" + yaml.safe_dump(meta, sort_keys=False) + f"---\n\n# {capability}\n", encoding="utf-8")
+    if (builder.change_dir / "change.yaml").is_file():
+        builder.vouch("slice", f"slices/{capability}.md")
 
 
 def _analyze_answer(change_dir: Path):
@@ -84,15 +72,15 @@ def test_next_analyze_pass_one_slice_per_capability(tmp_path: Path, repo_root: P
     assert answer is not None
     assert answer.id == "analyzed.slices"
     assert answer.outcome.unit == "billing.invoices"
-    assert "slices/SLICE-01.md" in answer.outcome.instruction
+    assert "identity billing.invoices" in answer.outcome.instruction
     assert "docs/spec/core.md" not in answer.outcome.read
 
-    _slice(builder.change_dir, builder.change_id, "SLICE-01", "billing.invoices", ["CR-001"])
+    _slice(builder, "billing.invoices")
     answer = _analyze_answer(builder.change_dir)
     assert answer is not None
     assert answer.id == "analyzed.slices"
     assert answer.outcome.unit == "system.core"
-    assert "slices/SLICE-02.md" in answer.outcome.instruction
+    assert "identity system.core" in answer.outcome.instruction
     assert "docs/spec/core.md" in answer.outcome.read
 
 
@@ -106,8 +94,8 @@ def test_uncovered_capabilities_ignore_extra_slice(tmp_path: Path, repo_root: Pa
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-053", title="Extra slice").step_intake()
     _routing(builder.change_dir, builder.change_id, {"CR-001": "system.core"})
-    _slice(builder.change_dir, builder.change_id, "SLICE-01", "system.core", ["CR-001"])
-    _slice(builder.change_dir, builder.change_id, "SLICE-02", "system.core", ["CR-001"])
+    _slice(builder, "system.core")
+    _slice(builder, "system.extra")  # a capability no claim is routed to
     assert uncovered_primary_capabilities(builder.change_dir) == []
 
 
@@ -138,40 +126,27 @@ def test_write_coverage_maps_claims_and_preserves_tasks(tmp_path: Path, repo_roo
         builder.change_id,
         {"CR-001": "billing.invoices", "CR-002": "system.core"},
     )
-    _slice(
-        builder.change_dir,
-        builder.change_id,
-        "SLICE-01",
-        "billing.invoices",
-        ["CR-001"],
-    )
-    _slice(
-        builder.change_dir,
-        builder.change_id,
-        "SLICE-02",
-        "system.core",
-        ["CR-002"],
-        spec_refs=["docs/spec/core.md#REQ-01"],
-    )
+    _slice(builder, "billing.invoices")
+    _slice(builder, "system.core", spec_refs=["docs/spec/core.md#REQ-01"])
     dest = write_coverage(builder.change_dir)
     data = yaml.safe_load(dest.read_text(encoding="utf-8"))
     assert data["change"] == "CHG-060"
-    assert data["claims"]["CR-001"]["slice"] == "SLICE-01"
-    assert data["claims"]["CR-002"]["slice"] == "SLICE-02"
+    assert data["claims"]["CR-001"]["slice"] == "billing.invoices"
+    assert data["claims"]["CR-002"]["slice"] == "system.core"
     assert data["claims"]["CR-002"]["spec_refs"] == ["docs/spec/core.md#REQ-01"]
     assert data["claims"]["CR-001"]["tasks"] == []
     assert "schema_version" not in data
     assert check_gate(builder.change_dir, "analyzed") == []
 
+    assert all("status" not in row for row in data["claims"].values())  # 3.4 П10: a claim has no status
+
     data["claims"]["CR-002"]["tasks"] = ["TASK-001"]
-    data["claims"]["CR-002"]["status"] = "decomposed"
     dest.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     write_coverage(builder.change_dir)
     again = yaml.safe_load(dest.read_text(encoding="utf-8"))
-    # Tasks and status are derived from the task files, not kept from a hand edit: there is no
-    # TASK-001 (audit 2026-11-16, df-evidence #12).
+    # Tasks are derived from the task files, not kept from a hand edit: there is no TASK-001
+    # (audit 2026-11-16, df-evidence #12).
     assert again["claims"]["CR-002"]["tasks"] == []
-    assert again["claims"]["CR-002"]["status"] == "pending"
 
 
 def test_write_coverage_follows_a_claim_routed_to_another_slice(tmp_path: Path, repo_root: Path):
@@ -181,19 +156,16 @@ def test_write_coverage_follows_a_claim_routed_to_another_slice(tmp_path: Path, 
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-061", title="Re-routed").step_intake(claims=["CR-001"])
     _routing(builder.change_dir, builder.change_id, {"CR-001": "platform.vocabulary"})
-    _slice(builder.change_dir, builder.change_id, "SLICE-01", "billing.invoices", [],
-           spec_refs=["docs/spec/billing.md#REQ-01"])
-    _slice(builder.change_dir, builder.change_id, "SLICE-03", "platform.vocabulary", ["CR-001"],
-           spec_refs=["docs/spec/vocabulary.md"])
+    _slice(builder, "billing.invoices", spec_refs=["docs/spec/billing.md#REQ-01"])
+    _slice(builder, "platform.vocabulary", spec_refs=["docs/spec/vocabulary.md"])
     dest = write_coverage(builder.change_dir)
-    assert yaml.safe_load(dest.read_text(encoding="utf-8"))["claims"]["CR-001"]["slice"] == "SLICE-03"
+    assert yaml.safe_load(dest.read_text(encoding="utf-8"))["claims"]["CR-001"]["slice"] == "platform.vocabulary"
 
+    # 3.4 П10: a slice's claims are the routing's, so rerouting the claim is all it takes.
     _routing(builder.change_dir, builder.change_id, {"CR-001": "billing.invoices"})
-    _slice(builder.change_dir, builder.change_id, "SLICE-01", "billing.invoices", ["CR-001"],
-           spec_refs=["docs/spec/billing.md#REQ-01"])
     write_coverage(builder.change_dir)
     claim = yaml.safe_load(dest.read_text(encoding="utf-8"))["claims"]["CR-001"]
-    assert claim["slice"] == "SLICE-01"
+    assert claim["slice"] == "billing.invoices"
     assert claim["spec_refs"] == ["docs/spec/billing.md#REQ-01"]
 
 
@@ -212,12 +184,12 @@ def test_write_coverage_finds_tests_when_trace_claims_is_warn(tmp_path: Path, re
         claims=["CR-001"]
     )
     _routing(builder.change_dir, builder.change_id, {"CR-001": "system.core"})
-    _slice(builder.change_dir, builder.change_id, "SLICE-01", "system.core", ["CR-001"])
+    _slice(builder, "system.core")
 
     tasks_dir = builder.change_dir / "tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
     (tasks_dir / "TASK-001.md").write_text(
-        "---\nid: TASK-001\nslice: SLICE-01\nallowed_paths: [tests/test_x.py]\n---\nbody",
+        "---\nid: TASK-001\nslice: system.core\nallowed_paths: [tests/test_x.py]\n---\nbody",
         encoding="utf-8",
     )
     (tmp_path / "tests").mkdir(parents=True, exist_ok=True)
@@ -243,7 +215,7 @@ def test_write_coverage_omits_tests_field_by_default(tmp_path: Path, repo_root: 
         claims=["CR-001"]
     )
     _routing(builder.change_dir, builder.change_id, {"CR-001": "system.core"})
-    _slice(builder.change_dir, builder.change_id, "SLICE-01", "system.core", ["CR-001"])
+    _slice(builder, "system.core")
     dest = write_coverage(builder.change_dir)
     data = yaml.safe_load(dest.read_text(encoding="utf-8"))
     assert "tests" not in data["claims"]["CR-001"]
@@ -269,7 +241,7 @@ def test_claim_trace_warnings_catches_a_claim_on_the_wrong_class(tmp_path: Path,
     (builder.change_dir / "request.md").write_text(request_text(builder.change_id, {
         "CR-006": "`TokenBucketLimiter` must accept `reject_threshold`."}), encoding="utf-8")
     _routing(builder.change_dir, builder.change_id, {"CR-006": "system.core"})
-    _slice(builder.change_dir, builder.change_id, "SLICE-01", "system.core", ["CR-006"])
+    _slice(builder, "system.core")
 
     (tmp_path / "src").mkdir(parents=True, exist_ok=True)
     (tmp_path / "src" / "lim.py").write_text(
@@ -302,7 +274,7 @@ def test_claim_trace_warnings_accepts_a_directly_taken_parameter(tmp_path: Path,
     (builder.change_dir / "request.md").write_text(request_text(builder.change_id, {
         "CR-001": "`TokenBucketLimiter` must accept `penalty_seconds`."}), encoding="utf-8")
     _routing(builder.change_dir, builder.change_id, {"CR-001": "system.core"})
-    _slice(builder.change_dir, builder.change_id, "SLICE-01", "system.core", ["CR-001"])
+    _slice(builder, "system.core")
 
     (tmp_path / "src").mkdir(parents=True, exist_ok=True)
     (tmp_path / "src" / "lim.py").write_text(
@@ -336,14 +308,7 @@ def test_done_writes_coverage_at_the_analyzed_gate_and_does_not_touch_spec(tmp_p
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-062", title="CLI coverage").step_intake()
     _routing(builder.change_dir, builder.change_id, {"CR-001": "system.core"})
-    _slice(
-        builder.change_dir,
-        builder.change_id,
-        "SLICE-01",
-        "system.core",
-        ["CR-001"],
-        spec_refs=["docs/spec/core.md#REQ-01"],
-    )
+    _slice(builder, "system.core", spec_refs=["docs/spec/core.md#REQ-01"])
     spec_before = (tmp_path / "docs" / "spec" / "core.md").read_text(encoding="utf-8")
     change_before = (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
     assert not (builder.change_dir / "coverage.yaml").is_file()

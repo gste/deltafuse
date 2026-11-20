@@ -234,26 +234,11 @@ class Kind:
 # --- the kinds of today ----------------------------------------------------------------------------
 
 _STRINGS = ListOf(Text())
-_SLICE_ID = r"^SLICE-[0-9]{2,}$"
+_SLICE_ID = r"^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$"  # a slice is named by its capability
 _TASK_ID = r"^TASK-[0-9]{3,}$"
 
-_DELTA_DEFS = {
-    "operation": {"enum": ["none", "add", "modify", "remove", "mixed", "derive", "propose", "supersede", "record"]},
-    "projection": {"type": "object", "required": ["operation"], "properties": {
-        "operation": {"$ref": "#/$defs/operation"}, "refs": {"type": "array", "items": {"type": "string"}}}},
-    "delta": {"type": "object", "additionalProperties": False, "required": [
-        "id", "slice", "kind", "summary", "specification", "catalog", "decisions", "tasks", "tests",
-        "implementation", "evidence"], "properties": {
-        "id": {"type": "string", "pattern": "^DELTA-[0-9]{2,}$"},
-        "slice": {"type": "string", "pattern": _SLICE_ID},
-        "kind": {"enum": ["requirements", "conformance", "structural", "operational", "mixed"]},
-        "summary": {"type": "string"},
-        **{name: {"$ref": "#/$defs/projection"} for name in (
-            "specification", "catalog", "decisions", "tasks", "tests", "implementation", "evidence")}}},
-}
-
 CHANGE = Kind(
-    "change", "change.yaml", SINGLE, "analyzed", title="DeltaFuse Change", description=None, defs=_DELTA_DEFS,
+    "change", "change.yaml", SINGLE, "analyzed", title="DeltaFuse Change", description=None,
     fields=(
         F("schema_version", Const(3), "the Change format", owner="core"),
         F("id", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
@@ -264,13 +249,6 @@ CHANGE = Kind(
           readers=("core/gates.py:Ctx",)),
         F("route", Enum(("code", "docs", "ops")), "what the Change writes: code (default), docs or ops",
           required=False, readers=("core/context.py:load_change_route",)),
-        F("deltas", Raw({"type": "array", "items": {"$ref": "#/$defs/delta"}}), "the deltas index", owner="core"),
-        F("slices", Raw({"type": "array", "items": {"type": "object", "required": ["id", "file"], "properties": {
-            "id": {"type": "string", "pattern": _SLICE_ID}, "file": {"type": "string"}}}}), "the slices index",
-          owner="core"),
-        F("decisions", _STRINGS, "the decisions index", owner="core"),
-        F("tasks", _STRINGS, "the tasks index", owner="core"),
-        F("verification", Nullable(Text()), "the verification file", owner="core", required=False),
     ),
 )
 
@@ -308,17 +286,15 @@ ROUTING = Kind(
 )
 
 SLICE = Kind(
-    "slice", "slices/{id}.md", Ids("worker", pattern=_SLICE_ID, prefix="SLICE-"), "analyzed", body=True,
+    "slice", "slices/{id}.md", Ids("capability", pattern=_SLICE_ID), "analyzed", body=True,
     title="DeltaFuse Slice frontmatter",
     fields=(
-        F("id", Text(pattern=_SLICE_ID), "the slice's id", owner="core"),
+        F("id", Text(pattern=_SLICE_ID), "the primary capability whose claims the slice groups", owner="core"),
         F("change", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
-        F("primary_capability", Text(min_length=1), "the capability whose claims this slice groups",
-          readers=("core/analyze.py:load_slice_records",)),
-        F("spec_refs", _STRINGS, "the specification files it is specified in", required=False,
-          readers=("core/analyze.py:load_slice_records",)),
-        F("claims", ListOf(Text(pattern=CLAIM_ID_PATTERN), min=1), "the claims it groups",
-          readers=("core/analyze.py:load_slice_records",)),
+        F("claims", ListOf(Text(pattern=CLAIM_ID_PATTERN), min=1), "the claims routed to the capability as primary",
+          owner="core"),
+        F("spec_refs", _STRINGS, "the specification files the slice is specified in (default: the capability's "
+          "`spec` in the catalogue)", required=False, readers=("core/analyze.py:load_slice_records",)),
     ),
 )
 
@@ -338,7 +314,7 @@ TASK = Kind(
     fields=(
         F("id", Text(pattern=_TASK_ID), "the task's id", owner="core"),
         F("change", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
-        F("slice", Text(pattern=_SLICE_ID), "the slice whose requirements this task delivers",
+        F("slice", Text(pattern=_SLICE_ID), "the slice (its capability) whose requirements this task delivers",
           readers=("core/analyze.py:_slice_tasks",)),
         F("title", Text(min_length=1), "one line of the task's outcome", readers=("core/gates.py:_declare_instruction",)),
         F("depends_on", ListOf(Text(pattern=_TASK_ID)), "tasks that must be implemented first",
@@ -481,6 +457,13 @@ def request_claims(change_dir: Path) -> list[str]:
     """The claims of the Change's request, in order: what routing, slices and coverage refer to (3.4 П10:
     the keys of `claims` in request.md's frontmatter, numbered by the Core - no expression over prose)."""
     return list(request_claim_rows(change_dir))
+
+
+def slice_claims(change_dir: Path, capability: str) -> list[str]:
+    """The claims a slice groups: those routing.yaml routes to its capability as primary, in claim order."""
+    routed = _routing(Path(change_dir)) or {}
+    return sorted(cid for cid, row in routed.items()
+                  if isinstance(row, dict) and row.get("primary_capability") == capability)
 
 
 def request_sources(change_dir: Path) -> list[str]:
@@ -696,26 +679,14 @@ def reference_problems(kind: str, change_dir: Path, root: Path, ident: str | Non
                                "invalid_payload"))
     elif kind == "slice":
         routed = _routing(change_dir)
-        asked = request_claims(change_dir)
-        cap = meta.get("primary_capability")
         if routed is None:
-            out.append(Problem("/primary_capability", "routing.yaml is not written yet: route the claims first"))
+            out.append(Problem("/identity", "routing.yaml is not written yet: route the claims first"))
         else:
             primaries = {row.get("primary_capability") for row in routed.values() if isinstance(row, dict)}
-            if isinstance(cap, str) and cap not in primaries:
-                out.append(Problem("/primary_capability", f"'{cap}' is not the primary capability of a routed claim; "
-                                                          f"valid: {_valid({p for p in primaries if isinstance(p, str)})}"))
-        for i, cid in enumerate(meta.get("claims") or []):
-            if not isinstance(cid, str):
-                continue
-            if cid not in asked:
-                out.append(Problem(f"/claims/{i}", f"'{cid}' is not a claim of request.md; valid: {_valid(asked)}"))
-                continue
-            row = (routed or {}).get(cid)
-            owner = row.get("primary_capability") if isinstance(row, dict) else None
-            if routed is not None and owner != cap:
-                out.append(Problem(f"/claims/{i}", f"'{cid}' is routed to {owner or 'no capability'}, not {cap}: a slice "
-                                                   "groups the claims routed to its primary capability"))
+            primaries = {p for p in primaries if isinstance(p, str)}
+            if ident not in primaries:
+                out.append(Problem("/identity", f"'{ident}' is not the primary capability of a routed claim; a "
+                                                f"slice is named by its capability; valid: {_valid(primaries)}"))
         out += _spec_ref_problems("/spec_refs", meta.get("spec_refs"), change_dir, root)
     elif kind == "task":
         slices = _metas(change_dir / "slices")
@@ -905,9 +876,12 @@ def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
         context.update(claim_texts(change_dir))
     elif kind == "slice":
         routed = _routing(change_dir) or {}
-        choices["primary_capability"] = sorted({r.get("primary_capability") for r in routed.values()
-                                                if isinstance(r, dict) and isinstance(r.get("primary_capability"), str)})
-        choices["claims"] = list(claims)
+        primaries = sorted({r.get("primary_capability") for r in routed.values()
+                            if isinstance(r, dict) and isinstance(r.get("primary_capability"), str)})
+        choices["identity"] = [p for p in primaries if not (change_dir / "slices" / f"{p}.md").is_file()] or primaries
+        if ident:
+            context["claims"] = slice_claims(change_dir, ident)
+            fields["spec_refs"] = _catalog_spec(root, ident)
     elif kind == "task":
         choices["slice"] = sorted(_metas(change_dir / "slices"))
         choices["depends_on"] = sorted(_metas(change_dir / "tasks"))
@@ -924,6 +898,12 @@ def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
     if errors:
         out["errors"] = [{"path": p.path, "message": p.message} for p in errors]
     return out
+
+
+def _catalog_spec(root: Path, capability: str) -> list[str]:
+    from deltafuse.core.analyze import catalog_spec_refs
+
+    return catalog_spec_refs(root, capability)
 
 
 def claim_texts(change_dir: Path) -> dict[str, str]:

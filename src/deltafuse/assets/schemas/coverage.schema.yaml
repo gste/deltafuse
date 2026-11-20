@@ -36,7 +36,7 @@ properties:
       properties:
         slice:
           type: string
-          pattern: '^SLICE-[0-9]{2,}$'
+          description: "the slice: the claim's primary capability (3.4 П10)"
         tasks:
           type: array
           items:
@@ -54,8 +54,6 @@ properties:
               type: string
             green:
               type: string
-        status:
-          enum: [pending, analyzing, analyzed, specified, decomposed, declaring, declared, implementing, implemented, verified, rejected, not-reproduced]
         tests:
           description: "P12 (workflow.trace_claims: warn): test names whose source names this claim, found in its tasks' Red evidence. Absent or empty is not itself an error - converged only warns."
           type: array

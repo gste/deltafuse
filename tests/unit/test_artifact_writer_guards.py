@@ -11,7 +11,7 @@ from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
 
 TASK = {
-    "slice": "SLICE-01", "title": "T", "depends_on": [],
+    "slice": "system.core", "title": "T", "depends_on": [],
     "requirement_delta": "none", "spec_refs": ["docs/spec/core.md#REQ-01"],
     "allowed_paths": ["src/app.py"], }
 ROUTING = {"claims": {"CR-001": {"primary_capability": "core"}}}

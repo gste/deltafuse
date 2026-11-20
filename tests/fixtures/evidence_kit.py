@@ -59,7 +59,7 @@ def product(
     spec: list[dict] = []
     for task in tasks:
         row = dict(task) if isinstance(task, dict) else {"id": task}
-        row.setdefault("slice", "SLICE-01")
+        row.setdefault("slice", "system.core")
         row.setdefault("depends_on", [])
         if allowed and "allowed_paths" not in row:
             row["allowed_paths"] = allowed

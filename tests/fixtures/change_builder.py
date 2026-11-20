@@ -6,6 +6,9 @@ from typing import Any
 import yaml
 from deltafuse.core.frontmatter import parse_frontmatter
 
+# The capability the fixture product's catalogue holds; a slice is named by it (3.4 П10).
+CAPABILITY = "system.core"
+NLS = "\n"
 # The test every code-route suite fixture reports as passed beside the Change's own tests.
 REGRESSION_TEST = "tests.test_core::test_existing_behaviour"
 
@@ -75,6 +78,21 @@ class MockChangeBuilder:
             },
         )
         catalog_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    def add_capability(self, capability: str, spec: list[str] | None = None) -> MockChangeBuilder:
+        """A capability in the fixture catalogue (`domain.name`), when it is not there yet: a slice is named
+        by its capability (3.4 П10), so two slices need two capabilities."""
+        catalog_path = self.root_dir / "docs" / "spec" / "_capabilities.yaml"
+        data = yaml.safe_load(catalog_path.read_text(encoding="utf-8")) if catalog_path.is_file() else None
+        if not isinstance(data, dict):
+            data = {"schema_version": 3, "domains": {}}
+        domain, name = capability.split(".", 1)
+        dobj = data.setdefault("domains", {}).setdefault(domain, {"summary": domain.capitalize()})
+        caps = dobj.setdefault("capabilities", {})
+        if name not in caps:
+            caps[name] = {"summary": f"{name} capability", "spec": list(spec or ["docs/spec/core.md"])}
+            catalog_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        return self
 
     def _baseline_revision(self) -> str:
         from deltafuse.core.manifest import base_revision
@@ -147,11 +165,6 @@ class MockChangeBuilder:
             "id": self.change_id,
             "title": self.title,
             "intent": intent,
-            "deltas": [],
-            "slices": [],
-            "decisions": [],
-            "tasks": [],
-            "verification": None,
         }
         if self.route != "code":
             change_yaml["route"] = self.route
@@ -179,59 +192,29 @@ class MockChangeBuilder:
         return self
 
     def step_analyze(self, slices: list[str] | None = None) -> MockChangeBuilder:
-        if slices is None:
-            slices = ["SLICE-01"]
+        """routing.yaml and one slice per primary capability (3.4 П10: a slice is named by its capability and
+        groups the claims routed to it). With several capabilities the claims are dealt out in turn."""
+        caps = list(slices or [CAPABILITY])
+        for cap in caps:
+            self.add_capability(cap)
         claims = list(getattr(self, "claims", ["CR-001"]))
-        routing_claims = {
-            cid: {
-                "primary_capability": "system.core",
-                "related_capabilities": []
-            }
-            for cid in claims
-        }
-        routing = {
-            "change": self.change_id,
-            "claims": routing_claims,
-        }
-        (self.change_dir / "routing.yaml").write_text(yaml.safe_dump(routing), encoding="utf-8")
-        (self.change_dir / "analysis.md").write_text("# Analysis\nAnalysis summary.", encoding="utf-8")
+        routing_claims = {cid: {"primary_capability": caps[n % len(caps)], "related_capabilities": []}
+                          for n, cid in enumerate(claims)}
+        (self.change_dir / "routing.yaml").write_text(
+            yaml.safe_dump({"change": self.change_id, "claims": routing_claims}), encoding="utf-8")
+        (self.change_dir / "analysis.md").write_text("# Analysis" + NLS + "Analysis summary.", encoding="utf-8")
         slices_dir = self.change_dir / "slices"
         slices_dir.mkdir(parents=True, exist_ok=True)
-        slice_objs = []
-        claims_yaml = "[" + ", ".join(claims) + "]"
-        for sl in slices:
-            slice_objs.append({
-                "id": sl,
-                "file": f"slices/{sl}.md",
-            })
-            slice_md = (
-                f"---\n"
-                f"id: {sl}\n"
-                f"change: {self.change_id}\n"
-                f"primary_capability: system.core\n"
-                f"spec_refs: [docs/spec/core.md#REQ-01]\n"
-                f"claims: {claims_yaml}\n"
-                f"---\n\n# {sl}\nDetails\n"
-            )
-            (slices_dir / f"{sl}.md").write_text(slice_md, encoding="utf-8")
-        cov_claims = {
-            cid: {
-                "slice": "SLICE-01",
-                "tasks": [],
-                "spec_refs": ["docs/spec/core.md#REQ-01"],
-                "evidence": {},
-                "status": "pending",
-            }
-            for cid in claims
-        }
-        cov = {
-            "change": self.change_id,
-            "claims": cov_claims,
-        }
+        for cap in caps:
+            grouped = [cid for cid, row in routing_claims.items() if row["primary_capability"] == cap]
+            meta = {"id": cap, "change": self.change_id, "claims": grouped, "spec_refs": ["docs/spec/core.md#REQ-01"]}
+            (slices_dir / f"{cap}.md").write_text(
+                "---" + NLS + yaml.safe_dump(meta, sort_keys=False) + "---" + NLS + NLS + f"# {cap}" + NLS + "Details" + NLS,
+                encoding="utf-8")
+        cov = {"change": self.change_id, "claims": {
+            cid: {"slice": routing_claims[cid]["primary_capability"], "tasks": [],
+                  "spec_refs": ["docs/spec/core.md#REQ-01"], "evidence": {}} for cid in claims}}
         (self.change_dir / "coverage.yaml").write_text(yaml.safe_dump(cov), encoding="utf-8")
-        self._update_change_yaml({
-            "slices": slice_objs,
-        })
         # Intake closes before Analyze; a second analyze pass is not a second intake.
         if not self._held("intake"):
             self.done_bit("intake")
@@ -272,7 +255,7 @@ class MockChangeBuilder:
         if tasks is None:
             tasks = [{
                 "id": "TASK-001",
-                "slice": "SLICE-01",
+                "slice": CAPABILITY,
                 "depends_on": [],
             }]
         tasks_dir = self.change_dir / "tasks"
@@ -281,7 +264,7 @@ class MockChangeBuilder:
         for t in tasks:
             tid = t["id"]
             task_ids.append(tid)
-            slice_id = t.get("slice", "SLICE-01")
+            slice_id = t.get("slice", CAPABILITY)
             deps = t.get("depends_on", [])
             deps_str = str(deps).replace("'", "")
             if "allowed_paths" in t:
@@ -315,9 +298,6 @@ class MockChangeBuilder:
                 cov["claims"]["CR-001"]["tasks"] = task_ids
             cov_file.write_text(yaml.safe_dump(cov), encoding="utf-8")
 
-        self._update_change_yaml({
-            "tasks": task_ids,
-        })
         # Walk the gates the Core records on the way: analyzed first if Analyze is still open, then
         # specified - for a bugfix with the specification unchanged, recorded `skipped` - and Decompose.
         change = yaml.safe_load((self.change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
@@ -451,8 +431,6 @@ class MockChangeBuilder:
         cov_file = self.change_dir / "coverage.yaml"
         if cov_file.is_file():
             cov = yaml.safe_load(cov_file.read_text(encoding="utf-8"))
-            if "claims" in cov and "CR-001" in cov["claims"]:
-                cov["claims"]["CR-001"]["status"] = "verified"
             cov_file.write_text(yaml.safe_dump(cov), encoding="utf-8")
 
         self._core_advance("converged")

@@ -100,8 +100,8 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
         .step_specify()
         .step_decompose(
             tasks=[
-                {"id": "TASK-001", "slice": "SLICE-01", "depends_on": []},
-                {"id": "TASK-002", "slice": "SLICE-01", "depends_on": ["TASK-001"]},
+                {"id": "TASK-001", "slice": "system.core", "depends_on": []},
+                {"id": "TASK-002", "slice": "system.core", "depends_on": ["TASK-001"]},
             ]
         )
     )

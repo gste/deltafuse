@@ -28,7 +28,7 @@ Do not read all raw intake, the entire spec/codebase, or unrelated Changes/tasks
    {
      "identity": "TASK-001",
      "fields": {
-       "slice": "SLICE-01",
+       "slice": "<domain>.<capability>",
        "title": "One line of the outcome",
        "depends_on": [],
        "requirement_delta": "added",

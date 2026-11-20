@@ -21,8 +21,8 @@ def test_validate_coverage_completeness_valid():
     request_claims = ["CR-001", "CR-002"]
     coverage_data = {
         "claims": {
-            "CR-001": {"slice": "SLICE-01", "tasks": ["TASK-001"]},
-            "CR-002": {"slice": "SLICE-01", "tasks": ["TASK-002"]}
+            "CR-001": {"slice": "system.core", "tasks": ["TASK-001"]},
+            "CR-002": {"slice": "system.core", "tasks": ["TASK-002"]}
         }
     }
     errors = validate_coverage_completeness(request_claims, coverage_data)
@@ -32,7 +32,7 @@ def test_validate_coverage_completeness_missing_and_orphan():
     request_claims = ["CR-001", "CR-002"]
     coverage_data = {
         "claims": {
-            "CR-001": {"slice": "SLICE-01", "tasks": ["TASK-001"]},
+            "CR-001": {"slice": "system.core", "tasks": ["TASK-001"]},
             "CR-999": {"slice": "SLICE-02", "tasks": ["TASK-003"]}
         }
     }

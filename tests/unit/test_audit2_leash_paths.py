@@ -63,7 +63,7 @@ def _hand_task(change: Path, allowed: list[str]) -> None:
     """A task file as a Worker's file tool would write it (the Writer is the other entry point)."""
     import yaml
 
-    meta = {"id": "TASK-001", "change": "CHG-701", "slice": "SLICE-01", "status": "pending",
+    meta = {"id": "TASK-001", "change": "CHG-701", "slice": "system.core", "status": "pending",
             "depends_on": [], "requirement_delta": "added",
             "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": allowed, "context_budget": {"max_tokens": 64000, "max_files": 24}}
     (change / "tasks").mkdir(exist_ok=True)

@@ -59,11 +59,11 @@ def _analyze_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Pa
     shutil.copy(templates_dir / "change" / "routing.yaml", dest / "routing.yaml")
     slices = dest / "slices"
     slices.mkdir()
-    shutil.copy(templates_dir / "change" / "slices" / "SLICE-01.md", slices / "SLICE-01.md")
+    shutil.copy(templates_dir / "change" / "slices" / "system.core.md", slices / "system.core.md")
     shutil.copy(templates_dir / "change" / "coverage.yaml", dest / "coverage.yaml")
     data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
     data["analysis"] = {"routing": "routing.yaml", "summary": None}
-    data["slices"] = [{"id": "SLICE-01", "file": "slices/SLICE-01.md"}]
+    data["slices"] = [{"id": "system.core", "file": "slices/system.core.md"}]
     # These packages go from analyzed straight to Decompose, which only a bugfix does: every
     # gate from `decomposed` on asks any other intent for its accepted specification (FL-1).
     data["intent"] = "bugfix"
@@ -137,7 +137,7 @@ def test_slice_short_claim_names_cr001(registry: SchemaRegistry):
     errors = registry.validate(
         "slice",
         {
-            "id": "SLICE-01",
+            "id": "system.core",
             "change": "CHG-001",
             "title": "T",
             "status": "draft",

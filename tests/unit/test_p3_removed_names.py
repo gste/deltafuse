@@ -89,7 +89,7 @@ def test_a_claim_links_no_regression_or_verification_record(tmp_path: Path, repo
 
 @pytest.mark.parametrize("phase", ["regression", "verification"])
 def test_the_coverage_schema_has_no_link_of_a_removed_record(registry, phase: str):
-    claim = {"slice": "SLICE-01", "tasks": ["TASK-001"],
+    claim = {"slice": "system.core", "tasks": ["TASK-001"],
              "evidence": {"green": "evidence/green/TASK-001.yaml", phase: f"evidence/{phase}/TASK-001.yaml"}}
     assert registry.validate("coverage", {"change": "CHG-001", "claims": {"CR-001": claim}})
 

@@ -207,8 +207,8 @@ def test_red_may_not_change_a_test_another_tasks_red_froze(tmp_path: Path, repo_
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-181", title="Shared test file")
         .step_intake().step_analyze().step_specify()
-        .step_decompose(tasks=[{"id": "TASK-001", "slice": "SLICE-01", "depends_on": []},
-                               {"id": "TASK-002", "slice": "SLICE-01", "depends_on": []}])
+        .step_decompose(tasks=[{"id": "TASK-001", "slice": "system.core", "depends_on": []},
+                               {"id": "TASK-002", "slice": "system.core", "depends_on": []}])
     )
     shared = tmp_path / "tests" / "test_shared.py"
     shared.parent.mkdir(parents=True, exist_ok=True)

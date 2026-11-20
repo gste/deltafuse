@@ -24,7 +24,7 @@ from tests.fixtures.change_builder import MockChangeBuilder
 
 MODULE_TASK = {
     "id": "TASK-001",
-    "slice": "SLICE-01",
+    "slice": "system.core",
     "depends_on": [],
     "allowed_paths": ["svc/src/main/java/A.java", "svc/src/test/java/ATest.java"],
 }
@@ -60,7 +60,7 @@ def _write_task(builder: MockChangeBuilder) -> None:
     tasks = builder.change_dir / "tasks"
     tasks.mkdir(parents=True, exist_ok=True)
     (tasks / "TASK-001.md").write_text(
-        "---\nid: TASK-001\nchange: CHG-190\nslice: SLICE-01\nkind: feature\nstatus: pending\n"
+        "---\nid: TASK-001\nchange: CHG-190\nslice: system.core\nkind: feature\nstatus: pending\n"
         "depends_on: []\nrequirement_delta: modified\nspec_refs: [docs/spec/core.md#REQ-01]\n"
         f"design_ref: null\nallowed_paths: {MODULE_TASK['allowed_paths']}\nforbidden_paths: []\n"
         "context_budget: {max_tokens: 16000, max_files: 24}\n---\n\n# TASK-001\n",

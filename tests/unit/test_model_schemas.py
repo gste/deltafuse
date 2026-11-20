@@ -74,20 +74,20 @@ def test_every_worker_field_has_a_reader_in_the_core(repo_root: Path):
 
 
 MINIMAL = {
-    "change": {"schema_version": 3, "id": "CHG-042", "title": "Fees", "deltas": [], "slices": [], "decisions": [],
-               "tasks": []},
+    "change": {"schema_version": 3, "id": "CHG-042", "title": "Fees"},
     "routing": {"change": "CHG-042", "claims": {"CR-001": {"primary_capability": "billing.fees"}}},
-    "slice": {"id": "SLICE-01", "change": "CHG-042", "primary_capability": "billing.fees", "claims": ["CR-001"]},
+    "slice": {"id": "billing.fees", "change": "CHG-042", "claims": ["CR-001"]},
     "spec-delta": {"change": "CHG-042", "added": [], "modified": [], "removed": []},
-    "task": {"id": "TASK-001", "change": "CHG-042", "slice": "SLICE-01", "title": "Charge", "depends_on": [],
+    "task": {"id": "TASK-001", "change": "CHG-042", "slice": "billing.fees", "title": "Charge", "depends_on": [],
              "requirement_delta": "none", "spec_refs": ["docs/spec/fees.md#FEE-01"], "allowed_paths": ["src/fee.py"]},
     "decision": {"id": "DEC-0001", "title": "Where", "status": "proposed"},
 }
-# What 3.4 П10 step 5 took out (section 2.2): no reader read them.
+# What 3.4 П10 took out (section 2.2): no reader read them, or the Core computes them (steps 5-7).
 REMOVED = {
-    "change": ("risk", "analysis", "framework", "status"),
+    "change": ("risk", "analysis", "framework", "status", "source", "deltas", "slices", "decisions", "tasks"),
     "routing": ("route",),
-    "slice": ("title", "related_capabilities", "policies", "depends_on", "context_budget", "status"),
+    "slice": ("title", "primary_capability", "related_capabilities", "policies", "depends_on", "context_budget",
+              "status"),
     "spec-delta": ("slices", "status"),
     "task": ("kind", "design_ref", "context_budget", "forbidden_paths", "status"),
     "decision": ("kind", "owner", "date", "affects", "supersedes", "superseded_by"),
@@ -116,7 +116,7 @@ def test_where_a_kind_lies_is_defined_once():
 
     change = "docs/changes/CHG-001"
     for kind, spec in model.KINDS.items():
-        ident = {"slice": "SLICE-01", "task": "TASK-001", "decision": "DEC-0001"}.get(kind)
+        ident = {"slice": "system.core", "task": "TASK-001", "decision": "DEC-0001"}.get(kind)
         rel = model.place_of(kind, ident)
         product_rel = rel if not spec.in_change else f"{change}/{rel}"
         assert model.kind_of_product_path(product_rel) == kind

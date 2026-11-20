@@ -89,7 +89,7 @@ def test_the_reopened_gap_walks_back_through_analyze_and_specify(tmp_path: Path,
     # slice, task or spec-delta file is rewritten.
     state = fold(change)
     assert state.current == "analyzed" and state.last_gate == "intake"
-    assert state.bit("specify", "SLICE-01") is None and state.spec_verdict() is None
+    assert state.bit("specify", "system.core") is None and state.spec_verdict() is None
     archive = change / "reopened" / "verify.1"
     assert (archive / "verification.md").is_file() and not (change / "verification.md").exists()
     assert (archive / "evidence" / "green" / "TASK-001.yaml").is_file()
@@ -161,17 +161,17 @@ def test_tasks_missing_leaves_decompose_its_turn_for_a_slice_with_no_task(tmp_pa
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-221", title="Gap")
         .step_intake(claims=["CR-001", "CR-002"])
-        .step_analyze(slices=["SLICE-01", "SLICE-02"])
+        .step_analyze(slices=["system.core", "system.extra"])
         .step_specify()
-        .step_decompose()  # TASK-001 on SLICE-01; SLICE-02 gets no task
+        .step_decompose()  # TASK-001 on system.core; system.extra gets no task
         .step_declare()
         .step_implement()
     )
     change = builder.change_dir
     (change / "verification.md").write_text(
-        "# Verification\n\n- Outcome: tasks-missing\n\nCR-002 (SLICE-02) has no task.\n", encoding="utf-8"
+        "# Verification\n\n- Outcome: tasks-missing\n\nCR-002 (system.extra) has no task.\n", encoding="utf-8"
     )
-    apply_decision(change, status="reopened", gap="tasks-missing", note="SLICE-02 needs a task")
+    apply_decision(change, status="reopened", gap="tasks-missing", note="system.extra needs a task")
     assert done(change)[1] == 0 and fold(change).last_gate == "analyzed"
     builder.specify_slices()
     accepted = apply_decision(change, status="accepted", spec=True)
@@ -179,11 +179,11 @@ def test_tasks_missing_leaves_decompose_its_turn_for_a_slice_with_no_task(tmp_pa
 
     assert fold(change).last_gate == "specified"
     ready = build_work_queue(tmp_path).ready
-    assert ready and ready[0].step == "decompose" and "SLICE-02" in ready[0].reason, ready
+    assert ready and ready[0].step == "decompose" and "system.extra" in ready[0].reason, ready
 
     task = (change / "tasks" / "TASK-001.md").read_text(encoding="utf-8")
     (change / "tasks" / "TASK-002.md").write_text(
-        task.replace("TASK-001", "TASK-002").replace("slice: SLICE-01", "slice: SLICE-02")
+        task.replace("TASK-001", "TASK-002").replace("slice: system.core", "slice: system.extra")
         .replace("status: declared", "status: pending"),
         encoding="utf-8",
     )

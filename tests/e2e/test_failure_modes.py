@@ -32,7 +32,7 @@ def test_orphan_claim_in_coverage_fails_gate(tmp_path: Path, repo_root: Path):
     # Mutate coverage.yaml to introduce orphan claim CR-999 not in request.md
     cov_path = builder.change_dir / "coverage.yaml"
     cov_data = yaml.safe_load(cov_path.read_text(encoding="utf-8"))
-    cov_data["claims"]["CR-999"] = {"slice": "SLICE-01", "tasks": ["TASK-001"]}
+    cov_data["claims"]["CR-999"] = {"slice": "system.core", "tasks": ["TASK-001"]}
     cov_path.write_text(yaml.safe_dump(cov_data), encoding="utf-8")
 
     errors = validate_change_package(builder.change_dir)
@@ -55,7 +55,7 @@ def test_request_md_claim_tampering_breaks_traceability(tmp_path: Path, repo_roo
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-105", title="Tampered Request")
     builder.step_intake(claims=["CR-001", "CR-002"])
-    builder.step_analyze(slices=["SLICE-01"])
+    builder.step_analyze(slices=["system.core"])
 
     # Tamper with request.md: delete CR-001 from request.md
     tampered_content = "# Request\n- CR-002: Description for CR-002\n"

@@ -31,8 +31,8 @@ def _declared(tmp_path: Path, repo_root: Path) -> tuple[Path, MockChangeBuilder]
     _set_leash(root, "enforce")
     builder = MockChangeBuilder(root, change_id="CHG-001", title="t")
     builder.step_intake().step_analyze().step_specify().step_decompose(tasks=[
-        {"id": "TASK-001", "slice": "SLICE-01", "depends_on": [], "allowed_paths": ["src/core.py"]},
-        {"id": "TASK-002", "slice": "SLICE-01", "depends_on": ["TASK-001"], "allowed_paths": ["src/other.py"]},
+        {"id": "TASK-001", "slice": "system.core", "depends_on": [], "allowed_paths": ["src/core.py"]},
+        {"id": "TASK-002", "slice": "system.core", "depends_on": ["TASK-001"], "allowed_paths": ["src/other.py"]},
     ])
     builder.step_declare("TASK-001")
     builder._core_advance("declared")

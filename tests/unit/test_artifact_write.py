@@ -15,7 +15,7 @@ from tests.fixtures.change_builder import MockChangeBuilder
 from tests.unit.test_leash import _commit_all, _git_init_commit, _leash_diff
 
 TASK = {
-    "slice": "SLICE-01",
+    "slice": "system.core",
     "title": "Penalty parameter",
     "depends_on": [],
     "requirement_delta": "none",
@@ -29,7 +29,7 @@ TASK = {
     [
         ("docs/changes/CHG-001-x/routing.yaml", "routing"),
         ("docs/changes/CHG-001-x/spec-delta.md", "spec-delta"),
-        ("docs/changes/CHG-001-x/slices/SLICE-01.md", "slice"),
+        ("docs/changes/CHG-001-x/slices/system.core.md", "slice"),
         ("docs/changes/CHG-001-x/tasks/TASK-001.md", "task"),
         ("docs/changes/CHG-001-x/request.md", "request"),
         ("docs/changes/CHG-001-x/change.yaml", None),
@@ -68,7 +68,7 @@ def test_write_creates_then_updates_and_defaults_the_budget(tmp_path: Path, repo
 
     updated = write_artifact(
         builder.change_dir, "task", identity="TASK-009",
-        fields={"slice": "SLICE-01", "allowed_paths": ["src/app.py", "tests/test_app.py"]},
+        fields={"slice": "system.core", "allowed_paths": ["src/app.py", "tests/test_app.py"]},
     )
     assert updated["operation"] == "update"
     text = task.read_text(encoding="utf-8")
@@ -163,7 +163,7 @@ def test_a_decision_gets_the_next_id_and_its_change(tmp_path: Path, repo_root: P
     assert meta["id"] == "DEC-0001" and meta["change"] == "CHG-610" and meta["status"] == "proposed"
     assert "Where?" in body
     change = _yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))
-    assert "DEC-0001" in change["decisions"]
+    assert "decisions" not in change  # 3.4 П10: change.yaml keeps no index; the Decision names its Change
     write_artifact(builder.change_dir, "decision", fields=dict(DECISION))
     assert (folder / "DEC-0002.md").is_file()
 

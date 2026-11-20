@@ -485,18 +485,18 @@ def test_leash_accepts_a_slices_done_and_rejects_a_hand_edit_after_it(
     builder._core_advance("analyzed")
     _git_init_commit(tmp_path)
 
-    assert main(["done", str(builder.change_dir)]) == 0  # SLICE-01's Specify
+    assert main(["done", str(builder.change_dir)]) == 0  # system.core's Specify
     capsys.readouterr()
     ret, data = _leash_diff(tmp_path, capsys)
     assert data["violations"] == [], data["violations"]
     assert ret == 0
 
-    slice_file = builder.change_dir / "slices" / "SLICE-01.md"
+    slice_file = builder.change_dir / "slices" / "system.core.md"
     slice_file.write_text(slice_file.read_text(encoding="utf-8") + "\nWidened scope.\n", encoding="utf-8")
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
     # 3.4 П1: the `state` record names the exact bytes it wrote; any other bytes are a hand edit.
-    assert any("SLICE-01.md" in row for row in data["violations"])
+    assert any("system.core.md" in row for row in data["violations"])
 
 
 def test_leash_rejects_a_hand_set_slice_status(tmp_path: Path, repo_root: Path, capsys):
@@ -506,7 +506,7 @@ def test_leash_rejects_a_hand_set_slice_status(tmp_path: Path, repo_root: Path, 
     builder = MockChangeBuilder(tmp_path, change_id="CHG-506", title="Hand").step_intake().step_analyze()
     builder._core_advance("analyzed")
     _git_init_commit(tmp_path)
-    slice_file = builder.change_dir / "slices" / "SLICE-01.md"
+    slice_file = builder.change_dir / "slices" / "system.core.md"
     slice_file.write_text(
         # 3.4 П9: a slice holds no status - one written in by hand is a hand edit all the same.
         slice_file.read_text(encoding="utf-8").replace("---" + chr(10), "---" + chr(10) + "status: specified" + chr(10), 1),
@@ -514,7 +514,7 @@ def test_leash_rejects_a_hand_set_slice_status(tmp_path: Path, repo_root: Path, 
     )
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
-    assert any("SLICE-01.md" in row for row in data["violations"])
+    assert any("system.core.md" in row for row in data["violations"])
 
 
 def test_leash_ignores_interpreter_caches(tmp_path: Path, repo_root: Path, capsys):

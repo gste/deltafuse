@@ -15,7 +15,7 @@ def test_noop_not_reproduced_lifecycle(tmp_path: Path, repo_root: Path):
     builder.step_intake(["CR-001"])
     assert check_gate(builder.change_dir, "intake") == []
 
-    builder.step_analyze(slices=["SLICE-01"])
+    builder.step_analyze(slices=["system.core"])
     assert check_gate(builder.change_dir, "analyzed") == []
 
     # Specify step indicates spec is unchanged
@@ -25,7 +25,7 @@ def test_noop_not_reproduced_lifecycle(tmp_path: Path, repo_root: Path):
     # Decompose into an investigation task
     builder.step_decompose([{
         "id": "TASK-001",
-        "slice": "SLICE-01",
+        "slice": "system.core",
         "depends_on": [],
     }])
     assert check_gate(builder.change_dir, "decomposed") == []

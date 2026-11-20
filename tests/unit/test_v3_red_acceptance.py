@@ -165,7 +165,7 @@ def test_f03_spec_rejection_returns_change_to_analyzed(
 
     state = fold(builder.change_dir)
     assert state.last_gate == "analyzed" and state.current == "specified"
-    assert state.bit("specify", "SLICE-01") is None
+    assert state.bit("specify", "system.core") is None
     assert (state.spec_verdict()["act"] or {})["status"] == "rejected"
 
 

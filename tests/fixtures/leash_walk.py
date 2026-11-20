@@ -32,7 +32,7 @@ ORACLE = (
     "if Path('src/app.py').is_file() else False, 'no banner'\n"
 )
 TASK_FIELDS = {
-    "slice": "SLICE-01", "title": "Print the banner", "depends_on": [],
+    "slice": "system.core", "title": "Print the banner", "depends_on": [],
     "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _WALK: Path | None = None
@@ -169,9 +169,8 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     write(root, "routing", {"identity": "routing", "fields": {"claims": {
         "CR-001": {"primary_capability": "system.core",
                    "related_capabilities": []}}}})
-    write(root, "slice", {"identity": "SLICE-01", "fields": {
-        "primary_capability": "system.core", "claims": ["CR-001"],
-        "spec_refs": ["docs/spec/core.md"]}, "body": "Print a banner on start. Unchanged: start-up itself."})
+    write(root, "slice", {"identity": "system.core", "fields": {"spec_refs": ["docs/spec/core.md"]},
+                          "body": "Print a banner on start. Unchanged: start-up itself."})
     cli("done", change)  # the analyzed gate
     done("analyzed")
     spec = root / "docs" / "spec" / "core.md"
@@ -179,8 +178,8 @@ def build(root: Path, snapshots: Path | None = None) -> None:
                     + "\n## REQ-02\n\nWHEN the system starts THE SYSTEM SHALL print a banner.\n", encoding="utf-8")
     write(root, "spec-delta", {"identity": "spec-delta", "fields": {
         "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []},
-        "body": "## SLICE-01\n\nAdds REQ-02: a banner on start."})
-    cli("done", change)  # SLICE-01 specified; the specification waits for the human
+        "body": "## system.core\n\nAdds REQ-02: a banner on start."})
+    cli("done", change)  # system.core specified; the specification waits for the human
     commit(root, "specify close")
     cli("decide", change, "--spec", "--status", "accepted")
     done("specified")

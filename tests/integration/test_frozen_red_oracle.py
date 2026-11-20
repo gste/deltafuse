@@ -41,7 +41,7 @@ def _product(tmp_path: Path, repo_root: Path, change_id: str, tasks: list[str]) 
         .step_intake()
         .step_analyze()
         .step_specify()
-        .step_decompose([{"id": t, "slice": "SLICE-01", "depends_on": [],
+        .step_decompose([{"id": t, "slice": "system.core", "depends_on": [],
                           "allowed_paths": ["src/limiter.py", "tests/test_limiter.py"]} for t in tasks])
     )
     (tmp_path / "src").mkdir(exist_ok=True)

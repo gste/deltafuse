@@ -25,7 +25,7 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
     assert check_gate(change_dir, "intake") == []
 
     # Gate 2: Analyze & Coverage
-    builder.step_analyze(slices=["SLICE-01"])
+    builder.step_analyze(slices=["system.core"])
     assert check_gate(change_dir, "analyzed") == []
 
     # Gate 3: Specify
@@ -35,7 +35,7 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
     # Gate 4: Decompose via the Artifact Writer (`artifact write` also updates change.yaml's index)
     task_payload = {
         "identity": "TASK-001",
-        "slice": "SLICE-01",
+        "slice": "system.core",
         "title": "Implement feature task",
         "depends_on": [],
         "requirement_delta": "none",

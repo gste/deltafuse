@@ -52,14 +52,12 @@ Every artifact below is written with `deltafuse artifact write --kind <kind> --c
    Routing names capabilities the catalog already holds. When the request needs one it does not, propose it before routing - do not fold the work into a neighbouring capability:
    `deltafuse capability propose <domain>.<name> --summary "one line" --spec docs/spec/<domain>/<name>.md --change <change-dir>`.
    It is added as a `draft`, routing accepts a draft, Specify writes that spec file, and the human makes it active when accepting the specification. Cite that promised spec path in the slice's `spec_refs`: while the capability is a draft the Writer accepts it even though the file does not exist yet. Never edit the catalog by hand.
-2. Split the Change into analytical slices with one primary capability and independently verifiable outcome, one `SLICE-NN` per primary capability (`SLICE-01`, `SLICE-02`, …). Do not collapse a multi-capability Change into a single `SLICE-01`. The Core names the next capability; write that slice only (kind `slice`).
+2. A slice is the group of the claims routed to one primary capability, named by it (`slices/<domain>.<capability>.md`); the Core writes its claims from the routing. The Core names the next capability without a slice; write that slice only (kind `slice`, `identity` the capability), its prose in the body.
 
    ```json
    {
-     "identity": "SLICE-01",
+     "identity": "<domain>.<capability>",
      "fields": {
-       "primary_capability": "<domain>.<capability>",
-       "claims": ["CR-001"],
        "spec_refs": ["docs/spec/<domain>/<capability>.md"]
      },
      "body": "Scope, dependencies, unchanged behaviour, intent, risk and size, in prose."

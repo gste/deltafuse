@@ -227,7 +227,7 @@ def test_next_analyze_wide_still_one_slice(tmp_path: Path, repo_root: Path):
     with gates._judged(ctx):
         answer = gates._analyzed_slices(ctx)
     assert answer is not None and answer.unit == "billing.invoices"
-    assert "slices/SLICE-01.md" in answer.instruction
+    assert "identity billing.invoices" in answer.instruction
 
 
 def test_next_human_analyze_routing_names_one_write(tmp_path: Path, repo_root: Path, capsys):
@@ -256,9 +256,9 @@ def test_next_analyze_coverage_is_the_cores(tmp_path: Path, repo_root: Path):
     (builder.change_dir / "routing.yaml").write_text(yaml.safe_dump(routing), encoding="utf-8")
     slices = builder.change_dir / "slices"
     slices.mkdir(exist_ok=True)
-    (slices / "SLICE-01.md").write_text(
+    (slices / "system.core.md").write_text(
         "---\n"
-        "id: SLICE-01\n"
+        "id: system.core\n"
         f"change: {builder.change_id}\n"
         "title: Core\n"
         "primary_capability: system.core\n"

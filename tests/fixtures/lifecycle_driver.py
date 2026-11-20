@@ -162,9 +162,8 @@ class Driver:
                 for i, t in enumerate(self.plan.tasks, 1)
             }
             self.write("routing", {"identity": "routing", "fields": {"claims": claims}})
-            self.write("slice", {"identity": "SLICE-01", "fields": {
-                "primary_capability": "system.core", "claims": sorted(claims),
-                "spec_refs": ["docs/spec/core.md"]}, "body": "The calculator's operations."})
+            self.write("slice", {"identity": "system.core", "fields": {"spec_refs": ["docs/spec/core.md"]},
+                                 "body": "The calculator's operations."})
         elif rid == "specified.slice":
             self.spec_passes += 1
             spec = self.root / "docs" / "spec" / "core.md"
@@ -174,13 +173,13 @@ class Driver:
                             encoding="utf-8")
             self.write("spec-delta", {"identity": "spec-delta", "fields": {
                 "added": [f"docs/spec/core.md#{anchor}"], "modified": [], "removed": []},
-                "body": f"## SLICE-01\n\nAdds {anchor}."})
+                "body": f"## system.core\n\nAdds {anchor}."})
         elif rid == "decomposed.tasks":
             ref = "docs/spec/core.md#REQ-02" if self.plan.spec_change else "docs/spec/core.md#REQ-01"
             for task in self.plan.tasks:
                 tests = f"tests/test_{task.tid.lower().replace('-', '_')}.py"
                 self.write("task", {"identity": task.tid, "fields": {
-                    "slice": "SLICE-01", "title": f"Do {task.tid}", "depends_on": task.depends_on, "requirement_delta": task.delta, "spec_refs": [ref],
+                    "slice": "system.core", "title": f"Do {task.tid}", "depends_on": task.depends_on, "requirement_delta": task.delta, "spec_refs": [ref],
                     "allowed_paths": ["src/calc.py", tests]},
                     "body": f"{task.tid}. Oracle: {tests}."})
         elif rid == "declared.red":

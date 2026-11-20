@@ -24,7 +24,7 @@ def _all_slices_specified(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-301", title="Close").step_intake().step_analyze()
     builder._core_advance("analyzed")
-    builder.done_bit("specify", "SLICE-01")  # the slice's Specify done
+    builder.done_bit("specify", "system.core")  # the slice's Specify done
     return builder
 
 

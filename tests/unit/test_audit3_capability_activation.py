@@ -48,10 +48,13 @@ def _proposed_into_draft(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
         claim["primary_capability"] = "monitoring.usage_stats"
     routing_file.write_text(yaml.safe_dump(routing), encoding="utf-8")
     ref = "docs/spec/monitoring/usage_stats.md#REQ-MON-01"
-    slice_file = builder.change_dir / "slices" / "SLICE-01.md"
-    meta, body = parse_frontmatter(slice_file.read_text(encoding="utf-8"))
-    meta["primary_capability"] = "monitoring.usage_stats"
+    # 3.4 П10: a slice is named by its capability, so the rerouted claims make the draft's slice.
+    old_slice = builder.change_dir / "slices" / "system.core.md"
+    meta, body = parse_frontmatter(old_slice.read_text(encoding="utf-8"))
+    old_slice.unlink()
+    meta["id"] = "monitoring.usage_stats"
     meta["spec_refs"] = [ref]
+    slice_file = builder.change_dir / "slices" / "monitoring.usage_stats.md"
     slice_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
     spec_dir = tmp_path / "docs" / "spec" / "monitoring"
     spec_dir.mkdir(parents=True, exist_ok=True)
@@ -143,8 +146,7 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     write(root, "routing", {"identity": "routing", "fields": {"claims": {
         "CR-001": {"primary_capability": "monitoring.usage_stats",
                    "related_capabilities": []}}}}, change=change)
-    write(root, "slice", {"identity": "SLICE-01", "fields": {
-        "primary_capability": "monitoring.usage_stats", "claims": ["CR-001"],
+    write(root, "slice", {"identity": "monitoring.usage_stats", "fields": {
         "spec_refs": ["docs/spec/monitoring/usage_stats.md"]}, "body": "Count calls."}, change=change)
     cli("done", change)  # the analyzed gate
     commit(root, "analyzed")
@@ -153,8 +155,8 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
         "# monitoring.usage_stats\n\n## REQ-MON-01 Counters\n\nTHE SYSTEM SHALL count calls.\n")
     write(root, "spec-delta", {"identity": "spec-delta", "fields": {
         "added": ["docs/spec/monitoring/usage_stats.md#REQ-MON-01"], "modified": [],
-        "removed": []}, "body": "## SLICE-01\n\nAdds REQ-MON-01."}, change=change)
-    cli("done", change)  # SLICE-01 specified; the specification waits for the human
+        "removed": []}, "body": "## monitoring.usage_stats\n\nAdds REQ-MON-01."}, change=change)
+    cli("done", change)  # monitoring.usage_stats specified; the specification waits for the human
     commit(root, "specify close")
     code, out = cli("decide", change, "--spec", "--status", "accepted", check=False)
     assert code == 0, out

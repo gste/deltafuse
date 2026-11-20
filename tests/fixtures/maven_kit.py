@@ -146,7 +146,7 @@ class MavenDriver(Driver):
             for task in self.plan.tasks:
                 test = self.test_path(task)
                 self.write("task", {"identity": task.tid, "fields": {
-                    "slice": "SLICE-01", "title": f"Do {task.tid}", "depends_on": task.depends_on, "requirement_delta": task.delta, "spec_refs": [ref],
+                    "slice": "system.core", "title": f"Do {task.tid}", "depends_on": task.depends_on, "requirement_delta": task.delta, "spec_refs": [ref],
                     "allowed_paths": [self.calc, test]},
                     "body": f"{task.tid}. Oracle: {test}."})
             return []

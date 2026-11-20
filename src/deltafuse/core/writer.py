@@ -39,8 +39,6 @@ _CORE_FIELD = {
                       ".deltafuse/config.yaml by the human, not by the task. Leave the field out; if the task does "
                       "not fit the budget, split it",
 }
-# The change.yaml index a new task, slice or Decision joins (until the index goes, 3.4 П10 step 7).
-_INDEXED = {"task": "tasks", "slice": "slices", "decision": "decisions"}
 
 
 class WriterError(Exception):
@@ -125,6 +123,14 @@ def _identity(spec: model.Kind, change_dir: Path, root: Path, identity: str | No
             raise Refused(spec.name, [Problem("/identity", f"a {spec.name} is one file ({spec.place}): leave "
                                                            "'identity' out", "invalid_payload")])
         return None
+    if ids.how == "capability":
+        # A slice is the group of the claims routed to one primary capability, named by it (3.4 П10).
+        found = model.reference_problems(spec.name, change_dir, root, identity, {}) if identity else [
+            Problem("/identity", f"a {spec.name} is named by its primary capability: send 'identity'")]
+        found = [p for p in found if p.path == "/identity"]
+        if found:
+            raise Refused(spec.name, found, model.form(spec.name, change_dir, root, errors=found))
+        return identity
     if identity and identity.lower() != "new":
         if ids.pattern and not re.match(ids.pattern, identity):
             example = (ids.template or "").format(n=1) or ids.prefix + "01"
@@ -171,7 +177,7 @@ def _title_of(body: str) -> str | None:
 
 
 def _core_fields(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, Any] | None,
-                 root: Path) -> dict[str, Any]:
+                 root: Path, change_dir: Path) -> dict[str, Any]:
     """What the Core writes into the kind's file: its id, its Change, what it keeps from before."""
     out: dict[str, Any] = {}
     for f in spec.fields:
@@ -181,6 +187,8 @@ def _core_fields(spec: model.Kind, ident: str | None, change_id: str, old: dict[
             out["id"] = ident
         elif f.name == "change":
             out["change"] = change_id
+        elif spec.name == "slice" and f.name == "claims" and ident:
+            out["claims"] = model.slice_claims(change_dir, ident)
         elif old is not None and f.name in old:
             out[f.name] = old[f.name]
     if spec.name == "decision":
@@ -221,7 +229,7 @@ def write(change_dir: Path | str, kind: str, raw: Any) -> dict[str, Any]:
             (vouched is not None and vouched != receipts.file_digest(path))
             or (vouched is None and spec.place not in _SCAFFOLDED)
         )
-        meta, text_body, problems = _merge(spec, ident, state.change_id, old, old_body, fields, body, hand, root)
+        meta, text_body, problems = _merge(spec, ident, state.change_id, old, old_body, fields, body, hand, root, change_path)
         # The owner step first: once it is closed nothing else about the write matters.
         owner = model.owner_step_problems(kind, state.held, receipts.rel_to(root, change_path), old, meta,
                                           body_changed=spec.body and text_body.strip() != old_body.strip())
@@ -239,10 +247,6 @@ def write(change_dir: Path | str, kind: str, raw: Any) -> dict[str, Any]:
             else:
                 atomic_create(path, data)
         paths = {rel: receipts.file_digest(path)}
-        if operation == "create" and kind in _INDEXED:
-            index = _index(change_path, _INDEXED[kind], ident)
-            if index is not None:
-                paths[receipts.rel_to(root, index)] = receipts.file_digest(index)
         record = receipts.append(
             change_path, change=state.change_id, kind="write", by="worker",
             act={"artifact": kind, "id": ident or kind, "operation": operation, "fields": sorted(fields)},
@@ -250,27 +254,6 @@ def write(change_dir: Path | str, kind: str, raw: Any) -> dict[str, Any]:
         )
     return {"ok": True, "operation": operation, "kind": kind, "id": ident or kind, "target": rel,
             "digest": record["digest"]}
-
-
-def _index(change_dir: Path, key: str, ident: str | None) -> Path | None:
-    """Add a new task, slice or Decision to change.yaml's index; the same record names both files."""
-    from deltafuse.core.artifact_codec import strict_encode_yaml
-    from deltafuse.core.artifact_storage import atomic_replace
-
-    path = change_dir / "change.yaml"
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
-        return None
-    if not isinstance(data, dict) or not ident:
-        return None
-    items = data.get(key) if isinstance(data.get(key), list) else []
-    entry: Any = {"id": ident, "file": f"slices/{ident}.md"} if key == "slices" else ident
-    if any((i.get("id") if isinstance(i, dict) else i) == ident for i in items):
-        return None
-    data[key] = [*items, entry]
-    atomic_replace(path, strict_encode_yaml(data, kind="change").encode("utf-8"))
-    return path
 
 
 def _check_pin(root: Path) -> None:
@@ -284,7 +267,7 @@ def _check_pin(root: Path) -> None:
 
 
 def _merge(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, Any] | None, old_body: str,
-           fields: dict[str, Any], body: str | None, hand: bool, root: Path
+           fields: dict[str, Any], body: str | None, hand: bool, root: Path, change_dir: Path
            ) -> tuple[dict[str, Any], str, list[Problem]]:
     """The kind's new content: the fields sent over what is there; the body sent, or the one there."""
     problems: list[Problem] = []
@@ -324,7 +307,7 @@ def _merge(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, A
             if isinstance(sent.get(name), list):
                 merged = list(old.get(name) or [])
                 sent[name] = merged + [item for item in sent[name] if item not in merged]
-    meta = {**_core_fields(spec, ident, change_id, old, root), **base, **sent}
+    meta = {**_core_fields(spec, ident, change_id, old, root, change_dir), **base, **sent}
     text_body = old_body if body is None else body
     if spec.name in MERGED_LISTS and body is not None and old_body.strip() and not hand:
         text_body = old_body.rstrip() + "\n\n" + body.strip() + "\n"

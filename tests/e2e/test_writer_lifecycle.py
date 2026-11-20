@@ -96,8 +96,7 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
                    "related_capabilities": []},
     }}})
     _step_done(root, capsys, "analyze routing")
-    _write(capsys, inputs, change, "slice", {"identity": "SLICE-01", "fields": {
-        "primary_capability": "system.core", "claims": ["CR-001"],
+    _write(capsys, inputs, change, "slice", {"identity": "system.core", "fields": {
         "spec_refs": ["docs/spec/core.md"],
     }, "body": "Print a banner on start. Unchanged: start-up itself."})
     _step_done(root, capsys, "analyze slice")
@@ -112,8 +111,8 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nWHEN the system starts THE SYSTEM SHALL print a banner.\n", encoding="utf-8")
     _write(capsys, inputs, change, "spec-delta", {"identity": "spec-delta", "fields": {
         "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": [],
-    }, "body": "## SLICE-01\n\nAdds REQ-02: a banner on start."})
-    _cli(capsys, "done", str(change))  # SLICE-01 specified; the specification waits for the human
+    }, "body": "## system.core\n\nAdds REQ-02: a banner on start."})
+    _cli(capsys, "done", str(change))  # system.core specified; the specification waits for the human
     assert _selected(root)["halt"]["kind"] == "spec"
     _step_done(root, capsys, "specify slice")
     _cli(capsys, "decide", str(change), "--spec", "--status", "accepted")
@@ -122,7 +121,7 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     # Decompose: one task through the Writer, the gate closed by the Core.
     assert _selected(root)["skill"] == "decompose"
     _write(capsys, inputs, change, "task", {"identity": "TASK-001", "fields": {
-        "slice": "SLICE-01", "title": "Print the banner", "depends_on": [],
+        "slice": "system.core", "title": "Print the banner", "depends_on": [],
         "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }, "body": "Print the banner. Oracle: tests/test_banner.py."})
     _cli(capsys, "done", str(change))
     _step_done(root, capsys, "decompose")

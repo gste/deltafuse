@@ -46,7 +46,7 @@ def _up_to_specify(tmp_path: Path, repo_root: Path, capsys, change_id: str = "CH
     builder.step_analyze()  # routing, slices; the fixture records nothing after Intake
     code, data = _cli(capsys, "done", change)
     assert code == 0 and data["recorded"] == ["gate analyzed"]
-    assert (data["requirement"]["id"], data["requirement"]["unit"]) == ("specified.slice", "SLICE-01")
+    assert (data["requirement"]["id"], data["requirement"]["unit"]) == ("specified.slice", "system.core")
     return builder
 
 

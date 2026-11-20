@@ -21,7 +21,7 @@ MISPLACED = [
     ("change", {"target": "routing.yaml", "fields": {"route": "docs"}}, "routing.yaml"),
     ("change", {"target": "coverage.yaml", "fields": {"route": "docs"}}, "coverage.yaml"),
     ("slice", {"target": "tasks/TASK-001.md", "fields": {}, "body": "replaced"}, "tasks/TASK-001.md"),
-    ("task", {"target": "slices/SLICE-01.md", "fields": {}, "body": "replaced"}, "slices/SLICE-01.md"),
+    ("task", {"target": "slices/system.core.md", "fields": {}, "body": "replaced"}, "slices/system.core.md"),
     ("routing", {"target": "evidence/red/TASK-001.yaml", "fields": {"claims": {}}}, "evidence/red/TASK-001.yaml"),
     ("spec-delta", {"target": "verification.md", "fields": {}, "body": "x"}, "verification.md"),
 ]
@@ -45,7 +45,7 @@ def test_each_kind_still_writes_its_own_file(product_at):
     write(root, "task", {"identity": "TASK-001", "fields": TASK_FIELDS, "body": "b"})
     write(root, "task", {"identity": "TASK-001", "fields": {}, "body": "by identity"})
     # 3.4 П10: a slice is Analyze's; past `analyzed` its own file is refused too (the owner step).
-    code, out = write(root, "slice", {"identity": "SLICE-01", "fields": {}, "body": "new body"}, check=False)
+    code, out = write(root, "slice", {"identity": "system.core", "fields": {}, "body": "new body"}, check=False)
     assert code != 0 and "Analyze closes" in out, out
     write(root, "change", {"fields": {"route": "code"}})
     assert "by identity" in (change / "tasks" / "TASK-001.md").read_text(encoding="utf-8")

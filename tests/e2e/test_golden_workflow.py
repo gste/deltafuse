@@ -16,7 +16,7 @@ def test_golden_lifecycle_flow(tmp_path: Path, repo_root: Path):
     assert len(check_gate(builder.change_dir, "analyzed")) > 0
 
     # Gate 2: Analyzed
-    builder.step_analyze(slices=["SLICE-01"])
+    builder.step_analyze(slices=["system.core"])
     assert check_gate(builder.change_dir, "analyzed") == []
     assert len(check_gate(builder.change_dir, "specified")) > 0
 
@@ -28,7 +28,7 @@ def test_golden_lifecycle_flow(tmp_path: Path, repo_root: Path):
     # Gate 4: Decomposed
     builder.step_decompose([{
         "id": "TASK-001",
-        "slice": "SLICE-01",
+        "slice": "system.core",
         "depends_on": [],
     }])
     assert check_gate(builder.change_dir, "decomposed") == []

@@ -22,7 +22,7 @@ def test_structured_diagnostics_format():
     invalid_task = {
         "id": "INVALID-ID",
         "change": "CHG-001",
-        "slice": "SLICE-01",
+        "slice": "system.core",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],

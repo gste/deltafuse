@@ -58,11 +58,6 @@ def _change_yaml(
         "title": title or change_id,
         "route": route,
         "intent": intent,
-        "deltas": [],
-        "slices": [],
-        "decisions": [],
-        "tasks": [],
-        "verification": None,
     }
 
 
@@ -127,109 +122,6 @@ def scaffold_change(
     )
     return change_dir
 
-
-
-def update_change_child_index(change_dir: Path | str, child_kind: str, child_id: str) -> None:
-    """Update change.yaml child lists (tasks, slices, decisions, deltas) from actual disk artifact."""
-    change_path = Path(change_dir).resolve()
-    if not change_path.is_dir():
-        raise ScaffoldError(f"Change directory not found: {change_path}")
-
-    product_root = find_repo_root(change_path)
-    child_kind = child_kind.strip().lower()
-
-    if child_kind == "task":
-        child_file = change_path / "tasks" / f"{child_id}.md"
-    elif child_kind == "slice":
-        child_file = change_path / "slices" / f"{child_id}.md"
-    elif child_kind == "spec-delta":
-        child_file = change_path / "spec-delta.md"
-    elif child_kind == "decision":
-        from deltafuse.core.decide import find_decision_file
-        child_file = find_decision_file(product_root, child_id)
-    else:
-        raise ScaffoldError(f"Unsupported child index kind: {child_kind}")
-
-    if not child_file.is_file():
-        raise ScaffoldError(f"Child artifact '{child_file}' does not exist on disk")
-
-    child_bytes = child_file.read_bytes()
-    parse_res = strict_read_artifact(child_bytes, has_frontmatter_delimiters=True)
-    real_meta = parse_res.metadata
-    real_id = str(real_meta.get("id") or child_id)
-
-    change_file = change_path / "change.yaml"
-    if not change_file.is_file():
-        raise ScaffoldError(f"change.yaml missing in {change_path}")
-
-    with ProductMutationLock(product_root):
-        change_bytes = change_file.read_bytes()
-        change_sha256 = hashlib.sha256(change_bytes).hexdigest()
-        change_meta = strict_parse_yaml(change_bytes.decode("utf-8"))
-
-        field_key = "tasks" if child_kind == "task" else "slices" if child_kind == "slice" else "deltas" if child_kind == "spec-delta" else "decisions"
-        items = change_meta.get(field_key) or []
-        if not isinstance(items, list):
-            items = []
-
-        if child_kind in ("task", "decision"):
-            if real_id not in items:
-                items.append(real_id)
-        elif child_kind == "slice":
-            found = False
-            new_items = []
-            for item in items:
-                if isinstance(item, dict) and item.get("id") == real_id:
-                    new_items.append({"id": real_id, "file": f"slices/{real_id}.md"})
-                    found = True
-                else:
-                    new_items.append(item)
-            if not found:
-                new_items.append({"id": real_id, "file": f"slices/{real_id}.md"})
-            items = new_items
-        elif child_kind == "spec-delta":
-            delta_id = str(real_meta.get("id") or "DELTA-01")
-            slice_id = str(real_meta.get("slice") or "SLICE-01")
-            delta_kind = str(real_meta.get("kind") or "requirements")
-            delta_summary = str(real_meta.get("summary") or "Spec delta")
-            empty_proj = {"operation": "none", "refs": []}
-            delta_obj = {
-                "id": delta_id,
-                "slice": slice_id,
-                "kind": delta_kind,
-                "summary": delta_summary,
-                "specification": real_meta.get("specification") or empty_proj,
-                "catalog": real_meta.get("catalog") or empty_proj,
-                "decisions": real_meta.get("decisions") or empty_proj,
-                "tasks": real_meta.get("tasks") or empty_proj,
-                "tests": real_meta.get("tests") or empty_proj,
-                "implementation": real_meta.get("implementation") or empty_proj,
-                "evidence": real_meta.get("evidence") or empty_proj,
-            }
-            found = False
-            new_items = []
-            for item in items:
-                if isinstance(item, dict) and item.get("id") == delta_id:
-                    new_items.append(delta_obj)
-                    found = True
-                else:
-                    new_items.append(item)
-            if not found:
-                new_items.append(delta_obj)
-            items = new_items
-
-        change_meta[field_key] = items
-
-        registry = ArtifactRegistry()
-        val_res = registry.validate_storage_schema("change", change_meta)
-        if not val_res.valid:
-            diag_msgs = [f"{d.path}: {d.message}" for d in val_res.diagnostics]
-            raise ScaffoldError(f"Updated change.yaml schema validation failed: {'; '.join(diag_msgs)}")
-
-        candidate_str = strict_encode_yaml(change_meta, kind="change")
-        candidate_bytes = candidate_str.encode("utf-8")
-
-        atomic_replace(change_file, candidate_bytes, expected_sha256=change_sha256)
 
 
 def _valid_change_id(change_id: str) -> bool:

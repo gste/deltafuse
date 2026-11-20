@@ -95,7 +95,7 @@ def _row(kind: str, act: dict) -> dict:
 def test_fold_takes_gates_bits_and_verdicts_and_a_void_drops_what_follows():
     rows = [
         _row("gate", {"gate": "intake"}),
-        _row("done", {"step": "specify", "unit": "SLICE-01"}),
+        _row("done", {"step": "specify", "unit": "system.core"}),
         _row("gate", {"gate": "analyzed"}),
         _row("decide", {"verdict": "spec", "status": "accepted"}),
         _row("gate", {"gate": "specified"}),
@@ -109,7 +109,7 @@ def test_fold_takes_gates_bits_and_verdicts_and_a_void_drops_what_follows():
     voided = gates.fold_rows(rows + [_row("decide", {"verdict": "spec", "status": "rejected", "void_from": "specified"})],
                              "CHG-001")
     assert voided.current == "specified"
-    assert voided.bit("specify", "SLICE-01") is None  # owner decision 4: rejection voids the Specify bits
+    assert voided.bit("specify", "system.core") is None  # owner decision 4: rejection voids the Specify bits
     assert voided.bit("decompose") is None
     assert (voided.spec_verdict()["act"] or {})["status"] == "rejected"
 
@@ -284,8 +284,8 @@ def test_every_task_closed_halts_for_the_human_e6(tmp_path: Path, repo_root: Pat
 def test_tasks_are_taken_in_dependency_order(tmp_path: Path, repo_root: Path):
     root = _product(tmp_path, repo_root)
     builder = MockChangeBuilder(root).step_intake().step_analyze().step_specify().step_decompose([
-        {"id": "TASK-001", "slice": "SLICE-01", "depends_on": ["TASK-002"]},
-        {"id": "TASK-002", "slice": "SLICE-01", "depends_on": []},
+        {"id": "TASK-001", "slice": "system.core", "depends_on": ["TASK-002"]},
+        {"id": "TASK-002", "slice": "system.core", "depends_on": []},
     ])
     ctx = gates.Ctx(builder.change_dir)
     assert list(ctx.tasks) == ["TASK-002", "TASK-001"]

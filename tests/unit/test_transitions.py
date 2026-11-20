@@ -52,9 +52,9 @@ def test_record_trace_warnings_writes_the_p12_advisory_findings(tmp_path: Path, 
     (builder.change_dir / "routing.yaml").write_text(yaml.safe_dump(routing), encoding="utf-8")
     slices = builder.change_dir / "slices"
     slices.mkdir(parents=True, exist_ok=True)
-    (slices / "SLICE-01.md").write_text(
-        "---\nid: SLICE-01\nchange: CHG-080\ntitle: T\n"
-        "primary_capability: system.core\nspec_refs: []\nclaims: [CR-001]\n---\n\n# SLICE-01\n",
+    (slices / "system.core.md").write_text(
+        "---\nid: system.core\nchange: CHG-080\ntitle: T\n"
+        "primary_capability: system.core\nspec_refs: []\nclaims: [CR-001]\n---\n\n# system.core\n",
         encoding="utf-8",
     )
 
@@ -94,9 +94,9 @@ def test_done_leaves_the_workers_cyrillic_slice_as_written(tmp_path: Path, repo_
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-082", title="Unicode").step_intake().step_analyze()
     builder._core_advance("analyzed")
-    slice_file = builder.change_dir / "slices" / "SLICE-01.md"
+    slice_file = builder.change_dir / "slices" / "system.core.md"
     slice_file.write_text(
-        slice_file.read_text(encoding="utf-8").replace("# SLICE-01", "# Открытие вклада"),
+        slice_file.read_text(encoding="utf-8").replace("# system.core", "# Открытие вклада"),
         encoding="utf-8",
     )
     before = slice_file.read_bytes()
@@ -105,7 +105,7 @@ def test_done_leaves_the_workers_cyrillic_slice_as_written(tmp_path: Path, repo_
         encoding="utf-8",
     )
     data, _ = done(builder.change_dir)
-    assert data["recorded"] == ["done specify SLICE-01"]
+    assert data["recorded"] == ["done specify system.core"]
     assert slice_file.read_bytes() == before and "# Открытие вклада" in slice_file.read_text(encoding="utf-8")
 
 

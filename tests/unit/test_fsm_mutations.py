@@ -110,8 +110,8 @@ def test_mutation_t3_converged_accepts_cancelled_task(tmp_path: Path, repo_root:
         .step_specify()
         .step_decompose(
             tasks=[
-                {"id": "TASK-001", "slice": "SLICE-01", "depends_on": []},
-                {"id": "TASK-002", "slice": "SLICE-01", "depends_on": []},
+                {"id": "TASK-001", "slice": "system.core", "depends_on": []},
+                {"id": "TASK-002", "slice": "system.core", "depends_on": []},
             ]
         )
         .step_declare()
@@ -208,7 +208,7 @@ def test_mutation_f004_path_traversal_rejected(tmp_path: Path):
         .step_analyze()
     )
     from deltafuse.core.frontmatter import parse_frontmatter
-    slice_file = builder.change_dir / "slices" / "SLICE-01.md"
+    slice_file = builder.change_dir / "slices" / "system.core.md"
     meta, body = parse_frontmatter(slice_file.read_text(encoding="utf-8"))
     meta["spec_refs"] = ["../outside_spec.md"]
     slice_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")

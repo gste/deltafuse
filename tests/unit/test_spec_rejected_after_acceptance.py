@@ -73,7 +73,7 @@ def test_rejecting_after_decompose_returns_the_change_to_analyzed(tmp_path: Path
     state = fold(change)
     assert state.last_gate == "analyzed" and state.current == "specified"
     assert _rejection(change)["status"] == "rejected" and _rejection(change)["void_from"] == "specified"
-    assert state.bit("specify", "SLICE-01") is None
+    assert state.bit("specify", "system.core") is None
     assert not state.chain_errors
     # No gate ahead opens on the rejected specification.
     assert check_gate(change, "decomposed")  # its specification is not the accepted one

@@ -25,18 +25,21 @@ def test_coverage_schema_validation(registry: SchemaRegistry):
         "change": "CHG-001",
         "claims": {
             "CR-001": {
-                "slice": "SLICE-01",
+                "slice": "system.core",
                 "tasks": ["TASK-001"],
                 "spec_refs": ["docs/spec/auth.md#REQ-01"],
                 "evidence": {
                     "red": "evidence/red/TASK-001.yaml",
                     "green": "evidence/green/TASK-001.yaml",
                 },
-                "status": "implemented"
             }
         }
     }
     assert registry.validate("coverage", valid_coverage) == []
+    # 3.4 П10: a claim has no status (its state is folded from the records); the claim object is strict.
+    with_status = {"change": "CHG-001", "claims": {"CR-001": dict(valid_coverage["claims"]["CR-001"],
+                                                                  status="implemented")}}
+    assert registry.validate("coverage", with_status) != []
 
     with_schema_version = dict(valid_coverage, schema_version=3)
     assert registry.validate("coverage", with_schema_version) == []

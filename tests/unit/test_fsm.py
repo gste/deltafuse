@@ -33,11 +33,6 @@ def test_check_gate_lifecycle(tmp_path: Path, repo_root: Path):
         "id: CHG-001\n"
         "title: Test change\n"
         "intent: feature\n"
-        "deltas: []\n"
-        "slices: []\n"
-        "decisions: []\n"
-        "tasks: []\n"
-        "verification: null\n"
     )
     (change_dir / "change.yaml").write_text(change_yaml_content, encoding="utf-8")
 
@@ -52,11 +47,11 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
     change_dir.mkdir(parents=True)
     (change_dir / "request.md").write_text(request_text("CHG-001", {"CR-001": "Implement feature."}), encoding="utf-8")
     (change_dir / "routing.yaml").write_text(yaml.safe_dump({"change": "CHG-001", "claims": {"CR-001": {"primary_capability": "system.core", "confidence": "high"}}}), encoding="utf-8")
-    (change_dir / "coverage.yaml").write_text(yaml.safe_dump({"change": "CHG-001", "claims": {"CR-001": {"slice": "SLICE-01", "status": "pending"}}}), encoding="utf-8")
+    (change_dir / "coverage.yaml").write_text(yaml.safe_dump({"change": "CHG-001", "claims": {"CR-001": {"slice": "system.core", "status": "pending"}}}), encoding="utf-8")
     slices_dir = change_dir / "slices"
     slices_dir.mkdir(parents=True)
-    (slices_dir / "SLICE-01.md").write_text(
-        "---\nid: SLICE-01\nchange: CHG-001\ntitle: S\nprimary_capability: c\nclaims: [CR-001]\n---\n# S\n",
+    (slices_dir / "system.core.md").write_text(
+        "---\nid: system.core\nchange: CHG-001\ntitle: S\nprimary_capability: c\nclaims: [CR-001]\n---\n# S\n",
         encoding="utf-8"
     )
     change_yaml = {
@@ -66,7 +61,7 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
         "status": "analyzed",
         "framework": {"version": "2.0.0", "content_hash": yaml.safe_load((tmp_path / ".deltafuse" / "lock.yaml").read_text(encoding="utf-8"))["framework"]["content_hash"]},
         "analysis": {"routing": "routing.yaml", "summary": "analysis.md"},
-        "deltas": [], "slices": [{"id": "SLICE-01", "status": "draft", "file": "slices/SLICE-01.md"}],
+        "deltas": [], "slices": [{"id": "system.core", "status": "draft", "file": "slices/system.core.md"}],
         "decisions": [], "tasks": []
     }
     (change_dir / "change.yaml").write_text(yaml.safe_dump(change_yaml), encoding="utf-8")
@@ -153,14 +148,26 @@ def _set_slice_capability(
     change_dir: Path,
     capability: str,
     spec_refs: list[str] | None = None,
-    slice_id: str = "SLICE-01",
+    slice_id: str = "system.core",
 ) -> None:
+    """Route the slice's claims to `capability` (3.4 П10: a slice is named by its capability, so the
+    slice becomes `slices/<capability>.md`)."""
+    routing_file = change_dir / "routing.yaml"
+    routing = yaml.safe_load(routing_file.read_text(encoding="utf-8"))
+    for row in routing["claims"].values():
+        if row.get("primary_capability") == slice_id:
+            row["primary_capability"] = capability
+    routing_file.write_text(yaml.safe_dump(routing, sort_keys=False), encoding="utf-8")
     slice_file = change_dir / "slices" / f"{slice_id}.md"
     meta, body = parse_frontmatter(slice_file.read_text(encoding="utf-8"))
-    meta["primary_capability"] = capability
+    slice_file.unlink()
+    meta["id"] = capability
+    meta["claims"] = sorted(cid for cid, row in routing["claims"].items()
+                            if row.get("primary_capability") == capability)
     if spec_refs is not None:
         meta["spec_refs"] = spec_refs
-    slice_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
+    (change_dir / "slices" / f"{capability}.md").write_text(
+        f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
 
 
 def test_specified_rejects_missing_live_spec_and_invalid_catalog(tmp_path: Path, repo_root: Path):
@@ -733,8 +740,8 @@ def test_converged_accepts_cancelled_and_superseded_tasks(tmp_path: Path, repo_r
         .step_specify()
         .step_decompose(
             tasks=[
-                {"id": "TASK-001", "slice": "SLICE-01", "depends_on": []},
-                {"id": "TASK-002", "slice": "SLICE-01", "depends_on": ["TASK-001"]},
+                {"id": "TASK-001", "slice": "system.core", "depends_on": []},
+                {"id": "TASK-002", "slice": "system.core", "depends_on": ["TASK-001"]},
             ]
         )
         .step_declare()
@@ -866,15 +873,15 @@ def test_analyzed_ignores_coverage_top_level_unknown_keys(tmp_path: Path, repo_r
 
 
 def test_analyzed_accepts_two_slice_files(tmp_path: Path, repo_root: Path):
-    """RM-022 / AB-02: a two-capability Change writes SLICE-01 and SLICE-02."""
+    """RM-022 / AB-02: a two-capability Change writes a slice per capability (3.4 П10: named by it)."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-040", title="Multi-cap slices")
-        .step_intake()
-        .step_analyze(slices=["SLICE-01", "SLICE-02"])
+        .step_intake(claims=["CR-001", "CR-002"])
+        .step_analyze(slices=["system.core", "system.extra"])
     )
-    assert (builder.change_dir / "slices" / "SLICE-01.md").is_file()
-    assert (builder.change_dir / "slices" / "SLICE-02.md").is_file()
+    assert (builder.change_dir / "slices" / "system.core.md").is_file()
+    assert (builder.change_dir / "slices" / "system.extra.md").is_file()
     assert check_gate(builder.change_dir, "analyzed") == []
 
 
@@ -883,8 +890,8 @@ def test_two_slices_do_not_satisfy_specified_without_live_spec(tmp_path: Path, r
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-041", title="Two slices still need live spec")
-        .step_intake()
-        .step_analyze(slices=["SLICE-01", "SLICE-02"])
+        .step_intake(claims=["CR-001", "CR-002"])
+        .step_analyze(slices=["system.core", "system.extra"])
         .step_specify()
     )
     catalog = {
@@ -896,7 +903,11 @@ def test_two_slices_do_not_satisfy_specified_without_live_spec(tmp_path: Path, r
                     "usage_stats": {
                         "summary": "Per-key usage statistics",
                         "spec": ["docs/spec/monitoring/usage_stats.md"],
-                    }
+                    },
+                    "usage_report": {
+                        "summary": "Usage report",
+                        "spec": ["docs/spec/monitoring/usage_stats.md"],
+                    },
                 },
             }
         },
@@ -904,10 +915,10 @@ def test_two_slices_do_not_satisfy_specified_without_live_spec(tmp_path: Path, r
     (tmp_path / "docs" / "spec" / "_capabilities.yaml").write_text(
         yaml.safe_dump(catalog, sort_keys=False), encoding="utf-8"
     )
-    for slice_id in ("SLICE-01", "SLICE-02"):
+    for slice_id, capability in (("system.core", "monitoring.usage_stats"), ("system.extra", "monitoring.usage_report")):
         _set_slice_capability(
             builder.change_dir,
-            "monitoring.usage_stats",
+            capability,
             spec_refs=["docs/spec/monitoring/usage_stats.md#REQ-US-01"],
             slice_id=slice_id,
         )
@@ -925,13 +936,13 @@ def test_two_slices_do_not_satisfy_specified_without_live_spec(tmp_path: Path, r
 
 
 def test_analyze_skill_does_not_freeze_single_slice(repo_root: Path):
-    """RM-022 / AB-02: canonical skill must not freeze Analyze to one SLICE-01 file."""
+    """RM-022 / AB-02: canonical skill must not freeze Analyze to one system.core file."""
     skill = (repo_root / "process" / "skills" / "analyze" / "SKILL.md").read_text(
         encoding="utf-8"
     )
     assert "Do not collapse a multi-capability Change into a single" in skill
     assert "`analyzed.slices`" in skill  # 3.4 П9: the requirement the Core names, was analyze_pass
-    assert "пиши только SLICE-01" not in skill
+    assert "пиши только system.core" not in skill
     assert "ONLY one file" not in skill
 
 
@@ -986,8 +997,8 @@ def _two_tasks(tmp_path: Path, repo_root: Path, change_id: str) -> MockChangeBui
         .step_specify()
         .step_decompose(
             tasks=[
-                {"id": "TASK-001", "slice": "SLICE-01", "depends_on": []},
-                {"id": "TASK-002", "slice": "SLICE-01", "depends_on": ["TASK-001"]},
+                {"id": "TASK-001", "slice": "system.core", "depends_on": []},
+                {"id": "TASK-002", "slice": "system.core", "depends_on": ["TASK-001"]},
             ]
         )
     )

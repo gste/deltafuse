@@ -22,7 +22,7 @@ def _specify_done(builder: MockChangeBuilder) -> None:
         "modified: []\nremoved: []\n---\n\n# Spec Delta\nDetails\n",
         encoding="utf-8",
     )
-    record(builder.change_dir, builder.change_id, "done", {"step": "specify", "unit": "SLICE-01"})
+    record(builder.change_dir, builder.change_id, "done", {"step": "specify", "unit": "system.core"})
 
 
 def _halt_schema(repo_root: Path) -> dict:

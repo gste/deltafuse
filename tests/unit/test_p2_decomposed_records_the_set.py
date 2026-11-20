@@ -48,7 +48,7 @@ def _with_pom(tmp_path: Path) -> tuple[Path, Path]:
     change = root / "docs" / "changes" / "CHG-721"
     (change / "tasks").mkdir(parents=True)
     (change / "change.yaml").write_text("id: CHG-721\n", encoding="utf-8")
-    meta = {"id": "TASK-001", "slice": "SLICE-01", "allowed_paths": ["src/app.py", "pom.xml"]}
+    meta = {"id": "TASK-001", "slice": "system.core", "allowed_paths": ["src/app.py", "pom.xml"]}
     (change / "tasks" / "TASK-001.md").write_text("---\n" + yaml.safe_dump(meta) + "---\n", encoding="utf-8")
     return root, change
 

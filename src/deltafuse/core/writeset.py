@@ -353,19 +353,12 @@ def _glob_covers(task_glob: str, slice_glob: str) -> bool:
 
 
 def task_envelope_errors(change_path: Path) -> list[str]:
-    """SEC-04 / DF3-006: task allowed_paths must stay inside their slice
-    target_paths (or the capability-catalog roots when the slice declares
-    none). A task cannot widen its write envelope by editing YAML."""
+    """SEC-04 / DF3-006: task allowed_paths stay inside the capability-catalog roots and what the
+    route writes. A task cannot widen its write envelope by editing YAML."""
     tasks_dir = change_path / "tasks"
     if not tasks_dir.is_dir():
         return []
-    slice_bounds: dict[str, list[str]] = {}
-    for sf, meta in iter_frontmatter(change_path / "slices", "*.md", "*.yaml"):
-        bounds = [str(g) for g in meta.get("target_paths") or []]
-        if bounds:
-            slice_bounds[str(meta.get("id") or sf.stem)] = bounds
-
-    # A slice that declares no target_paths is bounded by the capability roots
+    # A task is bounded by the capability roots
     # plus what the Change's route may write in Declare and Implement. The
     # roots alone (src, tests, docs/spec) never cover an ops route's
     # deploy/**, docs/ops/**, ops/**: every ops task was blocked, and the slice
@@ -384,8 +377,7 @@ def task_envelope_errors(change_path: Path) -> list[str]:
     errors: list[str] = []
     for tf, meta in iter_frontmatter(tasks_dir):
         tid = str(meta.get("id") or tf.stem)
-        sid = str(meta.get("slice") or "")
-        bounds = slice_bounds.get(sid) or default_bounds
+        bounds = default_bounds
         for field in ("allowed_paths",):
             for raw in meta.get(field) or []:
                 problem = product_path_error(raw)

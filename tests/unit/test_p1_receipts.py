@@ -86,7 +86,7 @@ def test_a_crlf_checkout_is_the_same_journal(tmp_path: Path):
     _put(change_dir, _lines(change_dir), newline="\r\n")
     assert [r["digest"] for r in receipts.records(change_dir)] == before
     assert receipts.chain_errors(change_dir, "CHG-001") == []
-    record(change_dir, "CHG-001", "done", {"step": "specify", "unit": "SLICE-01"})
+    record(change_dir, "CHG-001", "done", {"step": "specify", "unit": "system.core"})
     assert receipts.chain_errors(change_dir, "CHG-001") == []
     assert len(receipts.records(change_dir)) == 4
 

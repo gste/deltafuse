@@ -127,7 +127,6 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | id | owner | unit | fact |
 |---|---|---|---|
 | `converged.outcome` | worker | - | verification.md records `converged` |
-| `converged.claims` | worker | - | every claim has its tasks' evidence |
 | `converged.delta_disk` | worker | - | the spec delta matches the disk |
 | `converged.drafts` | human | - | no draft capability |
 | `converged.spec` | worker | - | the accepted specification stands |

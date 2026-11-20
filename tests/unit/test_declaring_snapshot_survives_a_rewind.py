@@ -70,7 +70,7 @@ def test_the_second_declaring_gate_keeps_the_first_snapshot(tmp_path: Path, repo
 def test_a_file_a_task_gained_after_the_first_gate_is_snapshotted_as_it_is(tmp_path: Path, repo_root: Path):
     """The other side of "keep the first": a path the first gate never saw has no earlier copy,
     so the second gate takes it."""
-    tasks = [{"id": "TASK-001", "slice": "SLICE-01", "depends_on": [], "allowed_paths": ["src/core.py"]}]
+    tasks = [{"id": "TASK-001", "slice": "system.core", "depends_on": [], "allowed_paths": ["src/core.py"]}]
     install(target_dir=tmp_path, framework_root=repo_root)
     code = tmp_path / "src" / "core.py"
     code.parent.mkdir(parents=True, exist_ok=True)

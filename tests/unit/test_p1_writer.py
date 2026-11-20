@@ -16,10 +16,9 @@ def test_a_write_is_one_record_of_its_change_without_absolute_paths(tmp_path: Pa
     task = builder.change_dir / "tasks" / "TASK-009.md"
     [record] = [r for r in receipts.records(builder.change_dir) if r["kind"] == "write" and r["act"]["artifact"] == "task"]
     assert record["by"] == "worker" and record["change"] == "CHG-740"
-    # 3.4 П10: four keys; the paths are the file and (until the index goes) change.yaml it joined
+    # 3.4 П10: four keys; the one path is the file (change.yaml keeps no index of its children)
     assert record["act"] == {"artifact": "task", "id": "TASK-009", "operation": "create", "fields": sorted(TASK)}
-    assert record["paths"] == {"docs/changes/CHG-740/tasks/TASK-009.md": receipts.file_digest(task),
-                               "docs/changes/CHG-740/change.yaml": receipts.file_digest(builder.change_dir / "change.yaml")}
+    assert record["paths"] == {"docs/changes/CHG-740/tasks/TASK-009.md": receipts.file_digest(task)}
     assert str(tmp_path).replace("\\", "/") not in receipts.canonical(record).decode("utf-8")
     assert not list((tmp_path / ".deltafuse" / "receipts").glob("tx-*.json"))  # no receipt files any more
     assert receipt["operation"] == "create" and receipt["target"].endswith("tasks/TASK-009.md")

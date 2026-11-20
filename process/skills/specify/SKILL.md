@@ -29,7 +29,7 @@ Read the named slice, its typed delta, the spec files the step lists, accepted r
        "modified": [],
        "removed": []
      },
-     "body": "## SLICE-01\n\nWhat changes for the human reviewer, in prose."
+     "body": "## <domain>.<capability>\n\nWhat changes for the human reviewer, in prose."
    }
    ```
 

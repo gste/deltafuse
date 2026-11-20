@@ -109,7 +109,6 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | id | owner | unit | fact |
 |---|---|---|---|
 | `converged.outcome` | worker | - | verification.md records `converged` |
-| `converged.claims` | worker | - | every claim has its tasks' evidence |
 | `converged.delta_disk` | worker | - | the spec delta matches the disk |
 | `converged.drafts` | human | - | no draft capability |
 | `converged.spec` | worker | - | the accepted specification stands |
