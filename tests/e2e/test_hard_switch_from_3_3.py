@@ -114,3 +114,36 @@ def test_a_hand_edit_riding_on_the_upgrade_is_still_refused(tmp_path: Path):
     gitignore.write_text(gitignore.read_text(encoding="utf-8") + "src/\n", encoding="utf-8")
     proc = commit(root, "upgrade plus a hand edit", verify=True)
     assert proc.returncode != 0 and ".gitignore" in proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("status", ["analyzed", "rejected"])
+def test_a_3_3_product_with_a_change_in_docs_changes_is_refused_with_the_pinned_cores_commands(
+    tmp_path: Path, status: str
+):
+    """3.4 П9 (section 6): a Change is active by its place. A 3.3 Change still in docs/changes/ -
+    open, or closed by 3.3's `decide --close` and not archived - stops the switch, and the refusal
+    names the 3.3 Core's commands: finish or close it, then `deltafuse archive`. No Change is carried
+    across on the fly."""
+    root = tmp_path / "svc"
+    _a_3_3_product(root)
+    put(root, "docs/changes/CHG-002-open/change.yaml", f"id: CHG-002-open\nstatus: {status}\n")
+    put(root, "docs/changes/CHG-002-open/request.md", "# Request\n")
+    commit(root, "a 3.3 Change in flight")
+    code, out = cli("init", root, "--force", check=False)
+    assert code != 0 and "CHG-002-open" in out and "deltafuse archive <change-dir>" in out, out
+    assert (root / ".deltafuse" / "transitions.jsonl").is_file()  # nothing moved
+
+
+def test_a_3_4_product_with_an_active_change_is_refused_with_done_and_close(tmp_path: Path):
+    """The same guard on a 3.4 product: `done` closes a converged Change, `decide --close` any other."""
+    from tests.fixtures.change_builder import MockChangeBuilder
+
+    root = tmp_path / "svc"
+    root.mkdir()
+    install(target_dir=root, framework_root=REPO_ROOT)
+    MockChangeBuilder(root, change_id="CHG-003").step_intake()
+    lock = root / ".deltafuse" / "lock.yaml"
+    lock.write_text(re.sub(r"sha256:[0-9a-f]{64}", "sha256:" + "cd" * 32, lock.read_text(encoding="utf-8")),
+                    encoding="utf-8")
+    code, out = cli("init", root, "--force", check=False)
+    assert code != 0 and "CHG-003" in out and "deltafuse done <change-dir>" in out and "--close" in out, out

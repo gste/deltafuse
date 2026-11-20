@@ -8,59 +8,20 @@ land in the journal in order, and the converged Change goes to the archive.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
 from deltafuse.cli import main
-from deltafuse.core.evidence import run_evidence
 from deltafuse.core.installer import install
 from deltafuse.core.receipts import records
 from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
-
-TASKS = ("TASK-001", "TASK-002")
 
 
 def _cli(capsys, *argv: str) -> tuple[int, dict]:
     code = main([*argv, "--json"])
     out, _ = capsys.readouterr()
     return code, json.loads(out)
-
-
-def _oracle(product: Path, task_id: str) -> str:
-    name = task_id.lower().replace("-", "_")
-    test = product / "tests" / f"test_{name}.py"
-    test.parent.mkdir(parents=True, exist_ok=True)
-    flag = f"FEATURE_{task_id[-3:]} = True"
-    test.write_text(
-        "from pathlib import Path\n"
-        f"assert {flag!r} in Path('src/core.py').read_text(encoding='utf-8'), '{task_id} not implemented'\n",
-        encoding="utf-8",
-    )
-    return test.relative_to(product).as_posix()
-
-
-def _implement(product: Path, task_id: str) -> None:
-    core = product / "src" / "core.py"
-    core.parent.mkdir(parents=True, exist_ok=True)
-    before = core.read_text(encoding="utf-8") if core.is_file() else ""
-    core.write_text(before + f"FEATURE_{task_id[-3:]} = True\n", encoding="utf-8")
-
-
-def _tasks(builder: MockChangeBuilder, depends: dict[str, list[str]]) -> None:
-    """Decompose's output, written as the Writer leaves it - no gate recorded by the fixture."""
-    tasks = builder.change_dir / "tasks"
-    tasks.mkdir(parents=True, exist_ok=True)
-    for tid, deps in depends.items():
-        (tasks / f"{tid}.md").write_text(
-            f"---\nid: {tid}\nchange: {builder.change_id}\nslice: SLICE-01\nkind: feature\n"
-            f"depends_on: [{', '.join(deps)}]\nrequirement_delta: added\nspec_refs: [docs/spec/core.md#REQ-01]\n"
-            "design_ref: null\nallowed_paths: [src/core.py]\nforbidden_paths: [src/secret.py]\n"
-            "context_budget: {max_tokens: 16000, max_files: 24}\n---\n\n"
-            f"# {tid}\nImplementation details\n",
-            encoding="utf-8",
-        )
 
 
 def _spec_delta(builder: MockChangeBuilder) -> None:
@@ -87,74 +48,6 @@ def _up_to_specify(tmp_path: Path, repo_root: Path, capsys, change_id: str = "CH
     assert code == 0 and data["recorded"] == ["gate analyzed"]
     assert (data["requirement"]["id"], data["requirement"]["unit"]) == ("specified.slice", "SLICE-01")
     return builder
-
-
-def test_a_feature_goes_from_intake_to_the_archive_by_next_and_done(tmp_path: Path, repo_root: Path, capsys):
-    builder = _up_to_specify(tmp_path, repo_root, capsys)
-    change = builder.change_dir
-    calls = 2  # done for Intake and Analyze
-
-    _spec_delta(builder)
-    code, data = _cli(capsys, "done", change.as_posix())
-    calls += 1
-    assert code == 0 and data["recorded"] == ["done specify SLICE-01"]
-    assert data["requirement"]["id"] == "specified.verdict" and data["halt"]["kind"] == "spec"
-    accept = next(c["command"] for c in data["halt"]["choices"] if c["id"].startswith("accept"))
-    assert accept.endswith("--spec --status accepted")
-
-    assert main(["decide", change.as_posix(), "--spec", "--status", "accepted"]) == 0
-    capsys.readouterr()
-
-    _tasks(builder, {"TASK-001": [], "TASK-002": ["TASK-001"]})
-    oracles = {tid: _oracle(tmp_path, tid) for tid in TASKS}
-    code, data = _cli(capsys, "done", change.as_posix())
-    calls += 1
-    assert code == 0 and data["recorded"] == ["done decompose", "gate decomposed"]
-
-    for tid in TASKS:
-        code, data = _cli(capsys, "next", str(tmp_path))
-        assert (data["requirement"]["id"], data["requirement"]["unit"]) == ("declared.red", tid)
-        assert run_evidence(change, phase="red", task=tid, argv=[sys.executable, oracles[tid]],
-                            changed_paths=[oracles[tid]]).authentic
-        code, data = _cli(capsys, "done", change.as_posix())
-        calls += 1
-        assert code == 0
-    assert data["recorded"] == ["gate declared"]
-
-    for tid in TASKS:
-        code, data = _cli(capsys, "next", str(tmp_path))
-        assert (data["requirement"]["id"], data["requirement"]["unit"]) == ("implemented.green", tid)
-        _implement(tmp_path, tid)
-        for phase in ("green", "regression"):
-            assert run_evidence(change, phase=phase, task=tid, argv=[sys.executable, oracles[tid]],
-                                changed_paths=["src/core.py"]).payload["result"] == "passed"
-        code, data = _cli(capsys, "done", change.as_posix())
-        calls += 1
-        assert code == 0
-    # TASK-002 moved src/**: TASK-001's evidence is recorded again on the current tree.
-    assert (data["requirement"]["id"], data["requirement"]["unit"]) == ("implemented.current", "TASK-001")
-    for phase in ("green", "regression"):
-        run_evidence(change, phase=phase, task="TASK-001", argv=[sys.executable, oracles["TASK-001"]],
-                     changed_paths=["src/core.py"])
-    code, data = _cli(capsys, "done", change.as_posix())
-    calls += 1
-    assert code == 0 and data["recorded"] == ["gate implemented"]
-
-    (change / "verification.md").write_text("# Change Verification\n\n- Outcome: `converged`\n", encoding="utf-8")
-    run_evidence(change, phase="verification", task=None, argv=[sys.executable, oracles["TASK-002"]])
-    code, data = _cli(capsys, "done", change.as_posix())
-    calls += 1
-    assert code == 0 and data["recorded"][0] == "gate converged" and data["recorded"][1].startswith("archive ")
-    assert not change.exists()
-    archived = next((tmp_path / "docs" / "archive" / "changes").glob("*-CHG-950"))
-    gates_in_order = [r["act"]["gate"] for r in records(archived) if r["kind"] == "gate"]
-    assert gates_in_order == ["intake", "analyzed", "specified", "decomposed", "declared", "implemented", "converged"]
-    # One form, ten times (section 7): not 16 commands in 14 forms.
-    assert calls == 10
-
-    code, data = _cli(capsys, "next", str(tmp_path))
-    assert code == 0 and data["change"] is None and data["halt"]["kind"] == "done"
-    assert main(["done", archived.as_posix()]) == 2  # closed: nothing to move
 
 
 def test_done_exits_1_on_errors_and_on_a_human_halt_and_records_nothing(tmp_path: Path, repo_root: Path, capsys):
@@ -205,3 +98,125 @@ def test_the_bench_reads_a_done_refusal_by_its_owner():
     assert waits_for_human(human) and not waits_for_human(worker)
     collected = collect_attempts([human, worker, {"cmd": "done", "ok": True, "gate": "declared"}])
     assert collected["human_waits"] == 1 and collected["retries"]["check_gate"] == 1
+
+
+# --- the lifecycle driven by `next` and `done` (section 7) -------------------------------------
+
+from tests.fixtures.lifecycle_driver import CONTENT, LIFECYCLE, Driver, Plan, Task, product  # noqa: E402
+
+GATE_ORDER = ("intake", "analyzed", "specified", "decomposed", "declared", "implemented", "converged")
+
+
+def _archived(root: Path, change: str) -> Path:
+    [found] = (root / "docs" / "archive" / "changes").glob(f"*-{change}")
+    return found
+
+
+def _gates(change_dir: Path) -> list[dict]:
+    return [r["act"] for r in records(change_dir) if r["kind"] == "gate"]
+
+
+def _ends_archived(driver: Driver, final: dict, *, converged: bool = True) -> Path:
+    """The common end: the Change is in the archive, `next` answers done with exit 0, the lifecycle
+    moved by `next`, `done` and the halts' own commands only, every gate in its turn."""
+    assert final["halt"]["kind"] == "done" and final["change"] is None, final
+    assert driver.next()[0] == 0
+    assert not driver.change.exists()
+    archived = _archived(driver.root, driver.plan.change)
+    kinds = {argv[0] for argv in driver.commands}
+    assert kinds <= set(LIFECYCLE) | set(CONTENT), kinds
+    assert all(argv[0] != "decide" or "--json" not in argv for argv in driver.commands)
+    seq = [GATE_ORDER.index(act["gate"]) for act in _gates(archived)]
+    assert seq[0] == 0 and (seq[-1] == len(GATE_ORDER) - 1 or not converged)
+    assert all(b <= a + 1 for a, b in zip(seq, seq[1:])), seq  # in turn; back only after a void
+    return archived
+
+
+def test_a_feature_goes_from_intake_to_the_archive_in_ten_dones(tmp_path: Path):
+    """1 slice, 2 tasks: `done` ten times in one form, against 16 commands in 14 forms in 3.3."""
+    root = product(tmp_path / "p")
+    plan = Plan("CHG-960", tasks=[Task("TASK-001", "ADD = True"), Task("TASK-002", "MUL = True", depends_on=["TASK-001"])],
+                answers={"spec": ["accept-spec:CHG-960"]})
+    driver = Driver(root, plan)
+    archived = _ends_archived(driver, driver.run())
+    assert driver.done_calls == 10 and driver.done_exits == [0] * 10, driver.done_exits
+    assert [a["gate"] for a in _gates(archived)] == list(GATE_ORDER)
+    decides = [argv for argv in driver.commands if argv[0] == "decide"]
+    assert decides == [["decide", f"docs/changes/CHG-960", "--spec", "--status", "accepted"]]
+
+
+def test_a_bugfix_on_an_unchanged_specification_records_specify_skipped(tmp_path: Path):
+    root = product(tmp_path / "p")
+    plan = Plan("CHG-961", intent="bugfix", spec_change=False, tasks=[Task("TASK-001", "FIX = True", delta="modified")])
+    driver = Driver(root, plan)
+    archived = _ends_archived(driver, driver.run())
+    specified = [a for a in _gates(archived) if a["gate"] == "specified"]
+    assert specified and specified[0].get("skipped") is True
+    assert not [argv for argv in driver.commands if argv[0] == "decide"]  # no Human Gate to pass
+    assert set(driver.done_exits) == {0}
+
+
+def test_a_rejected_specification_is_specified_again_and_then_accepted(tmp_path: Path):
+    root = product(tmp_path / "p")
+    plan = Plan("CHG-962", answers={"spec": ["reject-spec:CHG-962", "accept-spec:CHG-962"]})
+    driver = Driver(root, plan)
+    archived = _ends_archived(driver, driver.run())
+    assert driver.spec_passes == 2  # decision 4: the rejection voided the slice's Specify
+    verdicts = [r["act"] for r in records(archived) if r["kind"] == "decide"]
+    assert [v["status"] for v in verdicts] == ["rejected", "accepted"] and verdicts[0]["void_from"] == "specified"
+    assert set(driver.done_exits) == {0}
+
+
+def test_a_blocked_task_is_reopened_declared_and_implemented_again(tmp_path: Path):
+    root = product(tmp_path / "p")
+    plan = Plan("CHG-963", blocked_once={"TASK-001"},
+                answers={"spec": ["accept-spec:CHG-963"], "open.blocked": ["reopen:TASK-001"]})
+    driver = Driver(root, plan)
+    archived = _ends_archived(driver, driver.run())
+    assert ["done", str(driver.change), "--blocked", "TASK-001: the declared oracle cannot pass", "--json"] in driver.commands
+    assert any(h["requirement"] == "open.blocked" for h in driver.halts)
+    gates = [a["gate"] for a in _gates(archived)]
+    assert gates.count("declared") == 2  # the reopen voided `declared` (section 3.5)
+    assert (archived / "reopened" / "TASK-001.1" / "red.yaml").is_file()
+
+
+def test_a_verify_gap_goes_back_to_analyze_and_converges_after(tmp_path: Path):
+    root = product(tmp_path / "p")
+    plan = Plan("CHG-964", outcomes=["spec-gap", "converged"],
+                answers={"spec": ["accept-spec:CHG-964"], "converged.outcome": ["reopen-spec-gap"]})
+    driver = Driver(root, plan)
+    archived = _ends_archived(driver, driver.run())
+    assert driver.verify_passes == 2 and driver.spec_passes == 2
+    gates = [a["gate"] for a in _gates(archived)]
+    assert gates.count("analyzed") == 2 and gates.count("converged") == 1
+    assert (archived / "reopened" / "verify.1" / "verification.md").is_file()
+    # The one refusal is the planned stop at the human's gap: owner human, exit 1.
+    assert driver.done_exits.count(1) == 1
+
+
+def test_every_task_closed_halts_and_the_human_closes_the_change_e6(tmp_path: Path):
+    """E6: the declaring gate passed while the queue said the Change could not converge. Now
+    `declared.live` halts, and the human's `--close` takes the Change to the archive."""
+    root = product(tmp_path / "p", already_met=["DONE = True"])
+    plan = Plan("CHG-965", intent="bugfix", spec_change=False, tasks=[Task("TASK-001", "DONE = True", delta="none")],
+                answers={"declared.live": ["close-not-reproduced"]})
+    driver = Driver(root, plan)
+    final = driver.run()
+    assert any(h["requirement"] == "declared.live" for h in driver.halts)
+    archived = _ends_archived(driver, final, converged=False)
+    assert [a["gate"] for a in _gates(archived)][-1] == "decomposed"  # `declared` never recorded: closed there
+    closes = [r["act"] for r in records(archived) if r["kind"] == "decide" and r["act"].get("verdict") == "close"]
+    assert closes and closes[0]["status"] == "not-reproduced"
+    assert [r["act"]["reason"] for r in records(archived) if r["kind"] == "archive"] == ["not-reproduced"]
+
+
+def test_a_new_change_is_at_intake_e1_e5(tmp_path: Path):
+    """E5: Intake is named for a new Change; E1: nothing records `analyzed` before Intake closes."""
+    root = product(tmp_path / "p")
+    driver = Driver(root, Plan("CHG-966"))
+    assert driver.cli("new", root, "CHG-966")[0] == 0
+    code, data = driver.next()
+    assert (code, data["gate"], data["requirement"]["id"]) == (0, "intake", "intake.request")
+    code, data = driver.done()  # nothing to record yet: work ahead, exit 0
+    assert code == 0 and data["recorded"] == [] and data["requirement"]["id"] == "intake.request"
+    assert _gates(driver.change) == []

@@ -41,23 +41,18 @@ class InstallationError(Exception):
 
 
 def _active_change_ids(target_root: Path) -> list[str]:
-    """Change ids under docs/changes/ that are still open (fail-closed upgrade, C-02).
+    """Change ids of the packages under docs/changes/ (fail-closed upgrade, C-02).
 
-    3.4 П9: a Change is active by its records, not a stored status - closed only when its journal
-    holds the human's `decide --close` or the Core's `archive` record (closing moves it to the
-    archive). A status written by hand lifts nothing (df-gates #6).
+    3.4 П9 (section 6): a closed Change is always in the archive - closing moves it - so a Change is
+    active by its place, not by a stored status: any package left in docs/changes/ is one. A status
+    written by hand lifts nothing (df-gates #6), and a 3.3 Change closed but not archived counts too.
     """
-    from deltafuse.core.gates import fold
-
-    out: list[str] = []
     root = target_root / "docs" / "changes"
     if not root.is_dir():
-        return out
-    for path in sorted(root.glob("*/change.yaml")):
-        state = fold(path.parent)
-        if state.chain_errors or (state.closed is None and state.archived is None):
-            out.append(state.change_id)
-    return out
+        return []
+    from deltafuse.core.gates import fold
+
+    return [fold(path.parent).change_id for path in sorted(root.glob("*/change.yaml"))]
 
 
 def _pending_transactions(target_root: Path) -> list[str]:
@@ -339,13 +334,25 @@ def install(
             # silently invalidates active Change evidence stamps.
             active = _active_change_ids(target_root)
             if active:
+                from deltafuse.core import receipts as _receipts
+
+                if _receipts.legacy_journals(target_root):
+                    # A 3.3 product: its Changes are finished with the Core it pins, in that Core's words.
+                    how = (
+                        "finish each with the Core the product pins and `deltafuse archive <change-dir>`, or have "
+                        "the human close it - `deltafuse decide <change-dir> --close --status rejected|superseded "
+                        "--note \"<why>\"`, then `deltafuse archive <change-dir>`"
+                    )
+                else:
+                    how = (
+                        "finish each (`deltafuse done <change-dir>` closes a converged Change to the archive), or "
+                        "have the human close it - `deltafuse decide <change-dir> --close --status "
+                        "rejected|superseded --note \"<why>\"` moves it to the archive"
+                    )
                 raise InstallationError(
                     "Fail-closed upgrade: framework pin differs while active Changes "
-                    f"exist ({', '.join(sorted(active))}). Converge and archive each with the "
-                    "Core the product pins, or have the human close it - `deltafuse decide "
-                    "<change-dir> --close --status rejected|superseded --note \"<why>\"` works "
-                    "from any status before `converged` - then upgrade; evidence stamps are "
-                    "never re-signed."
+                    f"exist in docs/changes/ ({', '.join(sorted(active))}): {how}; then upgrade. A Change is "
+                    "not carried across on the fly - evidence stamps are never re-signed."
                 )
 
     # 3.4 П1 hard switch: the 3.3 shared journals, receipt files and snapshots go to the archive
