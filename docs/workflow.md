@@ -203,7 +203,7 @@ Validate credentials and issue an initial access token.
 
 ### Gate
 - All tasks validate against `task.schema.yaml` and declare `context_budget`.
-- Declared `allowed_paths` and evidence `changed_paths` stay inside `PHASE_CONTRACTS` write globs for Declare/Implement.
+- Declared `allowed_paths` stay inside the slices' bounds (`decomposed.bounds`) and the primary capabilities' code (`decomposed.ownership`). When the gate is recorded the Core computes the Change's **write set** from them and keeps it in the record; with `plan` in `workflow.human_gates` the human accepts it first (`decomposed.plan`).
 - Task dependencies form an acyclic directed graph (DAG).
 - All claims in `coverage.yaml` mapped to at least one task.
 - The Worker says Decompose is done (`deltafuse done`) and the `decomposed` gate is recorded; every slice has a task.
@@ -246,9 +246,9 @@ Declare what must become true for one atomic task: freeze a Red oracle that fail
 ### Gate
 - Executable test fails with the expected failure signature, **or** the public oracle already passes and evidence result is `already-green`.
 - Red tests listed in `changed_paths` must not access `_`-prefixed product internals.
-- `changed_paths` stays inside the Declare write scope plus the product paths this task's `allowed_paths` declares (the compiled-language stub); any other `src/**` path is refused.
+- Declare writes tests and the product paths the task's `allowed_paths` declares (the compiled-language stub): `declared.phase` judges what changed since the step began, and `declared.scope` refuses a path in no Change's write set.
 - A test another task's Red froze is that task's oracle: `deltafuse evidence --phase red` refuses, before running anything, while any other task's frozen oracle no longer matches the tree; a task writes its own new test beside it.
-- The Core computes `changed_paths` from the git dirty set, and nothing need commit between steps: the `specified` gate records the manifest of `docs/spec/**` it accepts (the `tree.spec` of its record), and evidence leaves a specification file out while its content is still what that manifest says - Specify's output is not Red's, Green's or regression's change. A specification file changed after acceptance still counts, and `deltafuse evidence` names it at once, with the gate's own message, instead of the gate a step later.
+- The Core computes `changed_paths` from the manifests (3.4 П2): the paths of the Change's write set changed since the step's boundary record, with or without commits in between; Specify's accepted specification is not Red's, Green's or regression's change, and a test committed mid-Declare still is.
 - `evidence/red/<task-id>.yaml` exists and validates against `evidence.schema.yaml`.
 - Every live task holds an authentic Red; `done` records the `declared` gate.
 - Hidden / independent suites are not replaced by the agent's tests.

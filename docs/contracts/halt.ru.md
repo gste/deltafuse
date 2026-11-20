@@ -31,7 +31,7 @@ deltafuse decide <change-dir> --decision DEC-0001 --status accepted
 deltafuse decide <change-dir> --spec --status accepted
 ```
 
-Stdout при `--json` — один JSON. Выход `next`: 0 - требование воркера или работы нет (`kind: done`), 1 - halt для человека (`decision`, `spec`, `blocked`; у `blocked` в choices команды `deltafuse decide` - дополнение, которое v1 допускает), 2 - продукт не читается. Ответ `next --json` - `schema_version: 2`. `next` не пишет продукт. `decide` — единственная запись клика Human Gate. Гейты не принимают `accepted`/`rejected` без записи `decide` человека (в `receipts.jsonl` Change; Decision без Change — в `.deltafuse/receipts/`).
+Stdout при `--json` — один JSON. Выход `next`: 0 - требование воркера или работы нет (`kind: done`), 1 - halt для человека (`decision`, `spec`, `plan`, `blocked`; у `blocked` в choices команды `deltafuse decide` - дополнение, которое v1 допускает), 2 - продукт не читается. Ответ `next --json` - `schema_version: 2`. `next` не пишет продукт. `decide` — единственная запись клика Human Gate. Гейты не принимают `accepted`/`rejected` без записи `decide` человека (в `receipts.jsonl` Change; Decision без Change — в `.deltafuse/receipts/`).
 
 ## Запреты
 

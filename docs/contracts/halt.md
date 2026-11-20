@@ -44,7 +44,7 @@ deltafuse decide <change-dir> --spec --status accepted
 |---|---|
 | `--json` | The **only** stdout content is one JSON object (UTF-8). Diagnostics go to stderr. |
 | Ready Worker step | Exit `0`, `halt` is `null`, `change`, `step` and `requirement` name it (`owner: worker`). |
-| Human Gate / nothing left | `halt` validates against this schema. Exit `1` for `decision`, `spec` and `blocked` (the requirement's `owner` is `human`); a `blocked` halt carries the `deltafuse decide` choices that answer it (an addition v1 allows). Exit `0` with `kind: done` when nothing is left. Exit `2` when the product cannot be read. |
+| Human Gate / nothing left | `halt` validates against this schema. Exit `1` for `decision`, `spec`, `plan` and `blocked` (the requirement's `owner` is `human`); a `blocked` halt carries the `deltafuse decide` choices that answer it (an addition v1 allows). Exit `0` with `kind: done` when nothing is left. Exit `2` when the product cannot be read. |
 | Non-null `command` | Starts with `deltafuse decide `. Host MUST NOT treat `prompt` as a command. |
 | `id: inspect` | `command` is JSON `null`. Stop through-mode. |
 | Side effects of `next` | Zero product writes. `decide` is the only Core write for a Human Gate click. |
