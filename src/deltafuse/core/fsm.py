@@ -1019,7 +1019,8 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
                 problems += green_record_errors(
                     red_file, green_file, repo_root, route="code" if code_route else "", label=label
                 )
-                if green.get("base_revision") and green.get("base_revision") != current:
+                if green.get("schema_version") != 4 and green.get("base_revision") and green.get(
+                        "base_revision") != current:
                     problems.append(f"{label} predates later changes to docs/spec/** or src/**")
             reg = _load_record(reg_file)
             row["regression"] = "none"
@@ -1454,7 +1455,8 @@ def coverage_claim_errors(
                 "implements or tests it; Decompose gives that slice a task (a `tasks-missing` gap)"
             )
         evidence = claim.get("evidence") if isinstance(claim.get("evidence"), dict) else {}
-        required: tuple[str, ...] = ("green", "regression") if route == "code" else ("green",)
+        required: tuple[str, ...] = ("green", "regression") if route == "code" and not _proof_by_templates(
+            change_path) else ("green",)
         if own and all(closed.get(t) == "superseded" for t in own):
             # Audit 2026-11-17 (FE-7): every task of the claim found its requirement already met
             # (an `already-green` Red) and was superseded. A superseded task has no Green - the
@@ -1492,6 +1494,14 @@ def coverage_claim_errors(
                     "edit it by hand"
                 )
     return errors
+
+
+def _proof_by_templates(change_path: Path) -> bool:
+    """3.4 П3: the product declares `workflow.tests`, so one suite run per manifest replaces the per-task
+    regression and the freshness of Green."""
+    from deltafuse.core.test_runs import configured
+
+    return configured(product_root_of(change_path))
 
 
 def _derived_coverage(change_path: Path) -> dict[str, Any] | None:

@@ -37,7 +37,8 @@ CONFTEST = "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).r
 
 
 def python_product(root: Path, repo_root: Path, **kw):
-    write(root / "src" / "calc.py", CALC)
+    if not (root / "src" / "calc.py").exists():
+        write(root / "src" / "calc.py", CALC)
     write(root / "tests" / "conftest.py", CONFTEST)
     return product(root, repo_root, allowed=["src/calc.py", "tests/test_task_001.py", "tests/test_task_002.py"],
                    workflow={"tests": pytest_tests()}, **kw)

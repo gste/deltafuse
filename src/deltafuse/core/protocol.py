@@ -472,6 +472,12 @@ def _gate_act(ctx: gates.Ctx, gate: str) -> dict[str, Any]:
         act["intent"] = intent if isinstance(intent, str) else None
     if gate == "specified" and ctx.specify_skipped:
         act["skipped"] = True
+    if gate == "converged" and gates.proof_by_templates(ctx):
+        # q4 decision D, phase 1 (it was in the verification record, 3.4 П3): the code the Change touched
+        # against the capabilities routing named. Recorded, not judged.
+        from deltafuse.core.ownership import under_routing
+
+        act["ownership"] = under_routing(ctx.root, ctx.path)
     return act
 
 
@@ -528,15 +534,33 @@ def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | Non
     leash, record the gate, go on - the one loop `done` and the human's acceptance share. The caller
     holds the product mutation lock. Raises Refused when the leash (enforce) refuses a gate."""
     recorded: list[str] = []
+    acted: set[str] = set()
     while True:
         ctx = gates.Ctx(change_dir)
         gate = ctx.state.current
         if gate is None or ctx.state.chain_errors or ctx.state.closed is not None:
             return recorded
-        if gates.first_unmet(ctx) is not None:
+        unmet = gates.first_unmet(ctx)
+        if unmet is not None:
+            outcome = unmet.outcome
+            if unmet.owner == "core" and outcome is not None and outcome.act is not None and unmet.id not in acted:
+                # 3.4 П3: a requirement the Core fulfils itself (the whole suite): do it, then ask again.
+                acted.add(unmet.id)
+                _core_act(unmet, recorded)
+                continue
             return recorded
         _record_gate(ctx, gate, by=by, notes=notes)
         recorded.append(gate)
+
+
+def _core_act(answer: gates.Answer, recorded: list[str]) -> None:
+    from deltafuse.core.test_runs import TestRunError
+
+    try:
+        answer.outcome.act()
+    except TestRunError as ex:
+        raise Refused(f"{answer.id}: the Core could not start the run: {ex}") from ex
+    recorded.append(f"run {answer.id}")
 
 
 def _record_bit(ctx: gates.Ctx, answer: gates.Answer) -> str:

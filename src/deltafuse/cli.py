@@ -408,7 +408,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     ev_parser.add_argument("change_path", help="Path to Change package directory")
     ev_parser.add_argument(
-        "--phase", "-p", required=True, choices=["red", "green", "regression", "verification"],
+        "--phase", "-p", required=True, choices=["red", "green", "suite", "regression", "verification"],
         help="Evidence phase to record",
     )
     ev_parser.add_argument("--task", "-t", default=None, help="Task id (TASK-NNN); required for red/green/regression, forbidden for verification")

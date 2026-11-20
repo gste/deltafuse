@@ -45,6 +45,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `open.legacy` | human | - | no 3.3 journals |
 | `open.chain` | human | - | the Change's journal is intact |
 | `open.change` | human | - | change.yaml reads, with a valid id |
+| `open.tests` | human | - | `workflow.tests` can build this route's runs |
 | `open.blocked` | human | - | no unanswered `done --blocked` |
 | `open.package` | worker | - | the Change's artifacts by their schemas |
 | `open.decisions` | human | - | no proposed Decision of this Change |
@@ -87,6 +88,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `decomposed.spec` | worker | - | the accepted specification stands |
 | `decomposed.envelope` | worker | - | the tasks' paths |
 | `decomposed.done` | worker | - | `done` of Decompose (bit) |
+| `decomposed.baseline` | core | - | the suite on the gate's tree, nothing unexpected |
 
 **`declared`** (step declare)
 
@@ -107,6 +109,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `implemented.current` | worker | task | Green and regression on the current tree |
 | `implemented.paths` | worker | - | Implement's paths |
 | `implemented.spec` | worker | - | the accepted specification stands |
+| `implemented.suite` | core | - | the suite on the current tree passes; every frozen test passed |
 | `implemented.coverage` | core | - | coverage.yaml with the evidence summary |
 
 **`converged`** (step verify)
@@ -114,6 +117,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | id | owner | unit | fact |
 |---|---|---|---|
 | `converged.run` | worker | - | a full verification run |
+| `converged.suite` | core | - | the suite on the gate's tree passes |
 | `converged.outcome` | worker | - | verification.md records `converged` |
 | `converged.claims` | worker | - | every claim has its tasks' evidence |
 | `converged.delta_disk` | worker | - | the spec delta matches the disk |

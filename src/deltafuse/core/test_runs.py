@@ -516,6 +516,220 @@ def timeout_message(timeout: int, templates: Templates, change_dir: Path | str |
             ".deltafuse/config.yaml if the product's build needs longer")
 
 
+# --- the whole suite: one run per manifest (section 6) ----------------------------------------------
+
+SUITE_DIR = "suite"
+
+
+def suite_key(code_digest: str) -> str:
+    return str(code_digest)[:16]
+
+
+def suite_path(change_dir: Path | str, code_digest: str) -> Path:
+    return Path(change_dir) / "evidence" / SUITE_DIR / f"{suite_key(code_digest)}.yaml"
+
+
+def current_code_digest(product_root: Path | str) -> str:
+    from deltafuse.core import manifest
+
+    return manifest.section_digests(product_root, ("code",))["code"]
+
+
+def suite_record(change_dir: Path | str, product_root: Path | str, templates: Templates,
+                 code_digest: str | None = None) -> dict[str, Any] | None:
+    """The suite record of the code manifest *code_digest* (by default the disk's now), built from these
+    templates; None when there is none - or it was built from other templates (a human's edit of
+    `workflow.tests` is a new run) or for another manifest."""
+    import yaml
+
+    digest = code_digest or current_code_digest(product_root)
+    path = suite_path(change_dir, digest)
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    if not isinstance(data, dict) or data.get("tests_digest") != templates.digest:
+        return None
+    if ((data.get("tree") or {}).get("code")) != digest:
+        return None
+    return data
+
+
+def suite_records(change_dir: Path | str) -> list[Path]:
+    folder = Path(change_dir) / "evidence" / SUITE_DIR
+    return sorted(folder.glob("*.yaml")) if folder.is_dir() else []
+
+
+def expected_failures(change_dir: Path | str, product_root: Path | str) -> set[str]:
+    """Section 6: the frozen Red tests of the live `changes` tasks that have no authentic Green yet. A
+    task's Red test failing in the suite before its Green is expected, not a regression."""
+    import yaml
+
+    from deltafuse.core.fsm import green_record_errors
+    from deltafuse.core.gates import closed_tasks
+
+    change_dir = Path(change_dir)
+    closed = closed_tasks(change_dir)
+    out: set[str] = set()
+    for red_file in sorted((change_dir / "evidence" / "red").glob("*.yaml")):
+        task = red_file.stem
+        if task in closed:
+            continue
+        try:
+            red = yaml.safe_load(red_file.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            continue
+        if red.get("result") != "expected-failure":
+            continue
+        failed = [str(t) for t in ((red.get("tests") or {}).get("failed") or [])]
+        green_file = change_dir / "evidence" / "green" / f"{task}.yaml"
+        if green_file.is_file() and not green_record_errors(red_file, green_file, Path(product_root), route="code",
+                                                            label=f"green of {task}"):
+            continue
+        out.update(failed)
+    return out
+
+
+def _suite_tests(kind: str, cases: dict[str, junit.Case]) -> dict[str, Any]:
+    def ids(*words: str) -> list[str]:
+        return sorted(tid for tid, case in cases.items() if case.red in words)
+
+    return {
+        "source": kind,
+        "passed": ids("passed"),
+        "failed": ids("assertion", "product", "test-code", "outside"),
+        "not_run": ids("not-run", "absent"),
+        "skipped": ids("skipped"),
+        # every test that did not pass, with what threw and where; a passing one is its id above
+        "cases": [cases[tid].as_record() for tid in sorted(cases) if cases[tid].red not in ("passed", "skipped")],
+    }
+
+
+def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templates, *, role: str,
+              held: bool = False) -> dict[str, Any]:
+    """Run `suite` on the code as it is now and write `evidence/suite/<16 hex of tree.code>.yaml` (it
+    replaces a record of the same manifest). *held*: the caller (`done`) holds the product lock."""
+    from deltafuse.core import manifest
+    from deltafuse.core.evidence import _load_change_id, _sanitize_command, write_stamped_evidence
+
+    change_dir, root = Path(change_dir), Path(product_root)
+    timeout = timeout_for(change_dir, templates, baseline=role == "baseline")
+    got = run(root, list(templates.suite), templates, timeout=timeout, label="suite")
+    expected = expected_failures(change_dir, root) if role != "baseline" else set()
+    not_ok = [tid for tid, case in got.cases.items() if case.red not in ("passed", "skipped")]
+    refused: list[str] = []
+    if got.timed_out:
+        refused.append(timeout_message(timeout, templates, change_dir))
+    elif not got.reported:
+        refused.append(f"the suite left no JUnit report; it exited {got.exit_code}: {got.log[-300:] or 'no output'}")
+    elif not got.cases:
+        refused.append("the suite's report names no test: a suite that ran nothing is not evidence")
+    unexpected = sorted(t for t in not_ok if t not in expected)
+    tree = manifest.record_tree(root, change_dir, sections=manifest.EVIDENCE_SECTIONS)
+    payload: dict[str, Any] = {
+        "schema_version": 4,
+        "change": _load_change_id(change_dir),
+        "task": None,
+        "phase": "suite",
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "role": role,
+        "tests_digest": templates.digest,
+        "command": _sanitize_command(list(got.command)),
+        "exit_code": got.exit_code,
+        "duration_s": got.duration_s,
+        "timeout": timeout,
+        "result": "blocked" if refused else ("passed" if not not_ok else "failed"),
+        "expected": sorted(t for t in not_ok if t in expected),
+        "unexpected": unexpected,
+        "tests": _suite_tests(str(templates.kind), got.cases),
+        "summary": got.log[-800:] if got.log else "no output",
+        "spec_status": "unchanged",
+        "tree": tree,
+        "base_revision": manifest.base_revision_of(tree),
+    }
+    if refused:
+        payload["refused"] = refused
+    dest = suite_path(change_dir, tree["code"])
+    return write_stamped_evidence(dest, payload, root, held=held)
+
+
+def suite_failures(record: dict[str, Any]) -> list[str]:
+    """What keeps a suite record from being green: its refusal, then its unexpected failures."""
+    out = [str(e) for e in record.get("refused") or []]
+    unexpected = [str(t) for t in record.get("unexpected") or []]
+    if unexpected:
+        cases = {c.get("id"): c for c in (record.get("tests") or {}).get("cases") or [] if isinstance(c, dict)}
+        shown = []
+        for tid in unexpected[:8]:
+            case = cases.get(tid) or {}
+            detail = ", ".join(str(case[k]) for k in ("red", "type", "frame") if case.get(k))
+            shown.append(f"{tid} ({detail})" if detail else tid)
+        out.append(f"{len(unexpected)} test(s) did not pass: " + "; ".join(shown)
+                   + (" ..." if len(unexpected) > 8 else ""))
+    return out
+
+
+def run_description(product_root: Path | str, change_dir: Path | str | None, templates: Templates, *,
+                    baseline: bool = False) -> dict[str, Any]:
+    """What `done` will start for a suite requirement, as `next --json` shows it (`run`, B-11)."""
+    return {"template": "suite", "command": [*templates.suite, *report_options(str(templates.kind),
+                                                                                f"{REPORT_DIR}/junit-suite.xml")],
+            "tests": [], "timeout": timeout_for(change_dir, templates, baseline=baseline)}
+
+
+def preserves_errors(change_dir: Path | str, task: str, product_root: Path | str | None = None) -> list[str]:
+    """Section 7: a task that keeps the behaviour (`preserves`) is proven by the whole suite before and
+    after, the product changed under its paths, and the tests untouched. П3 gives the function and the
+    records; П4 puts the task kind in the table (`implemented.preserves`)."""
+    import yaml
+
+    from deltafuse.core.evidence import _task_allowed_paths
+    from deltafuse.core.context import path_is_listed
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.product_layout import product_layout
+
+    change_dir = Path(change_dir)
+    root = Path(product_root) if product_root is not None else find_repo_root(change_dir)
+    templates = load(root)
+    if templates is None or not templates.runs_tests:
+        return [missing_message()]
+    errors: list[str] = []
+    base = baseline_record(change_dir)
+    if base is None:
+        return [f"{task} preserves the behaviour, and the Change has no baseline suite run (decomposed.baseline)"]
+    if base.get("unexpected") or base.get("refused"):
+        errors.append(f"the baseline suite run is not green: {'; '.join(suite_failures(base))}")
+    now = suite_record(change_dir, root, templates)
+    if now is None:
+        errors.append("no suite run on the current code: the Core runs it on `done` (`--phase suite` asks for it)")
+    elif now.get("unexpected") or now.get("refused"):
+        errors.append(f"the suite on the current code is not green: {'; '.join(suite_failures(now))}")
+    before = tree_code(change_dir, base)
+    after = code_now(root)
+    if before is None:
+        return errors + ["the baseline record's code manifest does not rebuild"]
+    layout = product_layout(root)
+    allowed = _task_allowed_paths(change_dir, task)
+    changed = changed_since(before, after)
+    if not [rel for rel in changed if path_is_listed(rel, allowed) and not layout.is_test(rel)]:
+        errors.append(f"{task} changed no product file of its allowed_paths since the baseline: a task that "
+                      "keeps the behaviour still changes the product (a refactoring, a dependency)")
+    declared: set[str] = set()
+    for red_file in sorted((change_dir / "evidence" / "red").glob("*.yaml")):
+        try:
+            red = yaml.safe_load(red_file.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            continue
+        declared.update(str(p) for p in red.get("test_files") or [])
+    touched = [rel for rel, sha in sorted(before.items())
+               if layout.is_test(rel) and rel not in declared and after.get(rel) != sha]
+    if touched:
+        errors.append(
+            f"{task} keeps the behaviour, so the tests stay as the baseline ran them; changed or deleted: "
+            + ", ".join(f"{rel} ({'deleted' if rel not in after else 'changed'})" for rel in touched[:8]))
+    return errors
+
+
 __all__ = [
     "KINDS", "Templates", "Target", "Run", "TestRunError", "config_errors", "templates_of", "load", "configured",
     "jvm_target", "tests_arguments", "fill", "report_options", "report_dirs", "clear_reports", "run", "run_check",

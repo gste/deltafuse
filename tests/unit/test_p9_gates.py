@@ -46,8 +46,12 @@ def test_gates_are_the_lifecycle_in_order():
 
 
 def test_the_steps_bit_stands_last_in_its_gate():
+    # 3.4 П3: only what the Core does itself follows the bit (`decomposed.baseline` - the suite on the
+    # tree Decompose leaves): `next` names every fact of the Worker first.
     for gate, rid in (("intake", "intake.done"), ("decomposed", "decomposed.done")):
-        assert gates.TABLE[gate][-1].id == rid and gates.TABLE[gate][-1].bit
+        reqs = gates.TABLE[gate]
+        at = [r.id for r in reqs].index(rid)
+        assert reqs[at].bit and all(r.owner == "core" for r in reqs[at + 1:]), gate
     assert {req.id for req in gates.requirements() if req.bit} == {
         "intake.done", "analyzed.gap", "specified.slice", "decomposed.done"
     }

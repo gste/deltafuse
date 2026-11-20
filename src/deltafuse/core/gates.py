@@ -82,6 +82,10 @@ class Outcome:
     read: list[str] | None = None
     write: list[str] | None = None
     task_path: str | None = None
+    # 3.4 П3: the run the Core makes for this requirement (`next --json` `run`, B-11), and for a `core`
+    # requirement the act `done` performs before it asks again (the whole suite).
+    run: dict[str, Any] | None = None
+    act: Callable[[], Any] | None = field(default=None, compare=False, repr=False)
 
 
 def missing(instruction: str, *, unit: str | None = None, do: Iterable[str] = (), **kw: Any) -> Outcome:
@@ -417,6 +421,10 @@ def _task_state(ctx: Ctx, task: str) -> str:
 
 
 def _implemented(ctx: Ctx, task: str) -> bool:
+    if proof_by_templates(ctx):
+        # 3.4 П3: no freshness of Green per task - the final suite run shows nothing broke (decision 5).
+        record = ctx.record("green", task)
+        return record is not None and record.get("schema_version") == 4 and record.get("result") == "passed"
     phases = ("green", "regression") if ctx.route == "code" else ("green",)
     for phase in phases:
         record = ctx.record(phase, task)
@@ -498,6 +506,35 @@ def _templates_declared(ctx: Ctx) -> bool:
     return configured(ctx.root)
 
 
+def proof_by_templates(ctx: Ctx) -> bool:
+    """The product declares `workflow.tests`: the Core runs its tests (3.4 П3), and the suite rows of the
+    table replace the per-task regression, the freshness of Green and the verification run."""
+    return bool(ctx.cached("templates", lambda: _templates_declared(ctx)))
+
+
+def _runner(ctx: Ctx) -> Any:
+    from deltafuse.core.test_runs import load
+
+    templates = ctx.cached("runner", lambda: load(ctx.root))
+    return templates if templates is not None and templates.runs_tests else None
+
+
+def _suite_outcome(ctx: Ctx, *, role: str, instruction: str) -> tuple[Any, Outcome | None]:
+    """(the suite record of the current code, or the `missing` outcome whose act runs it)."""
+    from deltafuse.core import test_runs
+
+    templates = _runner(ctx)
+    record = test_runs.suite_record(ctx.path, ctx.root, templates)
+    if record is not None:
+        return record, None
+    path, root = ctx.path, ctx.root
+    return None, Outcome(
+        "missing", instruction, do=[_done(ctx)],
+        run=test_runs.run_description(root, path, templates, baseline=role == "baseline"),
+        act=lambda: test_runs.run_suite(path, root, templates, role=role, held=True),
+    )
+
+
 def _decide(ctx: Ctx, args: str) -> str:
     return f"deltafuse decide {ctx.rel} {args}"
 
@@ -560,6 +597,28 @@ def _open_change(ctx: Ctx) -> Outcome | None:
         "hand. The human restores it from version control, then `deltafuse next` resumes",
         errors=[f"{ctx.rel}/change.yaml: {problem}"],
     )
+
+
+def _open_tests(ctx: Ctx) -> Outcome | None:
+    """`workflow.tests` is what the Core builds every test run from (3.4 П3, section 3.1): a declared value
+    that is wrong, or that lacks what this Change's route runs, is the human's to fix."""
+    from deltafuse.core.config import config_section
+    from deltafuse.core.test_runs import config_errors, missing_message, templates_of
+
+    raw = config_section(ctx.root, "workflow").get("tests")
+    if raw is None:
+        return None
+    found = config_errors(raw)
+    templates = templates_of(raw)
+    if not found and templates is not None:
+        if ctx.route in ("docs", "ops") and not templates.check:
+            found = [missing_message(ctx.route)]
+        elif ctx.route == "code" and not templates.runs_tests:
+            found = [missing_message("code")]
+    if not found:
+        return None
+    return human("blocked", "the product's test templates (`workflow.tests` in .deltafuse/config.yaml) cannot be "
+                 "used: " + "; ".join(found) + ". The human fixes them and commits", errors=found)
 
 
 def _open_package(ctx: Ctx) -> Outcome | None:
@@ -898,6 +957,32 @@ def _decomposed_done(ctx: Ctx) -> Outcome | None:
                    do=[_done(ctx)])
 
 
+def _decomposed_baseline(ctx: Ctx) -> Outcome | None:
+    """3.4 П3 section 6: the whole suite on the tree Decompose leaves, before any test of the Change - the
+    "before" of a `preserves` task, the Change's timeouts, and a suite red before the Change stops it."""
+    from deltafuse.core.test_runs import suite_failures
+
+    if not proof_by_templates(ctx) or ctx.route != "code" or _runner(ctx) is None:
+        return None
+    record, waiting = _suite_outcome(
+        ctx, role="baseline",
+        instruction="The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs "
+        "it - on a large build that takes minutes")
+    if waiting is not None:
+        return waiting
+    found = suite_failures(record)
+    if not found:
+        return None
+    return human(
+        "blocked",
+        f"Change {ctx.change_id}: the suite is red before the Change - its baseline run did not pass. The human "
+        "repairs the product outside this Change (or the flaky test), then runs the suite again",
+        [("rerun-suite", "Run the suite again", f"deltafuse evidence {ctx.rel} --phase suite"),
+         ("close-rejected", "Close as rejected", _decide(ctx, '--close --status rejected --note "<why>"'))],
+        errors=found,
+    )
+
+
 # --- declared ----------------------------------------------------------------------------------
 
 
@@ -1001,7 +1086,7 @@ def _implement_tasks(ctx: Ctx) -> list[str]:
 
 
 def _implement_do(ctx: Ctx, tid: str) -> list[str]:
-    phases = ("green", "regression") if ctx.route == "code" else ("green",)
+    phases = ("green", "regression") if ctx.route == "code" and not proof_by_templates(ctx) else ("green",)
     return [*(_evidence(ctx, phase, tid) for phase in phases), _done(ctx)]
 
 
@@ -1015,7 +1100,7 @@ def _implemented_green(ctx: Ctx) -> Outcome | None:
     for tid in _implement_tasks(ctx):
         record = ctx.record("green", tid)
         instruction = f"Implement {tid}: change the product until the tests Red froze pass, and record Green"
-        if ctx.route == "code":
+        if ctx.route == "code" and not proof_by_templates(ctx):
             instruction += " and the full regression"
         if record is None:
             return missing(instruction, unit=tid, do=_implement_do(ctx, tid), task_path=ctx.task_rel(tid))
@@ -1030,8 +1115,8 @@ def _implemented_green(ctx: Ctx) -> Outcome | None:
 
 
 def _implemented_regression(ctx: Ctx) -> Outcome | None:
-    if ctx.route != "code":
-        return None
+    if ctx.route != "code" or proof_by_templates(ctx):
+        return None  # 3.4 П3: one suite run per manifest (`implemented.suite`), not one per task
     for tid in _implement_tasks(ctx):
         record = ctx.record("regression", tid)
         do = [_evidence(ctx, "regression", tid), _done(ctx)]
@@ -1045,6 +1130,8 @@ def _implemented_regression(ctx: Ctx) -> Outcome | None:
 
 
 def _implemented_current(ctx: Ctx) -> Outcome | None:
+    if proof_by_templates(ctx):
+        return None  # 3.4 П3, owner's decision 5: no freshness of Green per task
     phases = ("green", "regression") if ctx.route == "code" else ("green",)
     for tid in _implement_tasks(ctx):
         stale = [
@@ -1073,12 +1160,57 @@ def _core_requirement(ctx: Ctx) -> Outcome | None:
     return None  # the Core does it when it records the gate
 
 
+def frozen_test_errors(ctx: Ctx, record: dict[str, Any]) -> list[str]:
+    """Every frozen test of a live task is in the suite's report and passed: a deleted test does not
+    pass by being absent (`change_test_ids`, now on the suite record)."""
+    from deltafuse.core.fsm import change_test_ids
+
+    passed = {str(t) for t in ((record.get("tests") or {}).get("passed") or [])}
+    missing_ids = sorted(change_test_ids(ctx.path) - passed)
+    if not missing_ids:
+        return []
+    return [f"the suite run did not pass {len(missing_ids)} test(s) this Change's Red records froze: "
+            f"{missing_ids[:5]} - a frozen test must be in the report and pass"]
+
+
+def _suite_requirement(ctx: Ctx, gate: str) -> Outcome | None:
+    from deltafuse.core.test_runs import suite_failures
+
+    if not proof_by_templates(ctx) or ctx.route != "code" or _runner(ctx) is None:
+        return None
+    record, waiting = _suite_outcome(
+        ctx, role="run",
+        instruction=f"The Core runs the whole suite on the current tree for the gate '{gate}'; the next `done` runs "
+        "it (one run per tree - minutes on a large build)")
+    if waiting is not None:
+        return waiting
+    found = suite_failures(record)
+    expected = [str(t) for t in record.get("expected") or []]
+    if expected:
+        found.append(f"the suite on this tree ran while {expected[:5]} still failed as Red tests of tasks without a "
+                     f"Green; record those Greens, or run the suite again (`deltafuse evidence {ctx.rel} --phase "
+                     "suite`)")
+    found += frozen_test_errors(ctx, record)
+    return errors_of(found, "The whole suite did not pass on the current tree: fix the tests it names (the product, or "
+                     "a test this Change broke), then `done` runs it again on the new tree", do=[_done(ctx)])
+
+
+def _implemented_suite(ctx: Ctx) -> Outcome | None:
+    return _suite_requirement(ctx, "implemented")
+
+
+def _converged_suite(ctx: Ctx) -> Outcome | None:
+    return _suite_requirement(ctx, "converged")
+
+
 # --- converged ---------------------------------------------------------------------------------
 
 
 def _converged_run(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import verification_coverage_errors, verification_verdict
 
+    if proof_by_templates(ctx):
+        return None  # 3.4 П3: `converged.suite` - the suite record of the gate's manifest
     if verification_verdict(ctx.path) not in (None, "converged") and (ctx.path / "verification.md").is_file():
         return None  # Verify recorded a gap or not-reproduced: `converged.outcome` halts for the human
     record = ctx.record("verification")
@@ -1182,6 +1314,7 @@ PREFIX: tuple[Requirement, ...] = (
     _r("open.legacy", None, "human", None, "no 3.3 journals", _open_legacy),
     _r("open.chain", None, "human", None, "the Change's journal is intact", _open_chain),
     _r("open.change", None, "human", None, "change.yaml reads, with a valid id", _open_change),
+    _r("open.tests", None, "human", None, "`workflow.tests` can build this route's runs", _open_tests),
     _r("open.blocked", None, "human", None, "no unanswered `done --blocked`", _open_blocked),
     _r("open.package", None, "worker", None, "the Change's artifacts by their schemas", _open_package),
     _r("open.decisions", None, "human", None, "no proposed Decision of this Change", _open_decisions),
@@ -1219,6 +1352,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
            _spec_requirement("decomposed")),
         _r("decomposed.envelope", "decomposed", "worker", None, "the tasks' paths", _decomposed_envelope),
         _r("decomposed.done", "decomposed", "worker", None, "`done` of Decompose", _decomposed_done, bit=True),
+        _r("decomposed.baseline", "decomposed", "core", None, "the suite on the gate's tree, nothing unexpected",
+           _decomposed_baseline),
     ),
     "declared": (
         _r("declared.live", "declared", "human", None, "a live task", _declared_live),
@@ -1238,11 +1373,14 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("implemented.paths", "implemented", "worker", None, "Implement's paths", _implemented_paths),
         _r("implemented.spec", "implemented", "worker", None, "the accepted specification stands",
            _spec_requirement("implemented")),
+        _r("implemented.suite", "implemented", "core", None,
+           "the suite on the current tree passes; every frozen test passed", _implemented_suite),
         _r("implemented.coverage", "implemented", "core", None, "coverage.yaml with the evidence summary",
            _core_requirement),
     ),
     "converged": (
         _r("converged.run", "converged", "worker", None, "a full verification run", _converged_run),
+        _r("converged.suite", "converged", "core", None, "the suite on the gate's tree passes", _converged_suite),
         _r("converged.outcome", "converged", "worker", None, "verification.md records `converged`",
            _converged_outcome),
         _r("converged.claims", "converged", "worker", None, "every claim has its tasks' evidence", _converged_claims),

@@ -448,8 +448,11 @@ def write_stamped_evidence(
     payload: dict[str, Any],
     product_root: Path,
     lock_timeout: float = 5.0,
+    *,
+    held: bool = False,
 ) -> dict[str, Any]:
-    """Stamp *payload* and write YAML under ProductMutationLock using atomic storage."""
+    """Stamp *payload* and write YAML under ProductMutationLock using atomic storage (*held*: the caller
+    holds it already - `done` running the suite)."""
     from deltafuse.core.artifact_registry import ArtifactRegistry
     from deltafuse.core.artifact_lock import ProductMutationLock
     from deltafuse.core.artifact_storage import atomic_create, atomic_replace
@@ -465,7 +468,7 @@ def write_stamped_evidence(
     dest.parent.mkdir(parents=True, exist_ok=True)
     yaml_bytes = yaml.safe_dump(stamped, sort_keys=False, allow_unicode=True).encode("utf-8")
 
-    with ProductMutationLock(product_root, timeout=lock_timeout):
+    with contextlib.nullcontext() if held else ProductMutationLock(product_root, timeout=lock_timeout):
         if dest.is_file():
             atomic_replace(dest, yaml_bytes)
         else:
@@ -695,11 +698,11 @@ def _core_payload(change_path: Path, phase: str, task: str | None, run: Any, **f
     return payload
 
 
-def _templates_or_refuse(repo_root: Path, route: str) -> Any:
+def _templates_or_refuse(repo_root: Path, route: str, phase: str = "red") -> Any:
     from deltafuse.core import test_runs
 
     templates = test_runs.load(repo_root)
-    if route in ("docs", "ops"):
+    if route in ("docs", "ops") and phase != "suite":
         if templates is None or not templates.check:
             raise EvidenceRunError(f"nothing was run: {test_runs.missing_message(route)}")
     elif templates is None or not templates.runs_tests:
@@ -727,7 +730,7 @@ def _run_core_evidence(change_dir: Path | str, *, phase: str, task: str | None) 
         _refuse_red_over_a_siblings_oracle(change_path, str(task), repo_root)
     if phase == "green":
         _refuse_green_for_a_closed_task(change_path, str(task))
-    templates = _templates_or_refuse(repo_root, route)
+    templates = _templates_or_refuse(repo_root, route, phase)
     if phase == "red":
         if route in ("docs", "ops"):
             return _core_check(change_path, "red", str(task), repo_root, templates, route, route_errs)
@@ -941,8 +944,20 @@ def product_changed(change_path: Path, repo_root: Path, task: str, red: dict[str
             if path_is_listed(rel, allowed) and not layout.is_test(rel)]
 
 
-def _core_suite(*args: Any, **kwargs: Any) -> EvidenceOutcome:  # 3.4 П3 step 6
-    raise EvidenceRunError("the suite run from the templates is not available yet")
+def _core_suite(change_path: Path, repo_root: Path, templates: Any, route_errs: list[str]) -> EvidenceOutcome:
+    """`--phase suite` (section 6): the whole suite on the current manifest, on request - it replaces the
+    record of that manifest (a flaky test's only retry). Expected failures are the frozen Red tests of
+    tasks with no Green yet."""
+    from deltafuse.core import gates, test_runs
+
+    role = "run" if gates.fold(change_path).held.get("decomposed") is not None else "baseline"
+    try:
+        payload = test_runs.run_suite(change_path, repo_root, templates, role=role)
+    except test_runs.TestRunError as ex:
+        raise EvidenceRunError(f"{ex}; nothing was recorded") from ex
+    dest = test_runs.suite_path(change_path, payload["tree"]["code"])
+    errors = list(route_errs) + test_runs.suite_failures(payload)
+    return EvidenceOutcome(payload=payload, dest=dest, authentic=not errors, errors=errors)
 
 
 def run_evidence(
