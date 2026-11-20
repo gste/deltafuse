@@ -1022,16 +1022,31 @@ def _declare_instruction(ctx: Ctx, tid: str) -> str:
     )
 
 
+def _select_run(ctx: Ctx, phase: str, tid: str) -> dict[str, Any] | None:
+    """The run `deltafuse evidence --phase <phase> --task <tid>` will start (`next --json` `run`, B-11)."""
+    from deltafuse.core.test_runs import TestRunError, select_description
+
+    templates = _runner(ctx)
+    if templates is None or ctx.route != "code":
+        return None
+    try:
+        return select_description(ctx.root, ctx.path, templates, phase, tid)
+    except (TestRunError, OSError, ValueError):
+        return None
+
+
 def _declared_red(ctx: Ctx) -> Outcome | None:
     for tid in ctx.tasks:
         if ctx.task_state(tid) in ("cancelled", "superseded", "blocked"):
             continue
         do = [_evidence(ctx, "red", tid), _done(ctx)]
         if ctx.record("red", tid) is None:
-            return missing(_declare_instruction(ctx, tid), unit=tid, do=do, task_path=ctx.task_rel(tid))
+            return missing(_declare_instruction(ctx, tid), unit=tid, do=do, task_path=ctx.task_rel(tid),
+                           run=_select_run(ctx, "red", tid))
         found = _red_errors(ctx, tid)
         if found:
-            return errors_of(found, _declare_instruction(ctx, tid), unit=tid, do=do, task_path=ctx.task_rel(tid))
+            return errors_of(found, _declare_instruction(ctx, tid), unit=tid, do=do, task_path=ctx.task_rel(tid),
+                             run=_select_run(ctx, "red", tid))
     return None
 
 
@@ -1064,13 +1079,15 @@ def _implemented_green(ctx: Ctx) -> Outcome | None:
         record = ctx.record("green", tid)
         instruction = f"Implement {tid}: change the product until the tests Red froze pass, and record Green"
         if record is None:
-            return missing(instruction, unit=tid, do=_implement_do(ctx, tid), task_path=ctx.task_rel(tid))
+            return missing(instruction, unit=tid, do=_implement_do(ctx, tid), task_path=ctx.task_rel(tid),
+                           run=_select_run(ctx, "green", tid))
         label = f"green evidence '{tid}.yaml'"
         found = [f"Gate implemented: {e}" for e in green_record_errors(
             ctx.path / "evidence" / "red" / f"{tid}.yaml", ctx.path / "evidence" / "green" / f"{tid}.yaml",
             ctx.root, route=ctx.route, label=label)]
         if found:
-            return errors_of(found, instruction, unit=tid, do=_implement_do(ctx, tid), task_path=ctx.task_rel(tid))
+            return errors_of(found, instruction, unit=tid, do=_implement_do(ctx, tid), task_path=ctx.task_rel(tid),
+                             run=_select_run(ctx, "green", tid))
     return None
 
 

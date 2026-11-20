@@ -619,8 +619,9 @@ def _main(argv: list[str] | None = None) -> int:
             return _fail(target, "Evidence run failed", ex, 2, cmd="evidence", phase=args.phase,
                          task=args.task)
         errors = list(outcome.errors or [])
+        red = outcome.payload.get("red")
         _journal(target, cmd="evidence", phase=args.phase, task=args.task, ok=bool(outcome.authentic),
-                 errors=errors, n_errors=len(errors))
+                 errors=errors, n_errors=len(errors), **({"red": red} if red else {}))
         print(f"Wrote {outcome.dest}")
         if outcome.authentic:
             print("Evidence is authentic.")

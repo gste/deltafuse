@@ -50,7 +50,7 @@ Installer не создаёт `docs/process/`, `docs/init/` или `docs/todo/` 
 git submodule add https://github.com/gste/deltafuse.git vendor/deltafuse
 ```
 
-`.deltafuse/config.yaml` объявляет требуемую версию framework и project settings, включая `workflow.leash` и `workflow.auto_accept_decisions`. `.deltafuse/lock.yaml` фиксирует resolved version, schema version, framework content hash и `auto_accept_decisions`. После смены `auto_accept_decisions` перезапустите инсталлятор, чтобы lock совпал с config. `workflow.evidence_timeout` - сколько секунд `deltafuse evidence` даёт тестовой команде (по умолчанию 90; сборке Maven или Gradle, которая сначала компилирует модуль, нужно больше); `--timeout` переопределяет его для одного вызова. (`workflow.call_width` убран в 3.3.6; старый config или lock с ним принимается и игнорируется.)
+`.deltafuse/config.yaml` объявляет требуемую версию framework и project settings, включая `workflow.leash` и `workflow.auto_accept_decisions`. `.deltafuse/lock.yaml` фиксирует resolved version, schema version, framework content hash и `auto_accept_decisions`. После смены `auto_accept_decisions` перезапустите инсталлятор, чтобы lock совпал с config. `workflow.tests` - шаблоны тестов человека; любой прогон тестов ядро собирает из них (см. Evidence ядра). (`workflow.call_width` убран в 3.3.6; старый config или lock с ним принимается и игнорируется.)
 
 Framework content hash - идентичность содержимого: текстовые файлы хешируются с CRLF, прочитанным как LF, поэтому CRLF- и LF-checkout одного фреймворка дают один хеш.
 
@@ -77,13 +77,28 @@ Initial capability catalog предлагается ИИ и принимаетс
 
 ## Evidence ядра
 
-Воркер пишет тесты и продуктовые файлы. Ядро записывает доказательство:
+Воркер пишет тесты и продуктовые файлы. Тесты запускает и доказательство записывает ядро; команды тестов Воркер не пишет (3.4). Шаблоны объявляет человек в `.deltafuse/config.yaml` - это настройка человека, читается как закоммичена:
 
-```text
-deltafuse evidence <change-dir> --phase red --task TASK-001 --changed-path tests/test_foo.py -- pytest tests/test_foo.py -q
+```yaml
+workflow:
+  tests:
+    kind: maven            # maven | gradle | pytest: какой отчёт читать и как раскрыть {tests}
+    suite: mvn -B test
+    select: mvn -B test -Dsurefire.failIfNoSpecifiedTests=false -Dtest={tests}
+    report: [target/surefire-reports]   # необязательно; по умолчанию - где kind оставляет XML
+    timeout: 900           # необязательно, секунды
+    check: python {script} # маршруты docs/ops: файл проверки, который пишет Воркер
 ```
 
-Import/syntax и Red с `_` не authentic. Ядро ставит штамп на YAML; гейт `declared` (`declared.red`) отвергает schema-valid файл, который написали не через `deltafuse evidence`.
+`init` пишет их новому продукту по его сборке (`pom.xml`, сборка Gradle, иначе pytest). `{tests}` заполняет ядро: Maven `Class#a+b,Other`, Gradle пары `--tests X`, pytest id узлов; вложенный класс выбирается классом верхнего уровня, больше 50 тестов - классами или файлами. Ядро добавляет только опции отчёта: pytest `--junitxml=<файл>`, `--tb=long`, `-p no:cacheprovider` (и убирает `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`); Maven `-DtrimStackTrace=false`.
+
+```text
+deltafuse evidence <change-dir> --phase red --task TASK-001     # тесты задачи, написанные после Decompose
+deltafuse evidence <change-dir> --phase green --task TASK-001   # тесты, замороженные Red, отдельно
+deltafuse evidence <change-dir> --phase suite                   # весь набор на текущем дереве, по просьбе
+```
+
+Ядро читает JUnit XML раннера по каждому тесту. Red - невыполненное утверждение или исключение, верхний кадр проекта которого в коде продукта (заглушка, которая бросает). Исключение в коде теста или его помощника, исключение без кадров проекта, тест, который не запустился или отсутствует, - отказ Red с типом, сообщением и `путь:строка`. Green принят, если все замороженные тесты прошли в этом прогоне и с Red изменился не тестовый файл из `allowed_paths` задачи. Весь набор гоняется один раз на дерево кода (`evidence/suite/<16 hex tree.code>.yaml`): `done` запускает его базовым на `decomposed` (красная база - остановка для человека) и перед `implemented`; замороженные Red-тесты задач без Green в нём ожидаемы. Таймауты: `workflow.tests.timeout`, иначе 1 800 с для базы и `max(120, 3 x её длительность)` после. Команда после `--` - отказ (код 2), ничего не запускается. Ядро ставит штамп на YAML; гейт `declared` (`declared.red`) отвергает schema-valid файл, который написали не через `deltafuse evidence`.
 
 ## Coverage ядра
 
@@ -108,7 +123,7 @@ deltafuse decide <change-dir> --spec --status accepted
 deltafuse decide <change-dir> --close --status rejected --note "<почему>"
 ```
 
-`next --json` (schema 2) называет Change, гейт, шаг, skill, `requirement` (`id`, `owner`, `unit`), `instruction`, `errors`, `read`/`write` и `do` - команды, последняя из них `deltafuse done <change-dir>`. Выход 0 - требование Worker или работы нет, 1 - halt для человека, 2 - продукт не читается. `--human` печатает тот же ответ текстом для человека-воркера; `--explain` показывает все гейты Change с ответом каждого требования, только чтение. `done` записывает бит шага, когда его требование - первое невыполненное, затем каждый гейт, все требования которого выполнены; отвечает как `next` плюс `recorded`; выход 0 - что-то записано или работа Worker впереди, 1 - остановился на ошибках или на человеке, 2 - Change не сдвинуть. `deltafuse decide` - единственный писатель вердиктов человека; правка frontmatter ничего не закрывает. `--spec --status accepted` принимается, только когда спецификация - первое, что осталось (все срезы специфицированы, delta прошла машинные проверки); `--status rejected` не блокируется никогда - он гасит `specified` и дальше, каждый срез специфицируется заново. Принятие относится к тексту цитируемых требований: если его править после, гейты отказывают, пока текст не вернут или не примут заново. `--close --status rejected|duplicate|superseded|not-reproduced --note "<почему>"` закрывает Change без сходимости и переносит его в архив (docs/state-machine.ru.md).
+`next --json` (schema 2) называет Change, гейт, шаг, skill, `requirement` (`id`, `owner`, `unit`), `instruction`, `errors`, `read`/`write` и `do` - команды, последняя из них `deltafuse done <change-dir>`, - а для требования, по которому ядро гоняет тесты, `run` (`template`, `command`, `tests`, `timeout`): что запустит `deltafuse evidence` или следующий `done` (требование `core`, весь набор, запускает сам `done`). Выход 0 - требование Worker или работы нет, 1 - halt для человека, 2 - продукт не читается. `--human` печатает тот же ответ текстом для человека-воркера; `--explain` показывает все гейты Change с ответом каждого требования, только чтение. `done` записывает бит шага, когда его требование - первое невыполненное, затем каждый гейт, все требования которого выполнены; отвечает как `next` плюс `recorded`; выход 0 - что-то записано или работа Worker впереди, 1 - остановился на ошибках или на человеке, 2 - Change не сдвинуть. `deltafuse decide` - единственный писатель вердиктов человека; правка frontmatter ничего не закрывает. `--spec --status accepted` принимается, только когда спецификация - первое, что осталось (все срезы специфицированы, delta прошла машинные проверки); `--status rejected` не блокируется никогда - он гасит `specified` и дальше, каждый срез специфицируется заново. Принятие относится к тексту цитируемых требований: если его править после, гейты отказывают, пока текст не вернут или не примут заново. `--close --status rejected|duplicate|superseded|not-reproduced --note "<почему>"` закрывает Change без сходимости и переносит его в архив (docs/state-machine.ru.md).
 
 **Пароль Human Gate (опционально).** `next --json` говорит, как отвечать: `halt.human_check` равен `none` (кнопки в чате) или `password` (`halt.terminal_required`: в prompt перечислены команды, которые человек запускает в терминале); отказавший из-за отсутствия терминала `decide` печатает команду для ввода. `deltafuse gate-password set` хранит солёный хэш PBKDF2 в `.deltafuse/gate-password.yaml` (файл ядра: leash отвергает его в diff воркера). После этого `decide` спрашивает пароль в терминале до любой записи и отказывает, если stdin — не терминал; флага или переменной окружения для пароля нет. Каждый receipt пишет `human_check: password` или `none`. `gate-password clear` и смена требуют текущий пароль; `gate-password status` показывает, включён ли он. Пароль закрывает команду `decide`, а не журнал: от модели, подделывающей файлы руками, защищает изоляция воркера на хосте.
 

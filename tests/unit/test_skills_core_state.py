@@ -73,27 +73,27 @@ def test_red_rules_say_which_cli_exits_zero() -> None:
     reading "Require CLI exit 0" as the test command's code has to make the
     oracle pass in Declare to get it.
     """
+    # 3.4 П3: the Core runs the tests and reads each one; the skill says what Red is and what the
+    # refusal names, and that the Worker passes no command.
     declare = (SKILLS_DIR / "declare" / "SKILL.md").read_text(encoding="utf-8")
     assert "Require CLI exit 0" not in declare
-    rule = [line for line in declare.splitlines() if "authentic red is" in line.lower()]
+    rule = [line for line in declare.splitlines() if "Red is a test that fails on an assertion" in line]
     assert rule, "declare: no rule names authentic Red"
-    assert "`deltafuse evidence` exits 0" in rule[0]
-    assert "test command exits non-zero" in rule[0]
+    assert "`deltafuse evidence` exits non-zero" in rule[0] and "path:line" in rule[0]
+    assert "with no command" in declare
 
     implement = (SKILLS_DIR / "implement" / "SKILL.md").read_text(encoding="utf-8")
     assert "CLI exit 0 is required" not in implement
-    rule = [line for line in implement.splitlines()
-            if "Green and regression" in line and "changed_paths" in line]
-    assert rule, "implement: no rule covers Green and regression"
-    assert "test command exits 0" in rule[0]
-    assert "`deltafuse evidence`" in rule[0]
+    rule = [line for line in implement.splitlines() if "--phase green" in line]
+    assert rule, "implement: no rule covers Green"
+    assert "with no command" in rule[0] and "allowed_paths" in rule[0]
 
-    for name, stale in (("workflow.md", "Authentic Red is CLI exit 0"),
-                        ("workflow.ru.md", "Authentic Red — exit 0 у CLI")):
+    for name, stale, says in (("workflow.md", "Authentic Red is CLI exit 0", "Ask the Core for Red"),
+                              ("workflow.ru.md", "Authentic Red — exit 0 у CLI", "Red просит ядро")):
         text = (DOCS_DIR / name).read_text(encoding="utf-8")
         assert stale not in text, name
-        rule = [line for line in text.splitlines() if "Authentic Red" in line]
-        assert rule and "`deltafuse evidence`" in rule[0], name
+        rule = [line for line in text.splitlines() if says in line]
+        assert rule and "deltafuse evidence" in rule[0] and "--phase red" in rule[0], name
 
 
 def test_converged_closes_without_a_second_command() -> None:

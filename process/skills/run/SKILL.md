@@ -12,7 +12,7 @@ This file binds the Worker to an LLM. It is not the Core. The Core owns the life
 ## Worker (LLM)
 
 1. Run `deltafuse next --json` at the product root.
-2. If `halt` is null and `change` names a Change: load the skill at `skill_path` and do `instruction` - the commands in `do`, in order, writing only what `write` lists. The last command of every `do` is `deltafuse done <path>`.
+2. If `halt` is null and `change` names a Change: load the skill at `skill_path` and do `instruction` - the commands in `do`, in order, writing only what `write` lists. The last command of every `do` is `deltafuse done <path>`. The Worker never writes a test command: `deltafuse evidence` takes none, and `run` shows the command the Core builds from the human's `workflow.tests`, the tests it selects and its timeout. When `requirement.owner` is `core`, the next `done` runs it (the whole suite - minutes on a large build).
 3. `deltafuse done <path>` records what now holds and answers with the same object as `next` for that Change, plus `recorded`. Follow that answer as you followed `next`: exit 0 - go on with what it names; exit 1 with `errors` - fix what they say, then `done` again; exit 1 with a `halt` - step 5; exit 2 - the product or the Change cannot be moved (another Core pinned, a damaged journal, a closed Change): stop and show the message. Do not choose the next slash command yourself.
 4. If `change` is null and `intake_pending` is true, load `/intake` and open the Change for the waiting source. If `intake_pending` is false, only run `/intake` when the human already stated a new Change in this chat. Otherwise stop. Do not invent a Change.
 5. A `halt`:

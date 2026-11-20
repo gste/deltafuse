@@ -543,6 +543,45 @@ def timeout_message(timeout: int, templates: Templates, change_dir: Path | str |
             ".deltafuse/config.yaml if the product's build needs longer")
 
 
+def _target_text(kind: str, target: Target) -> str:
+    if target.name is None:
+        return target.where
+    return f"{target.where}::{target.name}" if kind == "pytest" else f"{target.where}#{target.name}"
+
+
+def select_description(product_root: Path | str, change_dir: Path | str, templates: Templates, phase: str,
+                       task: str) -> dict[str, Any] | None:
+    """What `deltafuse evidence --phase red|green --task <task>` will start, as `next --json` shows it
+    (`run`, B-11): the filled `select` with the report options, the tests it selects, the timeout. None
+    when nothing would be selected yet (no test written since `decomposed`, no Red to answer)."""
+    import yaml
+
+    from deltafuse.core.context import path_is_listed
+    from deltafuse.core.evidence import _task_allowed_paths
+
+    root, change_dir = Path(product_root), Path(change_dir)
+    kind = str(templates.kind)
+    if phase == "red":
+        files = declared_test_files(root, change_dir) or []
+        allowed = _task_allowed_paths(change_dir, task)
+        files = [rel for rel in files if path_is_listed(rel, allowed)] or files
+        targets = file_targets(root, kind, files)
+    else:
+        try:
+            red = yaml.safe_load((change_dir / "evidence" / "red" / f"{task}.yaml").read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            return None
+        ids = [str(t) for t in ((red.get("tests") or {}).get("failed") or [])]
+        targets = id_targets(kind, ids, red.get("red_oracle_tests")) if ids else []
+    if not targets:
+        return None
+    label = f"{phase}-{task}"
+    command = [*fill(templates.select, kind, targets),
+               *report_options(kind, f"{REPORT_DIR}/junit-{label}.xml" if kind == "pytest" else None)]
+    return {"template": "select", "command": command, "tests": [_target_text(kind, t) for t in targets],
+            "timeout": timeout_for(change_dir, templates)}
+
+
 # --- the whole suite: one run per manifest (section 6) ----------------------------------------------
 
 SUITE_DIR = "suite"

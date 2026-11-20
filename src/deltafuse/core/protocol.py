@@ -279,6 +279,10 @@ def payload(product_root: Path, sel: Selection | None, others: list[Selection], 
     requirement = None
     if sel.answer is not None:
         requirement = {"id": sel.answer.id, "owner": sel.answer.owner, "unit": sel.unit}
+    # 3.4 П3 (B-11): the run the Core will make for this requirement - the command it builds from the
+    # human's `workflow.tests`, the tests it selects, the timeout - so the Worker knows what `evidence` or
+    # the next `done` starts. Absent where no run is made.
+    run = {"run": outcome.run} if outcome is not None and outcome.run and sel.owner != "human" else {}
     return {
         **base,
         "change": sel.ctx.change_id,
@@ -296,6 +300,7 @@ def payload(product_root: Path, sel: Selection | None, others: list[Selection], 
         "halt": build_halt(sel, product_root) if sel.owner == "human" else None,
         "waiting": [_waiting_row(s) for s in others],
         "warnings": product_warnings(product_root),
+        **run,
     }
 
 
@@ -376,6 +381,9 @@ def render_text(data: dict[str, Any]) -> str:
         lines.append(f"write: {glob}")
     for cmd in data.get("do") or []:
         lines.append(f"do: {cmd}")
+    if data.get("run"):
+        run = data["run"]
+        lines.append(f"run: {' '.join(run.get('command') or [])} (timeout {run.get('timeout')} s)")
     halt = data.get("halt")
     if halt:
         lines.append(f"halt: {halt.get('kind')}")

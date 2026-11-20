@@ -220,32 +220,31 @@ Declare what must become true for one atomic task: freeze a Red oracle that fail
 - **Forbidden Read Scope**: Production implementation code under test.
 
 ### Rules
-1. Implement the minimal test case in a test file the task's `allowed_paths` (or the Declare write scope) covers. On a compiled language the test cannot reference a symbol that does not exist yet, so add the throwing stub first and take Red against it; the stub must already be listed in the task's `allowed_paths` (Decompose declares it, Declare cannot). Without it there is no compilation, no test report and no Red.
-2. Execute the test target against the unmodified codebase with the kernel:
-   `deltafuse evidence <change-dir> --phase red --task <task-id> --changed-path <test-rel> -- <command>`.
-   Do not hand-write `evidence/red/*.yaml`. The Core stamps the file; the gate (`declared.red`) rejects unstamped YAML.
-3. Verify that the test fails exclusively due to the missing feature or bug, not due to syntax errors, import failures, or broken fixtures. Authentic Red is two exit codes: the test command fails (`exit_code: 1`) for that reason, and `deltafuse evidence` exits 0 having recorded it as `failure_category: behavioral-mismatch`. A run that could not execute at all is not Red, and `deltafuse evidence` exits non-zero for it. Neither is a test that fails on an error in its own code which no product code can change - a name it never bound, or an operator between built-in values on a line that uses nothing from the product (`set & tuple`): `deltafuse evidence` records it as `test-own-error`, names the test and line, and exits non-zero.
-4. The runner records execution proof in `evidence/red/<task-id>.yaml` conforming to `evidence.schema.yaml`:
+1. Implement the minimal test case in a test file the task's `allowed_paths` (or the Declare write scope) covers. The test cannot reference a symbol that does not exist yet - in any language: add the throwing stub first and take Red against it; the stub must already be listed in the task's `allowed_paths` (Decompose declares it, Declare cannot).
+2. Ask the Core for Red: `deltafuse evidence <change-dir> --phase red --task <task-id>`, with no command (3.4). The Core takes the test files written since the `decomposed` gate (the difference of its code manifest and the disk; the task's own when its `allowed_paths` name them), fills `workflow.tests.select` with them, runs it and reads the runner's JUnit XML. Do not hand-write `evidence/red/*.yaml`. The Core stamps the file; the gate (`declared.red`) rejects unstamped YAML.
+3. Each test of the task gets an outcome: an assertion that failed, or an exception whose top frame of the project is product code, is Red; an exception in the test's own code or a helper of it, one with no frame of the project, a test that could not run, or one the report does not name refuses Red, with the type, the message and `path:line`. Red is authentic when at least one test is Red and none is refused; a test another task's Red already holds is that task's.
+4. The record (`evidence/red/<task-id>.yaml`, schema 4) carries `red` (`authentic`, `already-green`, or the refusal), `test_files`, every test with its outcome and frame (`tests.cases`), the tree (`tree`) and the frozen oracle (`red_oracle_tests`):
    ```yaml
-   schema_version: 3
+   schema_version: 4
    change: CHG-001-user-auth
    task: TASK-001
    phase: red
-   timestamp: "2026-09-04T12:00:00Z"
-   command: pytest tests/identity/auth/test_auth.py::test_expired_token
+   command: mvn -B test -Dsurefire.failIfNoSpecifiedTests=false -Dtest=demo.AuthTest -DtrimStackTrace=false
    exit_code: 1
    result: expected-failure
-   failure_category: behavioral-mismatch
-   summary: "AssertionError: Expected 401 Unauthorized, got 200 OK"
-   changed_paths: []
-   spec_status: unchanged
+   red: authentic
+   test_files: [src/test/java/demo/AuthTest.java]
+   tests:
+     source: maven
+     failed: [demo.AuthTest::expiredToken]
+     cases: [{id: demo.AuthTest::expiredToken, red: product, type: java.lang.UnsupportedOperationException,
+              frame: src/main/java/demo/Auth.java:12}]
    ```
 5. The authentic Red declares the task; no status is set.
 6. Optional: add Hypothesis-class property tests as extra oracles. Skip if no local runner. PBT does not replace the GWT example Red test or the independent hidden suite. Do not add `.kiro` or Cucumber.
 
 ### Gate
 - Executable test fails with the expected failure signature, **or** the public oracle already passes and evidence result is `already-green`.
-- Red tests listed in `changed_paths` must not access `_`-prefixed product internals.
 - `changed_paths` stays inside the Declare write scope plus the product paths this task's `allowed_paths` declares (the compiled-language stub); any other `src/**` path is refused.
 - A test another task's Red froze is that task's oracle: `deltafuse evidence --phase red` refuses, before running anything, while any other task's frozen oracle no longer matches the tree; a task writes its own new test beside it.
 - The Core computes `changed_paths` from the git dirty set, and nothing need commit between steps: the `specified` gate records the manifest of `docs/spec/**` it accepts (the `tree.spec` of its record), and evidence leaves a specification file out while its content is still what that manifest says - Specify's output is not Red's, Green's or regression's change. A specification file changed after acceptance still counts, and `deltafuse evidence` names it at once, with the gate's own message, instead of the gate a step later.
@@ -266,22 +265,19 @@ Author the minimal production code necessary to turn the failing test target gre
 - **Forbidden Read Scope**: Unrelated modules and packages.
 
 ### Rules
-1. Author only the production code required to satisfy the test assertions. The oracle Red was taken against is frozen: `evidence/red/<task-id>.yaml` carries `red_oracle_tests`, and a Green recorded over a changed oracle is refused. The unit is the test Red saw fail (`tests.failed`), not the file: its definition with decorators, and within its own module its class, the fixtures, helpers and imported names it refers to, and what pytest applies without naming it (`pytestmark`, hooks, autouse fixtures, module-level code). Frozen whole: every `conftest.py` from the test's directory up to the product root (declared or not, present or not - adding one counts), every other declared Python module without tests, and the pytest configuration files on that path. Comments, formatting and docstrings do not count. Adding tests, even in the same file, and editing code the frozen test does not refer to are allowed. Names are not followed into other modules: a helper module is frozen only if Red declared it. Java is frozen per file, not per method; per-method is deferred until verified on a real Maven/Gradle run. Green also runs the frozen tests on their own with pytest (`oracle_isolation`) - the Green command with its test selection replaced and `-p` dropped, its configuration options kept - and they must pass there as well, so a new test that patches the product, or a plugin on the command line, does not carry them. A Red without a runner report naming failed tests carries the older `red_oracle`, a hash of the declared files, and is checked that way.
-2. Execute the test target and prove it passes via the kernel:
-   `deltafuse evidence <change-dir> --phase green --task <task-id> --changed-path <rel> -- <command>`.
-   Do not hand-write evidence YAML.
-3. Execute the capability/domain regression test suite the same way (`--phase regression`).
-   A run that ran no test is not evidence. For a runner whose report the Core reads (pytest, Maven, Gradle), `deltafuse evidence` and every gate refuse a passing Green, regression or verification run with no fresh report, or with a report naming no test that passed or failed. Gradle skips a test task whose inputs did not change since the last run (`> Task :test UP-TO-DATE`) and exits 0, which is the usual case right after Green; the refusal says so - run it with `--rerun` (`gradle test --rerun`, Gradle 7.6+; `--rerun-tasks` before that). A runner the Core has no report for (`npm test`, a script) is not judged this way.
-4. The Green and regression on the current tree implement the task; no status is set.
+1. Author only the production code required to satisfy the test assertions. The oracle Red was taken against is frozen: `evidence/red/<task-id>.yaml` carries `red_oracle_tests`, and a Green recorded over a changed oracle is refused. The unit is the test Red saw fail (`tests.failed`), not the file: its definition with decorators, and within its own module its class, the fixtures, helpers and imported names it refers to, and what pytest applies without naming it (`pytestmark`, hooks, autouse fixtures, module-level code). Frozen whole: every `conftest.py` from the test's directory up to the product root (declared or not, present or not - adding one counts), every other declared Python module without tests, and the pytest configuration files on that path. Comments, formatting and docstrings do not count. Adding tests, even in the same file, and editing code the frozen test does not refer to are allowed. Names are not followed into other modules: a helper module is frozen only if Red declared it. Java is frozen per file, not per method; per-method is deferred until verified on a real Maven/Gradle run. Green runs the frozen tests on their own (3.4: the Core's `select` with those tests only), so a new test that patches the product does not carry them. A Red without a runner report naming failed tests carries the older `red_oracle`, a hash of the declared files, and is checked that way.
+2. Ask the Core for Green: `deltafuse evidence <change-dir> --phase green --task <task-id>`, with no command. The Core runs `workflow.tests.select` with the tests Red froze - those and nothing else, so a neighbour test or a plugin cannot help them, on the JVM too - and Green holds when every one of them passed and a non-test file of the task's `allowed_paths` differs from the Red's tree (B-5: a Green with no product change proves nothing). Do not hand-write evidence YAML.
+3. The whole suite is the Core's: `done` runs `workflow.tests.suite` once on the tree when every task has its Green (`implemented.suite`) and records it as `evidence/suite/<16 hex of tree.code>.yaml`; it must pass, and every frozen test of a live task must be in its report and pass. The Worker may ask for a run on the current tree (`--phase suite`); the frozen Red tests of tasks without a Green are expected failures there. With Gradle the template carries `--rerun` (a test task left `UP-TO-DATE` leaves no fresh report).
+4. The Green implements the task; no status is set, and a later task's change does not make it stale - the final suite run shows nothing broke.
 
 ### Gate
 - Test target passes cleanly.
 - Full regression suite passes without failures.
-- `evidence/green/<task-id>.yaml` and `evidence/regression/<task-id>.yaml` recorded and valid, each with `base_revision` matching the current content hash of `docs/spec/**` and the product's code roots (`workflow.code_roots`, else `src/**` and `tests/**`).
+- `evidence/green/<task-id>.yaml` recorded by the Core and valid; the whole suite on the current tree (`evidence/suite/<16 hex of tree.code>.yaml`) passed.
 - On `route: code`, the Green must answer a Red that actually failed. A Green whose matching Red is `already-green` proves no delta and does not close the gate; a task whose oracle is already met is closed instead: `superseded` when it changes no requirement (`requirement_delta: none`; the Core refuses it otherwise), or by the human when it promised one. A Change whose every requirement is already met closes on the no-op path (terminal `not-reproduced`). A declared oracle that Implement shows no code can pass (it contradicts the accepted spec or itself) is not edited and not re-declared from Implement: the Worker records Green against it as declared - the run fails, and the Core keeps the record for the human - and then reports the task with `deltafuse done <change-dir> --blocked "<why>"` (the Core refuses it until the task has a Green it recorded no earlier than the task's Red); the human settles it: `deltafuse decide <change-dir> --task <id> --status cancelled` drops the task, `--status reopened [--note "<why>"]` archives its evidence under `reopened/<task>.<n>/`, puts the task's product files back as the `declared` gate found them (the gate copies them into the Change, `snapshots/<sha256>` named by content, and records the code manifest in its record), and voids its Red (`void_from: declared`), so the task is pending again. A reopened task, and only it, is declared again while its Change is past Declare; `deltafuse next` names the archive and the human's note.
-- On `route: code`, the frozen oracle must be intact: the gate recomputes `red_oracle_tests` (or, on an older record, `red_oracle`) and refuses a difference, naming the test or the file that moved, so weakening the assertion during Implement does not produce a Green; and with pytest the frozen tests must have passed on their own in the Green's isolated run (`oracle_isolation`).
-- On `route: code`, each Green must have passed the tests its Red recorded as failing (`tests.failed`): the gate reads the Green record's own runner report and refuses a Green over other tests, or one with no report, whatever its exit code.
-- Every live task holds Green and regression on the current tree; `done` records the `implemented` gate.
+- On `route: code`, the frozen oracle must be intact: the gate recomputes `red_oracle_tests` (or, on an older record, `red_oracle`) and refuses a difference, naming the test or the file that moved, so weakening the assertion during Implement does not produce a Green; and the frozen tests must have passed in the Green's own run of them.
+- On `route: code`, each Green must have passed the tests its Red recorded as failing (`tests.failed`) and changed a non-test file of the task's `allowed_paths` since Red (`product_changed`, computed again from the two records' manifests).
+- Every live task holds an authentic Green, and the suite on the current tree passes; `done` runs the suite and records the `implemented` gate.
 
 ---
 
@@ -295,7 +291,7 @@ The Verifier checks that:
 1. Every normalized claim in `request.md` (`CR-*` or stable labels such as `O1`/`E1`) traces to a slice in `routing.yaml`.
 2. Every claim traces to an accepted requirement in `docs/spec/**` (or proven `unchanged` for bugfixes).
 3. Every claim traces to at least one completed task in `coverage.yaml`.
-4. Every task has verified `red`, `green`, and `regression` evidence artifacts. The Core checks these records at the `implemented` gate and again at `converged`, and names any record at fault; the Verifier reads the trace from `coverage.yaml` - including `task_evidence`, the Core's per-task summary of those records, refreshed at the `implemented` gate - and opens a record only when that summary or a gate error names it, so this step's context does not grow with the number of tasks.
+4. Every task has verified `red` and `green` evidence artifacts, and the whole suite on the Change's final tree passed (`evidence/suite/`). The Core checks these records at the `implemented` gate and again at `converged`, and names any record at fault; the Verifier reads the trace from `coverage.yaml` - including `task_evidence`, the Core's per-task summary of those records, refreshed at the `implemented` gate - and opens a record only when that summary or a gate error names it, so this step's context does not grow with the number of tasks.
 5. No task status is set: a task is cancelled by the human's verdict and superseded by its already-green Red. A claim whose tasks were all superseded converges on their Red: each such task holds an `already-green` Red (`requirement_delta: none`), the tests in it passed on the unchanged product and the verification run must pass them again, so the claim needs no Green or regression record. A superseded task without such a Red does not cover its claim, and a claim whose tasks were all cancelled still has no task.
 
 ### Convergence Analysis

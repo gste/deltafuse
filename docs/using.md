@@ -50,7 +50,7 @@ Anything the Core owns uses the token `deltafuse` (no hyphen): the CLI, the Pyth
 git submodule add https://github.com/gste/deltafuse.git vendor/deltafuse
 ```
 
-`.deltafuse/config.yaml` specifies the requested framework version and repository settings, including `workflow.leash` and `workflow.auto_accept_decisions`. `.deltafuse/lock.yaml` pins the resolved version, schema version, framework content hash, and `auto_accept_decisions`. Re-run the installer after changing `auto_accept_decisions` so lock matches config. `workflow.evidence_timeout` is how many seconds `deltafuse evidence` lets the test command run (default 90; a Maven or Gradle build that compiles the module first needs more); `--timeout` overrides it for one call. (`workflow.call_width` was retired in 3.3.6; an older config or lock that carries it is accepted and ignored.)
+`.deltafuse/config.yaml` specifies the requested framework version and repository settings, including `workflow.leash` and `workflow.auto_accept_decisions`. `.deltafuse/lock.yaml` pins the resolved version, schema version, framework content hash, and `auto_accept_decisions`. Re-run the installer after changing `auto_accept_decisions` so lock matches config. `workflow.tests` holds the human's test templates; the Core builds every test run from them (see Kernel evidence). (`workflow.call_width` was retired in 3.3.6; an older config or lock that carries it is accepted and ignored.)
 
 The framework content hash is a content identity: text files are hashed with CRLF read as LF, so a CRLF and an LF checkout of the same framework pin the same hash.
 
@@ -77,13 +77,28 @@ Fresh `init` sets `workflow.leash: advisory`: `deltafuse done` runs the leash it
 
 ## Kernel evidence
 
-The Worker writes tests and production files. The Core records proof:
+The Worker writes tests and production files. The Core runs the tests and records proof; the Worker writes no test command (3.4). The human declares the templates in `.deltafuse/config.yaml` - a human setting, read as committed:
 
-```text
-deltafuse evidence <change-dir> --phase red --task TASK-001 --changed-path tests/test_foo.py -- pytest tests/test_foo.py -q
+```yaml
+workflow:
+  tests:
+    kind: maven            # maven | gradle | pytest: which report the Core reads, how {tests} expands
+    suite: mvn -B test
+    select: mvn -B test -Dsurefire.failIfNoSpecifiedTests=false -Dtest={tests}
+    report: [target/surefire-reports]   # optional; by default where the kind leaves its XML
+    timeout: 900           # optional, seconds
+    check: python {script} # docs/ops routes: the check file the Worker writes
 ```
 
-Import/syntax failures and `_`-prefixed Red tests are not authentic. The Core stamps the YAML; the `declared` gate (`declared.red`) rejects a schema-valid file that was not written by `deltafuse evidence`.
+`init` writes them for a new product by its build (`pom.xml`, a Gradle build, else pytest). `{tests}` is filled by the Core: Maven `Class#a+b,Other`, Gradle `--tests X` pairs, pytest node ids; a nested class is selected by its top-level class, more than 50 tests by class or file. The Core adds only report options: pytest `--junitxml=<file>`, `--tb=long`, `-p no:cacheprovider` (and clears `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`); Maven `-DtrimStackTrace=false`.
+
+```text
+deltafuse evidence <change-dir> --phase red --task TASK-001     # the task's tests written since Decompose
+deltafuse evidence <change-dir> --phase green --task TASK-001   # the tests that Red froze, on their own
+deltafuse evidence <change-dir> --phase suite                   # the whole suite on the current tree, on request
+```
+
+The Core reads the runner's JUnit XML test by test. Red is an assertion that failed, or an exception whose top frame of the project is in product code (a stub that throws). An exception in the test's own code or a helper of it, one with no frame of the project, a test that could not run or is absent refuse Red, naming the type, the message and `path:line`. Green passes when every frozen test passed in that run and a non-test file of the task's `allowed_paths` changed since Red. The whole suite runs once per tree of the code (`evidence/suite/<16 hex of tree.code>.yaml`): `done` runs it as the baseline at `decomposed` (a red baseline halts for the human) and before `implemented`; the frozen Red tests of tasks without a Green are expected failures there. Timeouts: `workflow.tests.timeout`, else 1 800 s for the baseline and `max(120, 3 x its duration)` after it. A command after `--` is refused (exit 2) and nothing runs. The Core stamps the YAML; the `declared` gate (`declared.red`) rejects a schema-valid file that was not written by `deltafuse evidence`.
 
 ## Kernel coverage
 
@@ -108,7 +123,7 @@ deltafuse decide <change-dir> --spec --status accepted
 deltafuse decide <change-dir> --close --status rejected --note "<why>"
 ```
 
-`next --json` (schema 2) names the Change, gate, step, skill, `requirement` (`id`, `owner`, `unit`), `instruction`, `errors`, `read`/`write` and `do` - the commands, the last of them `deltafuse done <change-dir>`. It exits 0 for a Worker's requirement or nothing left, 1 for a halt for the human, 2 when the product cannot be read. `--human` prints the same answer as text for a human Worker; `--explain` lists every gate of a Change with the answer of each requirement, read only. `done` records the step's bit when its requirement is the first unmet one, then every gate whose requirements all hold; it answers like `next`, plus `recorded`, and exits 0 when it recorded something or the Worker's work is still ahead, 1 when it stopped at errors or at the human, 2 when it cannot move the Change. `deltafuse decide` is the only writer of the human's verdicts; editing frontmatter closes nothing. `--spec --status accepted` is taken only when the specification is the first thing left (every slice specified, the delta through the machine checks); `--status rejected` is never blocked - it voids `specified` on, so every slice is specified again. Accepting covers the text of the cited requirements: if it is edited afterwards the gates refuse until it is restored or accepted again. `--close --status rejected|duplicate|superseded|not-reproduced --note "<why>"` closes a Change without converging it and moves it to the archive (docs/state-machine.md).
+`next --json` (schema 2) names the Change, gate, step, skill, `requirement` (`id`, `owner`, `unit`), `instruction`, `errors`, `read`/`write` and `do` - the commands, the last of them `deltafuse done <change-dir>` - and, for a requirement the Core runs tests for, `run` (`template`, `command`, `tests`, `timeout`): what `deltafuse evidence` or the next `done` will start (a `core` requirement, the whole suite, is run by `done` itself). It exits 0 for a Worker's requirement or nothing left, 1 for a halt for the human, 2 when the product cannot be read. `--human` prints the same answer as text for a human Worker; `--explain` lists every gate of a Change with the answer of each requirement, read only. `done` records the step's bit when its requirement is the first unmet one, then every gate whose requirements all hold; it answers like `next`, plus `recorded`, and exits 0 when it recorded something or the Worker's work is still ahead, 1 when it stopped at errors or at the human, 2 when it cannot move the Change. `deltafuse decide` is the only writer of the human's verdicts; editing frontmatter closes nothing. `--spec --status accepted` is taken only when the specification is the first thing left (every slice specified, the delta through the machine checks); `--status rejected` is never blocked - it voids `specified` on, so every slice is specified again. Accepting covers the text of the cited requirements: if it is edited afterwards the gates refuse until it is restored or accepted again. `--close --status rejected|duplicate|superseded|not-reproduced --note "<why>"` closes a Change without converging it and moves it to the archive (docs/state-machine.md).
 
 **Human Gate password (optional).** `deltafuse gate-password set` stores a salted PBKDF2 hash in `.deltafuse/gate-password.yaml` (Core-owned: the leash refuses it in a Worker diff). From then on `decide` asks for the password in the terminal before it writes anything, and refuses when stdin is not a terminal; there is no flag or environment variable for it. Each receipt records `human_check: password` or `none`. `next --json` says which applies: `halt.human_check` is `none` (buttons in the chat) or `password` (`halt.terminal_required`: the prompt lists the commands for the human to run in a terminal), and a `decide` refused for lack of a terminal prints the command to type. `gate-password clear` and a change need the current password; `gate-password status` shows whether it is on. The password guards the `decide` command, not the journal: against a model that forges files by hand, isolate the Worker on the host.
 

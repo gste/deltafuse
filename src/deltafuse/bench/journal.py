@@ -211,9 +211,15 @@ def collect_attempts(events: list[dict[str, Any]]) -> dict[str, Any]:
             current = None
 
     human_waits = 0
+    # 3.4 П3: a refused Red by what the Core read in the runner's report (`test-code`, `outside`, `not-run`,
+    # `absent`, ...) - the bench's measure of how often a Worker's test fails on its own code.
+    red_refusals: dict[str, int] = {}
     for event in events:
         cmd = str(event.get("cmd") or "unknown")
         ok = bool(event.get("ok"))
+        if cmd == "evidence" and not ok and event.get("red"):
+            word = str(event.get("red"))
+            red_refusals[word] = red_refusals.get(word, 0) + 1
         if waits_for_human(event):
             # Not an attempt and not a retry: the Worker asked a gate that only
             # the human can close, and the skills tell it to stop there.
@@ -275,6 +281,7 @@ def collect_attempts(events: list[dict[str, Any]]) -> dict[str, Any]:
         "gates": gates,
         "cycles": cycles,
         "human_waits": human_waits,
+        "red_refusals": dict(sorted(red_refusals.items())),
         "retries": {
             "check_gate": gate_fail,
             "evidence": evidence_fail,
@@ -307,6 +314,7 @@ def summarize_journal(events: list[dict[str, Any]]) -> dict[str, Any]:
         "evidence": {
             "attempts": int((collected.get("commands") or {}).get("evidence", {}).get("n") or 0),
             "failures": int(retries.get("evidence") or 0),
+            "red_refusals": dict(collected.get("red_refusals") or {}),
         },
         "coverage": {
             "attempts": int((collected.get("commands") or {}).get("coverage", {}).get("n") or 0),
