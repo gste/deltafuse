@@ -41,14 +41,14 @@ def test_leash_with_no_commit_is_not_judged(tmp_path: Path, repo_root: Path, cap
     assert payload["skipped"] is True and payload["violations"] == []
 
 
-def test_advance_with_no_commit_still_records_the_leash_unchecked(tmp_path: Path, repo_root: Path):
-    """The twin: `advance` keeps saying it could not check (checked: false), not "clean"."""
-    from deltafuse.core.leash_run import leash_at_advance
+def test_a_gate_with_no_commit_still_records_the_leash_unchecked(tmp_path: Path, repo_root: Path):
+    """The twin: a gate's scope keeps saying it could not check (checked: false), not "clean"."""
+    from deltafuse.core.leash_run import scope_at_gate
 
     _git(tmp_path, "init", "-q")
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-352", title="Fresh").step_intake()
-    result = leash_at_advance(builder.change_dir, tmp_path)
+    result = scope_at_gate(builder.change_dir, tmp_path)
     assert result is not None and result["checked"] is False and "commit" in result["reason"]
 
 

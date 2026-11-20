@@ -63,7 +63,7 @@ class MockChangeBuilder:
         catalog_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
     def _baseline_revision(self) -> str:
-        return base_revision(self.root_dir)
+        return base_revision(self.root_dir, self.change_dir)
 
     def _update_change_yaml(self, updates: dict[str, Any]) -> None:
         cfile = self.change_dir / "change.yaml"
@@ -97,11 +97,15 @@ class MockChangeBuilder:
         if skipped:
             act["skipped"] = True
         copies: dict[str, str] = {}
+        if gate == "decomposed":
+            from deltafuse.core import writeset
+
+            act["write_set"] = writeset.compute(self.change_dir)  # 3.4 П2: what the gate records
         if gate == "declared":
             copies = record_declaring_snapshot(self.root_dir, self.change_dir)
             act["copied"] = declaring_paths(self.change_dir)
         append(self.change_dir, change=self.change_id, kind="gate", act=act, paths=copies,
-               tree=manifest.record_tree(self.root_dir, self.change_dir))
+               tree=manifest.record_tree(self.root_dir, self.change_dir, write_set=act.get("write_set")))
 
     def _held(self, gate: str) -> bool:
         from deltafuse.core import gates
@@ -671,7 +675,7 @@ def record_green_attempt(change_dir: Path, task_id: str = "TASK-001") -> Path:
             "summary": "the frozen Red test still fails",
             "changed_paths": [],
             "spec_status": "unchanged",
-            "base_revision": base_revision(product_root),
+            "base_revision": base_revision(product_root, change_dir),
         },
         product_root,
     )

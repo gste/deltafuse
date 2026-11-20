@@ -114,7 +114,8 @@ def test_evidence_goes_stale_only_on_real_changes(product_at):
     from deltafuse.core.gates import check_gate
 
     def gate() -> tuple[int, str]:
-        errors = check_gate(change, "implemented")
+        # Freshness only: a README edit is the write leash's to judge (3.4 П2, `implemented.scope`).
+        errors = [e for e in check_gate(change, "implemented") if not e.startswith(("leash:", "phase:"))]
         return (1 if errors else 0), "\n".join(errors)
 
     assert gate()[0] == 0

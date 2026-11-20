@@ -108,9 +108,11 @@ def test_clean_checkout_with_out_of_envelope_commit_fails_ci(
     assert ret != 0, "out-of-envelope commit must fail the commit-range leash"
 
 
-def test_untracked_files_stay_checked_alongside_commit_range(
+def test_untracked_files_are_the_working_trees_not_a_commit_ranges(
     tmp_path: Path, repo_root: Path
 ):
+    """3.4 П2 (finding s1): a committed range (`--base B --head H`) is what CI judges; a working clone's
+    untracked files are no part of it - they were judged in head, where they are not, as removed."""
     install(target_dir=tmp_path, framework_root=repo_root)
     base = _init_repo(tmp_path)
     (tmp_path / "src").mkdir(parents=True, exist_ok=True)
@@ -119,7 +121,7 @@ def test_untracked_files_stay_checked_alongside_commit_range(
     local = git_dirty_paths(tmp_path)
     ranged = git_dirty_paths(tmp_path, base=base, head="HEAD")
     assert local == ["src/untracked.py"]
-    assert ranged == ["src/untracked.py"], "untracked check is always on"
+    assert ranged == []
 
 
 def test_leash_rejects_head_without_base(tmp_path: Path, repo_root: Path, capsys) -> None:

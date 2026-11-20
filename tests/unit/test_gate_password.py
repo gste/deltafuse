@@ -146,8 +146,8 @@ def test_cli_status_reports_enabled(tmp_path: Path, repo_root: Path, capsys):
     assert "enabled" in capsys.readouterr().out
 
 
-def test_leash_refuses_the_password_file_in_a_worker_diff():
-    errors = check_paths([gate_password.PASSWORD_REL], [], baseline="draft")
+def test_leash_refuses_the_password_file_in_a_worker_diff(tmp_path: Path):
+    errors = check_paths([gate_password.PASSWORD_REL], product_root=tmp_path, base=None, head=None)
     assert errors and "Core-owned" in errors[0]
 
 

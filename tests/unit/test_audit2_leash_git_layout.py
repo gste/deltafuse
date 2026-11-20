@@ -88,13 +88,13 @@ def test_the_leash_refuses_a_product_in_a_subdirectory(product_at, tmp_path):
     assert code == 2 and "subdirectory" in out, out
 
 
-def test_advance_says_the_step_was_not_judged_there(product_at, tmp_path):
-    """The twin entry point: `advance` reports it instead of a silent "no violations"."""
-    from deltafuse.core.leash_run import leash_at_advance
+def test_a_gate_says_the_change_was_not_judged_there(product_at, tmp_path):
+    """The twin entry point: a gate's scope reports it instead of a silent "no violations"."""
+    from deltafuse.core.leash_run import scope_at_gate
 
     svc = _product_in_a_subdirectory(product_at, tmp_path)
     put(svc, "src/existing.py", "X = 2\n")
-    verdict = leash_at_advance(next((svc / "docs" / "changes").glob("CHG-*")), svc)
+    verdict = scope_at_gate(next((svc / "docs" / "changes").glob("CHG-*")), svc)
     assert verdict["checked"] is False and "subdirectory" in verdict["reason"], verdict
 
 

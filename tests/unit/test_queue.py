@@ -270,8 +270,9 @@ def test_next_analyze_coverage_is_the_cores(tmp_path: Path, repo_root: Path):
     ctx = gates.Ctx(builder.change_dir)
     analyzed = [a for a in gates.gate_answers(ctx, "analyzed", prefix=False) if not a.ok]
     assert [a.id for a in analyzed] == []  # every requirement of Analyze holds, coverage derives
-    assert gates.TABLE["analyzed"][-1].id == "analyzed.coverage"
-    assert gates.TABLE["analyzed"][-1].owner == "core"
+    own = [r for r in gates.TABLE["analyzed"] if not r.id.endswith(gates.LEASH_REQUIREMENTS)]
+    assert own[-1].id == "analyzed.coverage"
+    assert own[-1].owner == "core"
 
 
 def test_next_json_blocked_decision_has_halt_choices(tmp_path: Path, repo_root: Path, capsys):

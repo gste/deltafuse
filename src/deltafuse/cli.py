@@ -778,14 +778,14 @@ def _main(argv: list[str] | None = None) -> int:
                 print(f"deltafuse: warning: {warning}", file=sys.stderr)
             if args.json:
                 print(json.dumps(payload, ensure_ascii=False, indent=2))
-            elif payload.get("note"):
-                print(f"leash: not judged: {payload['note']}")
             elif skipped:
-                print("leash: no write envelope (no ready Worker step)")
+                print(f"leash: not judged: {payload.get('note')}")
             elif errors:
-                _print_errors(f"leash: {len(errors)} path(s) outside the write envelope", errors)
+                if payload.get("note"):
+                    print(f"leash: {payload['note']}")
+                _print_errors(f"leash: {len(errors)} path(s) outside the write sets of this diff", errors)
             else:
-                print("leash: diff is inside the write envelope")
+                print("leash: every changed path is in a write set of this diff, or allowed")
             if errors and mode != "advisory":
                 return 1
             return 0

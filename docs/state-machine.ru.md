@@ -57,6 +57,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `intake.request` | worker | - | request.md holds claims |
 | `intake.spec_clean` | worker | - | a bugfix starts on a committed specification |
 | `intake.done` | worker | - | `done` of Intake (bit) |
+| `intake.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`analyzed`** (step analyze)
 
@@ -68,6 +69,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `analyzed.name_family` | worker | - | no unrouted name family |
 | `analyzed.draft_code` | worker | - | no draft capability over code |
 | `analyzed.coverage` | core | - | coverage derives |
+| `analyzed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`specified`** (step specify)
 
@@ -78,6 +80,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `specified.delta` | worker | - | the spec delta passes the machine checks |
 | `specified.verdict` | human | - | the human accepted this specification |
 | `specified.drafts` | human | - | the routed capabilities are active |
+| `specified.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`decomposed`** (step decompose)
 
@@ -88,6 +91,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `decomposed.bounds` | worker | - | the tasks' paths inside their slices' bounds |
 | `decomposed.ownership` | worker | - | the tasks' paths in the primary capabilities' code |
 | `decomposed.done` | worker | - | `done` of Decompose (bit) |
+| `decomposed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`declared`** (step declare)
 
@@ -98,6 +102,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `declared.red` | worker | task | an authentic Red per task |
 | `declared.paths` | worker | - | Red's paths inside Declare |
 | `declared.spec` | worker | - | the accepted specification stands |
+| `declared.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`implemented`** (step implement)
 
@@ -109,6 +114,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `implemented.paths` | worker | - | Implement's paths |
 | `implemented.spec` | worker | - | the accepted specification stands |
 | `implemented.coverage` | core | - | coverage.yaml with the evidence summary |
+| `implemented.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`converged`** (step verify)
 
@@ -121,6 +127,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `converged.drafts` | human | - | no draft capability |
 | `converged.spec` | worker | - | the accepted specification stands |
 | `converged.trace` | core | - | the trace warnings are written |
+| `converged.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 <!-- /generated -->
 
 ## Записи и свёртка

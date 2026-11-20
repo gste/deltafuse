@@ -272,13 +272,13 @@ def test_sec02_framework_hash_covers_core_source(tmp_path: Path):
 # ---------------------------------------------------------------- SEC-03 (P0)
 
 
-def test_sec03_gate_journal_is_inside_the_worker_write_boundary():
+def test_sec03_gate_journal_is_inside_the_worker_write_boundary(tmp_path):
     """adversarial_worker: a Worker write to ``.deltafuse/gate-journal.jsonl``
     must be a leash violation; today the path is neither exempt nor covered by
     any envelope, so ``check_paths`` lets it pass silently."""
     from deltafuse.core.leash import check_paths
 
-    violations = check_paths([".deltafuse/gate-journal.jsonl"])
+    violations = check_paths([".deltafuse/gate-journal.jsonl"], product_root=tmp_path, base=None, head=None)
     assert violations, "gate journal writes must not slip past check_paths"
 
 

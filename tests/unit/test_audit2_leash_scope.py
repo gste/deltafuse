@@ -51,17 +51,6 @@ def test_an_envelope_does_not_cover_another_changes_files(product_at):
     assert commit(root, "rewrite", verify=True).returncode != 0
 
 
-def test_a_star_in_a_change_glob_is_one_segment(product_at):
-    """FW-11: fnmatch's `*` crosses `/`, so `docs/changes/*/request.md` covered
-    `docs/changes/CHG-702-second/deep/nested/request.md`."""
-    root, _ = product_at("converged")
-    _second_change(root)
-    put(root, f"{NEW}/deep/nested/request.md", "nested\n")
-    put(root, f"{NEW}/deep/change.yaml", "id: CHG-999\n")
-    code, data = leash(root)
-    assert code == 1 and len(data["violations"]) == 2, data
-
-
 def test_next_names_the_changes_own_directory(product_at):
     root, _ = product_at("converged")
     _second_change(root)

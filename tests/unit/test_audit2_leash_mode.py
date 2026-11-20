@@ -6,11 +6,13 @@ from __future__ import annotations
 import sys
 
 from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
-    CHANGE, ORACLE, cli, commit, leash, product_at, put, set_workflow, walk,
+    CHANGE, ORACLE, as_branch, cli, commit, leash, product_at, put, set_workflow, walk,
 )
 
 
 def _to_implement_with_a_stray_commit(root, change) -> None:
+    """On a Change branch (3.4 П2: the result since the merge-base with `main` is judged)."""
+    as_branch(root)
     put(root, "tests/test_banner.py", ORACLE)
     run = [sys.executable, "tests/test_banner.py"]
     cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *run)
@@ -46,7 +48,7 @@ def test_every_reader_takes_a_missing_key_as_enforce(product_at):
     """The twins: the leash command, the verdict mode, `advance`'s own reader, the installer."""
     from deltafuse.core.installer import install
     from deltafuse.core.leash import load_leash_mode, verdict_leash_mode
-    from deltafuse.core.leash_run import leash_at_advance
+    from deltafuse.core.leash_run import scope_at_gate
     from tests.fixtures.leash_walk import REPO_ROOT
 
     root, change = product_at("decomposed")
@@ -54,7 +56,7 @@ def test_every_reader_takes_a_missing_key_as_enforce(product_at):
     commit(root, "drop the key")
     assert load_leash_mode(root) == "enforce"
     assert verdict_leash_mode(root, base="HEAD", head=None) == "enforce"
-    assert leash_at_advance(change, root)["mode"] == "enforce"
+    assert scope_at_gate(change, root)["mode"] == "enforce"
     hook = root / ".git" / "hooks" / "pre-commit"
     hook.unlink()
     install(target_dir=root, framework_root=REPO_ROOT)
@@ -64,10 +66,10 @@ def test_every_reader_takes_a_missing_key_as_enforce(product_at):
 def test_a_value_that_is_no_mode_is_enforce_too(product_at):
     """A typo (`leash: strict`) is not a way to turn the leash off."""
     from deltafuse.core.leash import load_leash_mode
-    from deltafuse.core.leash_run import leash_at_advance
+    from deltafuse.core.leash_run import scope_at_gate
 
     root, change = product_at("decomposed")
     set_workflow(root, leash="strict")
     assert load_leash_mode(root) == "enforce"
-    assert leash_at_advance(change, root) is not None
+    assert scope_at_gate(change, root) is not None
 

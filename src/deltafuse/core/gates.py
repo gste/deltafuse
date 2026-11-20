@@ -1078,6 +1078,42 @@ def _core_requirement(ctx: Ctx) -> Outcome | None:
     return None  # the Core does it when it records the gate
 
 
+# --- every gate: the write leash (3.4 П2) ---------------------------------------------------------
+
+
+def scope_facts(ctx: Ctx) -> dict[str, Any] | None:
+    """The scope of the working tree against the write sets (core/leash_run.py), computed once; None
+    when `workflow.leash` is off."""
+    from deltafuse.core.leash_run import scope_at_gate
+
+    return ctx.cached("scope", lambda: scope_at_gate(ctx.path, ctx.root))
+
+
+def _scope(ctx: Ctx) -> Outcome | None:
+    """`<gate>.scope`: every changed path of the tree is in the write set of a Change that acted, or
+    vouched for by a record of the Core (an allowance among them). `advisory` reports, `enforce`
+    refuses; the gate record keeps what advisory found (`act.leash`)."""
+    facts = scope_facts(ctx)
+    if facts is None or facts["mode"] != "enforce" or not facts["violations"]:
+        return None
+    return errors_of(
+        list(facts["violations"]),
+        "restore each path named (with its content as it was), or have the human allow it "
+        "(`deltafuse decide <product-root> --allow <path> --note \"<why>\"`)",
+        do=[_done(ctx)],
+    )
+
+
+def _leash_requirements(gate: str) -> tuple[Requirement, ...]:
+    return (
+        _r(f"{gate}.scope", gate, "worker", None, "every changed path is in a write set of this diff, or allowed",
+           _scope),
+    )
+
+
+LEASH_REQUIREMENTS = (".scope",)
+
+
 # --- converged ---------------------------------------------------------------------------------
 
 
@@ -1200,7 +1236,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("intake.spec_clean", "intake", "worker", None, "a bugfix starts on a committed specification",
            _intake_spec_clean),
         _r("intake.done", "intake", "worker", None, "`done` of Intake", _intake_done, bit=True),
-    ),
+    ) + _leash_requirements("intake"),
     "analyzed": (
         _r("analyzed.routing", "analyzed", "worker", None, "routing.yaml", _analyzed_routing),
         _r("analyzed.gap", "analyzed", "worker", None, "after a reopened gap, the gap pass's `done`", _analyzed_gap,
@@ -1209,7 +1245,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("analyzed.name_family", "analyzed", "worker", None, "no unrouted name family", _analyzed_name_family),
         _r("analyzed.draft_code", "analyzed", "worker", None, "no draft capability over code", _analyzed_draft_code),
         _r("analyzed.coverage", "analyzed", "core", None, "coverage derives", _analyzed_coverage),
-    ),
+    ) + _leash_requirements("analyzed"),
     "specified": (
         _r("specified.needed", "specified", "core", None, "Specify is needed", _specified_needed),
         _r("specified.slice", "specified", "worker", "slice", "`done` of each slice's Specify", _specified_slice,
@@ -1217,7 +1253,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("specified.delta", "specified", "worker", None, "the spec delta passes the machine checks", _specified_delta),
         _r("specified.verdict", "specified", "human", None, "the human accepted this specification", _specified_verdict),
         _r("specified.drafts", "specified", "human", None, "the routed capabilities are active", _specified_drafts),
-    ),
+    ) + _leash_requirements("specified"),
     "decomposed": (
         _r("decomposed.tasks", "decomposed", "worker", None, "a task for every slice", _decomposed_tasks),
         _r("decomposed.spec", "decomposed", "worker", None, "the accepted specification stands",
@@ -1227,7 +1263,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("decomposed.ownership", "decomposed", "worker", None, "the tasks' paths in the primary capabilities' code",
            _decomposed_ownership),
         _r("decomposed.done", "decomposed", "worker", None, "`done` of Decompose", _decomposed_done, bit=True),
-    ),
+    ) + _leash_requirements("decomposed"),
     "declared": (
         _r("declared.live", "declared", "human", None, "a live task", _declared_live),
         _r("declared.contradiction", "declared", "human", "task", "no already-green Red against a delta",
@@ -1236,7 +1272,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("declared.paths", "declared", "worker", None, "Red's paths inside Declare", _declared_paths),
         _r("declared.spec", "declared", "worker", None, "the accepted specification stands",
            _spec_requirement("declared")),
-    ),
+    ) + _leash_requirements("declared"),
     "implemented": (
         _r("implemented.green", "implemented", "worker", "task", "an authentic Green per task", _implemented_green),
         _r("implemented.regression", "implemented", "worker", "task", "a regression per task (route code)",
@@ -1248,7 +1284,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
            _spec_requirement("implemented")),
         _r("implemented.coverage", "implemented", "core", None, "coverage.yaml with the evidence summary",
            _core_requirement),
-    ),
+    ) + _leash_requirements("implemented"),
     "converged": (
         _r("converged.run", "converged", "worker", None, "a full verification run", _converged_run),
         _r("converged.outcome", "converged", "worker", None, "verification.md records `converged`",
@@ -1259,7 +1295,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("converged.spec", "converged", "worker", None, "the accepted specification stands",
            _spec_requirement("converged")),
         _r("converged.trace", "converged", "core", None, "the trace warnings are written", _core_requirement),
-    ),
+    ) + _leash_requirements("converged"),
 }
 
 

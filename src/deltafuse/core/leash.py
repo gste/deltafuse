@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import contextvars
 import fnmatch
+from dataclasses import dataclass
 import hashlib
 import json
 import re
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import yaml
 
@@ -428,6 +429,26 @@ def path_in_envelope(rel_path: str, write_globs: list[str]) -> bool:
         elif matches_contract_globs(rel, [glob]):
             return True
     return False
+
+
+def envelope_errors(rel_paths: list[str], envelope: dict[str, Any] | None, *, baseline: str = "draft") -> list[str]:
+    """The paths a host's write envelope (`write` of `next --json`) does not cover: what a host - or
+    the bench - checks of one step's writes. The Core's own verdict is the write sets' (check_paths)."""
+    globs = [g for g in (envelope or {}).get("write") or [] if isinstance(g, str)]
+    step = (envelope or {}).get("step") or "no"
+    out: list[str] = []
+    for raw in _unique(rel_paths):
+        rel = posix_relpath(raw)
+        top, _, tail = rel.partition("/")
+        if top == ".deltafuse" and tail in CORE_OWNED:
+            out.append(f"leash: '{raw}' is Core-owned; mutate it only through "
+                       f"{CORE_OWNED_WRITER.get(tail, 'the deltafuse CLI')} (DF3-007)")
+            continue
+        if is_exempt_path(rel) or (baseline != "accepted" and matches_contract_globs(rel, SPEC_WRITE_GLOBS)):
+            continue
+        if not path_in_envelope(rel, globs):
+            out.append(f"leash: '{raw}' is outside the {step} write envelope")
+    return out
 
 
 def is_exempt_path(rel_path: str) -> bool:
@@ -897,21 +918,15 @@ def vouched_path(product_root: Path, raw: str, *, head: str | None, vouched: dic
 
 def _base_journal_rows(product_root: Path, rel: str, *, base: str | None, head: str | None) -> list[dict[str, Any]]:
     """A Change journal's records at the base: at its own path, or - for a Change the judged diff
-    archives - at the path the Change had there."""
+    archives - at the live directory its `archive` record names (`from`)."""
     root = Path(product_root)
     data = _bytes_at(root, rel, head=base or "HEAD")
-    if data is None:
-        meta = _bytes_at(root, rel.rsplit("/", 1)[0] + "/change.yaml", head=head)
-        try:
-            loaded = yaml.safe_load((meta or b"").decode("utf-8"))
-        except (UnicodeDecodeError, yaml.YAMLError):
-            loaded = None
-        change_id = loaded.get("id") if isinstance(loaded, dict) else None
-        if isinstance(change_id, str) and _git(root, "rev-parse", "--verify", "--quiet", base or "HEAD").returncode == 0:
-            then = _dir_of_change_at(root, base or "HEAD", change_id, "")
-            if then is not None:
-                data = _bytes_at(root, f"{then}/{receipts.JOURNAL}", head=base or "HEAD")
-    return receipts.parse_journal((data or b"").decode("utf-8", errors="replace"))[0]
+    if data is None and rel.startswith(ARCHIVE_HOME + "/"):
+        rows = _rows_of(_bytes_at(root, rel, head=head))
+        source = _archived_from(rows, str(rows[0].get("change")) if rows else "")
+        if source:
+            data = _bytes_at(root, f"{source}/{receipts.JOURNAL}", head=base or "HEAD")
+    return _rows_of(data)
 
 
 def core_record_errors(
@@ -1078,155 +1093,270 @@ def collect_chain_envelopes(
     return envelopes
 
 
+@dataclass(frozen=True)
+class ActiveChange:
+    """A Change that acted in the judged diff: its journal (or change.yaml) differs from the base.
+
+    ``homes`` are its directory at the judged head and, for one archived in the diff, the live
+    directory it left (the `archive` record's `from`); ``write_set`` is its standing set there."""
+
+    change_id: str
+    home: str
+    homes: tuple[str, ...]
+    write_set: dict[str, Any]
+
+
+def _rows_of(data: bytes | None) -> list[dict[str, Any]]:
+    return receipts.parse_journal((data or b"").decode("utf-8", errors="replace"))[0]
+
+
+def _archived_from(rows: list[dict[str, Any]], change_id: str) -> str | None:
+    """The live directory an archived Change left: its `archive` record's `from` (3.4 П2)."""
+    for row in reversed(rows):
+        if row.get("kind") == "archive":
+            source = (row.get("act") or {}).get("from")
+            return posix_relpath(source) if isinstance(source, str) and source else f"docs/changes/{change_id}"
+    return None
+
+
+def _change_homes_at(product_root: Path, head: str | None) -> list[str]:
+    """Every Change directory (a folder with change.yaml) under docs/changes and docs/archive/changes at
+    ``head`` (a revision, the index, or None for the working tree)."""
+    root = Path(product_root)
+    if head is None:
+        names = [p.relative_to(root).as_posix() for home in CHANGE_HOMES for p in (root / home).glob("*/change.yaml")]
+    else:
+        listing = ("ls-files", "--") if head == INDEX else ("ls-tree", "-r", "--name-only", head, "--")
+        try:
+            names = _git_names(root, *listing, *(h.rstrip("/") for h in CHANGE_HOMES), what="list Changes")
+        except LeashError:
+            names = []
+    out = []
+    for name in names:
+        parts = posix_relpath(name).split("/")
+        if parts[-1] != "change.yaml":
+            continue
+        if (len(parts) == 4 and parts[:2] == ["docs", "changes"]) or (
+            len(parts) == 5 and parts[:3] == ["docs", "archive", "changes"]
+        ):
+            out.append("/".join(parts[:-1]))
+    return sorted(set(out))
+
+
+def active_changes(
+    product_root: Path, *, base: str | None, head: str | None, dirty: Iterable[str], acting: Iterable[str] = ()
+) -> list[ActiveChange]:
+    """The Changes that acted in the diff (owner's decision 2): a file of their directory is among the
+    changed paths ``dirty`` - their journal grew, they are new, or they moved to the archive (the live
+    directory they left is theirs too). A Change idle in the range covers nothing, or every archived
+    Change would open its paths for good. ``acting`` names Change directories that act now whatever the
+    diff says (the one whose gate `done` is recording)."""
+    from deltafuse.core.gates import fold_rows
+    from deltafuse.core.writeset import standing
+
+    root = Path(product_root)
+    acting = {posix_relpath(a) for a in acting}
+    changed = [posix_relpath(p) for p in dirty]
+    out: list[ActiveChange] = []
+    for home in _change_homes_at(root, head):
+        now = _bytes_at(root, f"{home}/{receipts.JOURNAL}", head=head)
+        try:
+            meta = yaml.safe_load((_bytes_at(root, f"{home}/change.yaml", head=head) or b"").decode("utf-8"))
+        except (UnicodeDecodeError, yaml.YAMLError):
+            meta = None
+        change_id = str(meta.get("id")) if isinstance(meta, dict) and meta.get("id") else home.rsplit("/", 1)[-1]
+        rows = _rows_of(now)
+        homes = [home]
+        source = _archived_from(rows, change_id) if home.startswith(ARCHIVE_HOME + "/") else None
+        if source:
+            homes.append(source)
+        if home not in acting and not any(p.startswith(h + "/") for h in homes for p in changed):
+            continue
+        out.append(ActiveChange(change_id, home, tuple(homes), standing(fold_rows(rows, change_id).held)))
+    return out
+
+
+def _moved_with(active: list[ActiveChange], product_root: Path, head: str | None) -> Callable[[str], bool]:
+    """Whether a Core record missing from a live Change directory went to the archive with its Change."""
+
+    def judge(rel: str) -> bool:
+        parts = posix_relpath(rel).split("/")
+        if len(parts) < 4 or parts[:2] != ["docs", "changes"]:
+            return False
+        live, tail = "/".join(parts[:3]), "/".join(parts[3:])
+        for change in active:
+            if live in change.homes[1:] and _bytes_at(Path(product_root), f"{change.home}/{tail}", head=head) is not None:
+                return True
+        return False
+
+    return judge
+
+
+def _in_a_set(rel: str, active: list[ActiveChange], product_root: Path) -> ActiveChange | None:
+    from deltafuse.core.writeset import covers
+
+    for change in active:
+        if covers(change.write_set, rel, product_root=product_root, homes=change.homes):
+            return change
+    return None
+
+
+def _idle_owner(rel: str, product_root: Path, active: list[ActiveChange]) -> str | None:
+    """A live Change of the working tree whose set holds the path but which did not act in the diff."""
+    from deltafuse.core.writeset import covers, standing_of
+
+    acted = {change.home for change in active}
+    for home in _change_homes_at(Path(product_root), None):
+        if home in acted or not home.startswith("docs/changes/"):
+            continue
+        if covers(standing_of(Path(product_root) / home), rel, product_root=product_root, homes=[home]):
+            return home
+    return None
+
+
+def allowance_hint(rel: str) -> str:
+    return (f"restore it, or ask the human: `deltafuse decide <product-root> --allow {rel} --note \"<why>\"` "
+            "(the human commits the allowance with it)")
+
+
 def check_paths(
     rel_paths: list[str],
-    envelopes: list[dict[str, Any]] | None = None,
     *,
-    envelope: dict[str, Any] | None = None,  # one envelope, the bench's form of the call
+    product_root: Path,
+    base: str | None,
+    head: str | None,
     baseline: str = "draft",
-    product_root: Path | None = None,
-    base: str | None = None,
-    head: str | None = None,
+    active: list[ActiveChange] | None = None,
 ) -> list[str]:
-    """Return violation messages for dirty paths.
+    """Violations of the diff from ``base`` to ``head`` against the write sets (3.4 П2, section 4.1).
 
-    A path is allowed when a ready envelope covers it. Code/ops/deploy
-    paths with no covering Change are orphans. `docs/spec/**` is an
-    orphan only after `project.baseline: accepted` (Bootstrap may write
-    spec while the baseline is draft). Ready step + uncovered Change
-    artifact is still an LS-002 miss.
-
-    Core journals (DF3-007): with ``product_root`` they are verified against
-    ``base`` instead of refused outright, because every `deltafuse advance`
-    and `decide` appends to them; without it any change is refused.
+    In order, for each path: the Core's records (`core_record_errors`); removing the pin; the Core-owned
+    files; the exempt paths (R5) and the specification while `project.baseline: draft`; bytes (or a
+    removal) a record of the Core vouches for - the Writer, `decide`, the human's allowance, `init` -
+    with a structural artifact still asked whether its bytes are the Writer's; the capability catalog by
+    its records; a path in the standing write set of a Change that acted in the diff. Anything else is a
+    violation: no queue, no chain of steps, no dating, no commit judged on its own - only the result.
     """
-    if envelopes is None:
-        env_list = [envelope] if envelope is not None else []
-    else:
-        env_list = list(envelopes)
+    root = Path(product_root)
+    if active is None:
+        active = active_changes(root, base=base, head=head, dirty=rel_paths)
     errors: list[str] = []
-    steps = [str(env.get("step") or "?") for env in env_list]
-    step_label = ", ".join(dict.fromkeys(steps)) if steps else ""
-    # Say what the phase is for: a refusal alone sent a Worker into repeating it.
-    phase_hint = (
-        " (declare writes tests only; product code is written in implement)"
-        if step_label == "declare"
-        else ""
-    )
-    vouched = vouched_digests(product_root, head=head) if product_root is not None else {}
-    archived = archive_move_judge(product_root, base=base, head=head) if product_root is not None else None
+    vouched = vouched_digests(root, head=head)
+    moved = _moved_with(active, root, head)
     for raw in _unique(rel_paths):
-        # DF3-007 runs before the exemptions: `.deltafuse/**` is exempt as a
-        # whole, so checking it second would make the Core-owned guard dead code.
-        top, _, tail = posix_relpath(raw).partition("/")
-        if product_root is not None and receipts.record_path_kind(raw) is not None:
+        rel = posix_relpath(raw)
+        top, _, tail = rel.partition("/")
+        if receipts.record_path_kind(rel) is not None:
             # 3.4 П1: a Change journal, a manifest, a declared-gate copy, a product-level record.
-            reasons = core_record_errors(product_root, posix_relpath(raw), base=base, head=head, moved=archived)
+            reasons = core_record_errors(root, rel, base=base, head=head, moved=moved)
             errors.extend(f"leash: '{raw}' is not what the Core writes: {reason} (DF3-007)" for reason in reasons)
             continue
-        if (
-            top == ".deltafuse" and tail == "lock.yaml" and product_root is not None
-            and _bytes_at(Path(product_root), LOCK_REL, head=head) is None
-        ):
-            # df-leash #6: the pin is what tells the hook a branch has DeltaFuse at all. Dropped
-            # from the index (`git rm --cached`) it read as an exempt `.deltafuse/**` change, and
-            # from the next commit on the hook skipped as on a branch without DeltaFuse.
+        if top == ".deltafuse" and tail == "lock.yaml" and _bytes_at(root, LOCK_REL, head=head) is None:
+            # df-leash #6: the pin tells the hook a branch has DeltaFuse at all.
             errors.append(
                 f"leash: '{raw}' is removed; it pins DeltaFuse on this branch and only the human "
                 "removes DeltaFuse (in a commit of their own, `git commit --no-verify`)"
             )
             continue
         if top == ".deltafuse" and tail in CORE_OWNED:
-            if tail in LEGACY_CORE_FILES and product_root is not None and vouched_path(
-                product_root, raw, head=head, vouched=vouched
-            ):
+            if tail in LEGACY_CORE_FILES and vouched_path(root, raw, head=head, vouched=vouched):
                 continue  # `init --force` moved it to docs/archive/legacy-3.3/, as its record says
             errors.append(
                 f"leash: '{raw}' is Core-owned; mutate it only through "
                 f"{CORE_OWNED_WRITER.get(tail, 'the deltafuse CLI')} (DF3-007)"
             )
             continue
-        rel_raw = posix_relpath(raw)
-        if product_root is not None and rel_raw.startswith(ARCHIVE_HOME + "/") and len(rel_raw.split("/")) > 4:
-            # FW-11 (3.4 П9: a converged Change goes to the archive at once): an archived Change is
-            # closed. Its files come with its move - the Change was not archived at the base - and are
-            # never written after; only the Core's records of it are (judged above).
-            home = "/".join(rel_raw.split("/")[:4])
-            if _bytes_at(Path(product_root), f"{home}/change.yaml", head=base or "HEAD") is not None:
+        if rel.startswith(ARCHIVE_HOME + "/") and len(rel.split("/")) > 4:
+            # FW-11 (3.4 П9: a converged Change goes to the archive at once): an archived Change is closed.
+            home = "/".join(rel.split("/")[:4])
+            if base is not None and _bytes_at(root, f"{home}/change.yaml", head=base) is not None:
                 errors.append(f"leash: '{raw}' belongs to the archived Change {home}; an archived Change is "
                               "closed and its files are not written (FW-11)")
                 continue
-        if raw.startswith(".git/") or is_exempt_path(raw):
+        if rel.startswith(".git/") or is_exempt_path(rel):
             continue
-        if product_root is not None and vouched_path(product_root, raw, head=head, vouched=vouched):
-            # Bytes (or a removal) a record of the Core vouches for: `state`, `decide` (what the
-            # human cancelled, reopened, archived, restored), ...
+        if baseline != "accepted" and matches_contract_globs(rel, SPEC_WRITE_GLOBS):
+            continue  # `project.baseline: draft`: Bootstrap writes the specification freely
+        if vouched_path(root, raw, head=head, vouched=vouched):
+            continue  # bytes a record vouches for: the Writer, `decide`, an allowance, `init`
+        if rel == CATALOG_REL and catalog_entries_vouched(root, base=base, head=head, vouched=vouched):
+            continue  # each changed entry is a record's (`capability propose`, the activation)
+        found = _in_a_set(rel, active, root)
+        if found is not None:
+            errors.extend(hand_written_errors(root, raw, head=head, vouched=vouched))
             continue
-        if archived is not None and archived(raw):
-            continue  # moved to the archive: the file is in the Change's archive
-        if _covered_by(raw, env_list) is not None:
-            if product_root is not None:
-                errors.extend(hand_written_errors(product_root, raw, head=head, vouched=vouched))
-            continue
-        if posix_relpath(raw) == CATALOG_REL and product_root is not None:
-            # The catalog belongs to the human, and no step envelope holds it.
-            # `deltafuse capability propose` adds a draft in Analyze and leaves
-            # the digest of what it wrote; bytes no receipt vouches for are a
-            # hand edit (q8 decision).
-            catalog = _bytes_at(product_root, posix_relpath(raw), head=head)
-            if _vouched_bytes(catalog, vouched.get(CATALOG_REL, set())):
+        if structural_kind(rel) == "decision" and _bytes_at(root, rel, head=head) is not None:
+            hand = hand_written_errors(root, raw, head=head, vouched=vouched)
+            if hand:
+                errors.extend(hand)  # FW-20: a Decision is the Writer's
                 continue
-            if catalog_entries_vouched(product_root, base=base, head=head, vouched=vouched):
-                continue  # each changed entry is a record's (two branches' drafts merged, 3.4 П1)
-            # Not vouched: fall through to the ordinary checks. The catalog is
-            # the human's file and a human edit is not a Worker violation.
-        if is_product_path(raw, baseline=baseline, product_root=product_root):
-            if not env_list:
-                errors.append(f"leash: '{raw}' is not covered by any Change")
-            else:
-                errors.append(
-                    f"leash: '{raw}' is outside the {step_label} write envelope{phase_hint}"
-                )
-            continue
-        if product_root is not None and reopened_red_path(product_root, raw):
-            # a reopened task is declared again past Declare; its Red is still the Core's
-            errors.extend(hand_written_errors(product_root, raw, head=head, vouched=vouched))
-            continue
-        if is_change_artifact(raw):
-            # FW-11: whether or not a step is ready - a file of a Change no envelope covers was
-            # judged only while some envelope was open, so a converged Change's files were free.
-            # gemma-334c/glm47flash: a Worker put the Writer's input JSON in a
-            # `.deltafuse/tmp/` inside the Change directory (224 refusals in two
-            # runs); the exemption is for the one at the product root.
-            scratch = (
-                " (the Writer's input file belongs in `.deltafuse/tmp/` at the product root, "
-                "not inside the Change directory)"
-                if "/.deltafuse/tmp/" in posix_relpath(raw)
-                else ""
-            )
+        idle = _idle_owner(rel, root, active)
+        if idle is not None:
             errors.append(
-                f"leash: '{raw}' is outside the {step_label} write envelope{scratch}"
-                if env_list else
-                f"leash: '{raw}' is a Change file no open step may write{scratch}"
+                f"leash: '{raw}' is in the write set of {idle}, but nothing of that Change is in this diff; "
+                "commit the Change's directory together with its code"
+                + ("" if head == INDEX or (head is not None) else
+                   " (or judge the Change itself: `deltafuse leash <change-dir>`, which `done` does at a gate)")
             )
             continue
-        if matches_contract_globs(raw, SPEC_WRITE_GLOBS):
-            continue  # `project.baseline: draft` - Bootstrap writes the specification freely
-        if product_root is not None and structural_kind(raw) == "decision" and (
-            _bytes_at(Path(product_root), posix_relpath(raw), head=head) is not None
-        ):
-            # FW-20: a Decision lies in no step's envelope and is not product code, so the
-            # hand-written check - made only for a covered path - never ran for it.
-            errors.extend(hand_written_errors(product_root, raw, head=head, vouched=vouched))
-            continue
-        # R5 (FW-7): judged like product code - it was not judged at all.
-        errors.append(
-            (f"leash: '{raw}' is outside the {step_label} write envelope" if env_list
-             else f"leash: '{raw}' is not covered by any Change")
-            + OUTSIDE_CODE_ROOTS
-        )
+        errors.append(f"leash: '{raw}' is in the write set of no Change of this diff; {allowance_hint(raw)}")
     return errors
 
+
+def main_branch(product_root: Path) -> str | None:
+    """The branch a Change branches from (owner's decision 1): `workflow.base_branch`, else what
+    `origin/HEAD` names, else `main` or `master` - whichever exists; None when none is known."""
+    root = Path(product_root)
+    data = config_at(root, "HEAD") or config_at(root, None) or {}
+    workflow = data.get("workflow") if isinstance(data.get("workflow"), dict) else {}
+    candidates: list[str] = []
+    if isinstance(workflow.get("base_branch"), str) and workflow["base_branch"].strip():
+        candidates.append(workflow["base_branch"].strip())
+    origin = _git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    if origin.returncode == 0 and (origin.stdout or "").strip():
+        candidates.append((origin.stdout or "").strip())
+    candidates += ["refs/heads/main", "refs/heads/master"]
+    for ref in candidates:
+        if _git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0:
+            return ref
+    return None
+
+
+def _merge_heads(root: Path) -> list[str]:
+    path = _git(root, "rev-parse", "--git-path", "MERGE_HEAD")
+    name = (path.stdout or "").strip()
+    target = Path(name) if Path(name).is_absolute() else root / name
+    if path.returncode != 0 or not target.is_file():
+        return []
+    return [line.strip() for line in target.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def judged_base(product_root: Path) -> tuple[str, str | None]:
+    """(the commit the hook, `done` and `deltafuse leash <root>` judge from, a note or None).
+
+    The merge-base of the main branch with HEAD, so a commit outside every set and its exact revert
+    leave nothing to judge (A-6), and a merge of the main branch into a Change's branch brings in no
+    one else's change. During a merge (`MERGE_HEAD`), the newest of the merge-bases with HEAD and with
+    each head being merged. On the main branch itself that is HEAD: the uncommitted is judged."""
+    root = Path(product_root)
+    branch = main_branch(root)
+    if branch is None:
+        return "HEAD", ("no main branch is known (workflow.base_branch, origin/HEAD, main or master): "
+                        "the diff since this branch's HEAD is judged")
+    bases: list[str] = []
+    for tip in ["HEAD", *_merge_heads(root)]:
+        proc = _git(root, "merge-base", branch, tip)
+        found = (proc.stdout or "").strip()
+        if proc.returncode == 0 and found and found not in bases:
+            bases.append(found)
+    if not bases:
+        return "HEAD", f"HEAD shares no history with {branch}: the diff since HEAD is judged"
+    for candidate in bases:
+        if all(other == candidate or _git(root, "merge-base", "--is-ancestor", other, candidate).returncode == 0
+               for other in bases):
+            return candidate, None
+    stamps = {b: int((_git(root, "show", "-s", "--format=%ct", b).stdout or "0").strip() or 0) for b in bases}
+    return max(bases, key=lambda b: stamps[b]), None
 
 
 def ignored_product_files(product_root: Path) -> list[str]:
@@ -1262,66 +1392,52 @@ def git_dirty_paths(
     since: str | None = None,
     ignored: bool = False,
 ) -> list[str]:
-    """Changed paths as repo-relative posix names.
+    """Changed paths as repo-relative posix names: what changed from ``base`` (a commit; HEAD when
+    None) to ``head``.
 
-    ``since`` (`advance`, df-leash #2): the working tree against HEAD plus what every commit
-    after ``since`` on this line changed - merge commits excepted, whose changes come from
-    another line that CI judges - so a `git commit --no-verify` inside a step is still judged.
+    - ``head`` a revision (CI): the committed range, nothing of the working tree (a clean checkout has
+      none, and in a working clone its untracked files are not part of the range - finding s1 of П2);
+    - ``head=INDEX`` (the pre-commit hook): the staged tree, which is what the commit records;
+    - ``head`` None: the working tree, its untracked files and - with ``ignored`` (the leash; not the
+      evidence record of what a step changed) - the untracked files git ignores inside the code roots.
 
-    DF3-003 / SEC-01: pass ``base`` (and optionally ``head``) with exact SHAs to
-    diff a commit range — a clean PR/push checkout has no local diff, so CI must
-    judge the committed range. Untracked files remain a separate always-on check.
-    ``head=INDEX`` (the pre-commit hook): the staged changes against HEAD, which is
-    what the commit records; untracked and unstaged files are not in it.
-    ``ignored`` (the leash; not the evidence record of what a step changed): also the untracked
-    files git ignores inside the code roots - see ignored_product_files.
+    ``since`` (the evidence record until П2 step 5) adds what every commit after it on this line changed.
     """
     root = product_root.resolve()
     probe = _git(root, "rev-parse", "--show-toplevel")
     if probe.returncode != 0:
         err = (probe.stderr or probe.stdout or "git rev-parse failed").strip()
         raise LeashError(f"leash needs a git repository: {err}")
+    if _git(root, "rev-parse", "--verify", "--quiet", "HEAD").returncode != 0:
+        raise LeashError(
+            "leash needs one commit to diff against and this repository has no commit yet, "
+            "so there is no baseline a write set can be judged against. Make an initial "
+            "commit of the installed scaffold (`git add -A` then `git commit`), then run "
+            "`deltafuse leash` again"
+        )
     # --no-renames (df-leash #5): with rename detection a `git mv src/app.py docs/intake/app.py`
     # lists only the new path, and the product file's removal is never judged.
     diff_args = ["diff", "--name-only", "--no-renames"]
     if head == INDEX:
-        diff_args.append("--cached")
-    if base:
-        # Three dots (df-leash #15): what `head` changed since it left `base`'s line. Two dots
-        # compared the trees, so commits the base branch got after the PR branched (a hotfix
-        # merged by someone else) read as the PR's writes.
-        diff_args.append(f"{base}...{head or 'HEAD'}")
+        diff_args += ["--cached", base or "HEAD"]
+    elif head:
+        # Three dots (df-leash #15): what `head` changed since it left `base`'s line.
+        diff_args.append(f"{base or 'HEAD'}...{head}")
     else:
-        # A repository with no commits has no HEAD to diff against, and git says
-        # so in its own words ("fatal: ambiguous argument 'HEAD'"). That is the
-        # state of every freshly inited product at the moment run/SKILL.md tells
-        # the Worker to run leash. Diffing the empty tree instead would list the
-        # whole scaffold as the Worker's writes and bury the real answer under it.
-        if _git(root, "rev-parse", "--verify", "--quiet", "HEAD").returncode != 0:
-            raise LeashError(
-                "leash needs one commit to diff against and this repository has no commit yet, "
-                "so there is no baseline a write envelope can be judged against. Make an initial "
-                "commit of the installed scaffold (`git add -A` then `git commit`), then run "
-                "`deltafuse leash` again"
-            )
-        diff_args.append("HEAD")
+        diff_args.append(base or "HEAD")
     tracked = _git_names(root, *diff_args, what="read git diff")
-    if head == INDEX:
+    if head:
         return _unique(tracked)
     committed: list[str] = []
     if since:
         listing = _git(root, "rev-list", "--no-merges", "--first-parent", f"{since}..HEAD")
-        if listing.returncode != 0:
-            err = (listing.stderr or listing.stdout or "git rev-list failed").strip()
-            raise LeashError(f"leash could not list the step's commits: {err}")
-        for commit in (line.strip() for line in listing.stdout.splitlines() if line.strip()):
+        for commit in (line.strip() for line in (listing.stdout or "").splitlines() if line.strip()):
             committed += _git_names(
                 root, "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "--root", commit,
-                what="read a commit of the step",
+                what="read a commit",
             )
     untracked = _git_names(root, "ls-files", "--others", "--exclude-standard", what="list untracked files")
     hidden = ignored_product_files(root) if ignored else []
-    # _unique normalizes slashes and drops blank lines.
     return _unique(tracked + committed + untracked + hidden)
 
 

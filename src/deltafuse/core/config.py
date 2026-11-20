@@ -48,6 +48,7 @@ KNOWN_WORKFLOW_KEYS = {
     "auto_accept_decisions",
     "trace_claims",
     "evidence_timeout",
+    "base_branch",
 }
 DEFAULT_EVIDENCE_TIMEOUT = 90
 LEASH_MODES = {"off", "advisory", "enforce"}
@@ -187,6 +188,9 @@ def validate_config(product_root: Path | str) -> list[str]:
                 errors.append(
                     f"config.yaml: workflow.evidence_timeout {timeout!r} must be a positive number of seconds"
                 )
+            branch = workflow.get("base_branch")
+            if branch is not None and (not isinstance(branch, str) or not branch.strip()):
+                errors.append("config.yaml: workflow.base_branch must be a branch name (the leash judges from its merge-base)")
             commands = workflow.get("test_commands")
             if commands is not None:
                 if not isinstance(commands, list) or not all(
@@ -272,7 +276,7 @@ def config_as_of(product_root: Path | str, data: Any) -> Iterator[None]:
 # what is product code, what the whole test suite is and how long it may run, and the task budget.
 # `.deltafuse/**` is outside every Worker envelope as a whole, so these are read from the committed
 # config, and the leash refuses a diff that changes them (leash.config_guard_errors).
-HUMAN_WORKFLOW_KEYS = ("leash", "code_roots", "test_commands", "evidence_timeout")
+HUMAN_WORKFLOW_KEYS = ("leash", "code_roots", "test_commands", "evidence_timeout", "base_branch")
 HUMAN_TOP_KEYS = ("context",)
 
 

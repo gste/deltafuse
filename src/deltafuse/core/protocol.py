@@ -498,25 +498,35 @@ def _core_requirements(ctx: gates.Ctx, gate: str) -> None:
         _record_trace_warnings(ctx.path)
 
 
+def _leash_record(ctx: gates.Ctx, notes: list[str] | None) -> dict[str, Any] | None:
+    """What the gate record keeps of the write leash: what `advisory` found and did not refuse, or why
+    it could not judge (the `<gate>.scope` requirement refuses under `enforce`)."""
+    facts = gates.scope_facts(ctx)
+    if facts is None:
+        return None
+    found = [v for v in facts["violations"] if facts["mode"] != "enforce"]
+    if notes is not None:
+        notes += [f"leash ({facts['mode']}): {v}" for v in found]
+        if facts.get("checked") is False:
+            notes.append(f"leash not checked: {facts.get('reason')}")
+    if not found and facts.get("checked") is not False:
+        return None
+    out: dict[str, Any] = {"mode": facts["mode"], "checked": bool(facts.get("checked"))}
+    if found:
+        out["violations"] = found
+    if facts.get("reason"):
+        out["reason"] = facts["reason"]
+    return out
+
+
 def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None = None) -> dict[str, Any]:
     from deltafuse.core import manifest
-    from deltafuse.core.leash_run import leash_at_advance
 
     _core_requirements(ctx, gate)
-    # The write envelope is checked here, not left to a command the Worker may never run (audit
-    # F7): advisory reports, enforce refuses before any record.
-    leash = leash_at_advance(ctx.path, ctx.root)
-    if notes is not None and leash is not None:
-        # What the leash found and did not refuse (advisory), or why it could not judge, is said.
-        notes += [f"leash ({leash['mode']}): {v}" for v in leash["violations"] if leash["mode"] != "enforce"]
-        if leash.get("checked") is False:
-            notes.append(f"leash not checked: {leash.get('reason')}")
-    if leash is not None and leash["mode"] == "enforce" and leash["violations"]:
-        raise Refused(
-            f"gate '{gate}' refused by the write leash (workflow.leash: enforce): " + "; ".join(leash["violations"]),
-            list(leash["violations"]),
-        )
     act = _gate_act(ctx, gate)
+    leash = _leash_record(ctx, notes)
+    if leash is not None:
+        act["leash"] = leash
     if notes is not None:
         # Two live Changes in one tree naming the same paths: a warning, not a refusal (П2, decision 4).
         notes += [f"write set of {ctx.change_id} shares {', '.join(paths)} with {other}"
@@ -545,7 +555,15 @@ def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | Non
         gate = ctx.state.current
         if gate is None or ctx.state.chain_errors or ctx.state.closed is not None:
             return recorded
-        if gates.first_unmet(ctx) is not None:
+        answer = gates.first_unmet(ctx)
+        if answer is not None:
+            if answer.requirement.id.endswith(gates.LEASH_REQUIREMENTS) and answer.outcome.errors:
+                # The gate's own facts hold and only the leash refuses (workflow.leash: enforce).
+                raise Refused(
+                    f"gate '{gate}' refused by the write leash (workflow.leash: enforce): "
+                    + "; ".join(answer.outcome.errors),
+                    list(answer.outcome.errors),
+                )
             return recorded
         _record_gate(ctx, gate, by=by, notes=notes)
         recorded.append(gate)

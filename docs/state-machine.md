@@ -39,6 +39,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `intake.request` | worker | - | request.md holds claims |
 | `intake.spec_clean` | worker | - | a bugfix starts on a committed specification |
 | `intake.done` | worker | - | `done` of Intake (bit) |
+| `intake.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`analyzed`** (step analyze)
 
@@ -50,6 +51,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `analyzed.name_family` | worker | - | no unrouted name family |
 | `analyzed.draft_code` | worker | - | no draft capability over code |
 | `analyzed.coverage` | core | - | coverage derives |
+| `analyzed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`specified`** (step specify)
 
@@ -60,6 +62,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `specified.delta` | worker | - | the spec delta passes the machine checks |
 | `specified.verdict` | human | - | the human accepted this specification |
 | `specified.drafts` | human | - | the routed capabilities are active |
+| `specified.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`decomposed`** (step decompose)
 
@@ -70,6 +73,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `decomposed.bounds` | worker | - | the tasks' paths inside their slices' bounds |
 | `decomposed.ownership` | worker | - | the tasks' paths in the primary capabilities' code |
 | `decomposed.done` | worker | - | `done` of Decompose (bit) |
+| `decomposed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`declared`** (step declare)
 
@@ -80,6 +84,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `declared.red` | worker | task | an authentic Red per task |
 | `declared.paths` | worker | - | Red's paths inside Declare |
 | `declared.spec` | worker | - | the accepted specification stands |
+| `declared.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`implemented`** (step implement)
 
@@ -91,6 +96,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `implemented.paths` | worker | - | Implement's paths |
 | `implemented.spec` | worker | - | the accepted specification stands |
 | `implemented.coverage` | core | - | coverage.yaml with the evidence summary |
+| `implemented.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 
 **`converged`** (step verify)
 
@@ -103,6 +109,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `converged.drafts` | human | - | no draft capability |
 | `converged.spec` | worker | - | the accepted specification stands |
 | `converged.trace` | core | - | the trace warnings are written |
+| `converged.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
 <!-- /generated -->
 
 ## Records and the fold
