@@ -48,3 +48,6 @@ minversion = "8.0"
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 addopts = "-ra -q --strict-markers"
+markers = [
+  "maven: runs Maven offline (mvn -o) on a throw-away product; skipped without Maven, a JDK or the plugins",
+]
