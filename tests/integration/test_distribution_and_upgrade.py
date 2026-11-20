@@ -24,7 +24,10 @@ def test_scaffold_creates_minimal_package_without_closing_intake(
 
     data = yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8"))
     assert data["id"] == "CHG-501-auth"
-    assert data["status"] == "normalized", "scaffolding must not close Intake"
+    assert "status" not in data  # 3.4 П9: no status; Intake is open while its gate is not recorded
+    from deltafuse.core.gates import fold
+
+    assert fold(change_dir).current == "intake", "scaffolding must not close Intake"
     assert data["route"] == "code"
     request = (change_dir / "request.md").read_text(encoding="utf-8")
     assert "claims" not in request, "scaffolding fabricates no claims"

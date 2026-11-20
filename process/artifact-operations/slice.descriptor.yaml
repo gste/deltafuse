@@ -25,7 +25,5 @@ updatable_semantic_fields:
 core_owned_fields:
   - id
   - change
-  - status
-initial_defaults:
-  status: draft
+initial_defaults: {}
 body_allowed: true

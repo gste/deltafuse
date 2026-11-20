@@ -3,7 +3,7 @@ $id: https://deltafuse.dev/schemas/v3/change.schema.yaml
 title: DeltaFuse Change
 type: object
 additionalProperties: false
-required: [schema_version, id, title, status, framework, source, deltas, slices, decisions, tasks]
+required: [schema_version, id, title, framework, source, deltas, slices, decisions, tasks]
 properties:
   schema_version:
     const: 3
@@ -12,8 +12,6 @@ properties:
   title:
     type: string
     minLength: 1
-  status:
-    enum: [normalized, analyzing, blocked-on-decision, analyzed, specification-proposed, specified, decomposed, declaring, declared, implementing, implemented, verifying, converged, archived, rejected, duplicate, not-reproduced, superseded]
   framework:
     type: object
     additionalProperties: false
@@ -52,10 +50,9 @@ properties:
     type: array
     items:
       type: object
-      required: [id, status, file]
+      required: [id, file]
       properties:
         id: {type: string, pattern: '^SLICE-[0-9]{2,}$'}
-        status: {enum: [draft, analyzing, blocked, analyzed, specified, decomposed, verified]}
         file: {type: string}
   decisions:
     type: array

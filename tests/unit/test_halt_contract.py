@@ -18,7 +18,7 @@ def _specify_done(builder: MockChangeBuilder) -> None:
     """Every slice specified (its Specify `done`) and a spec delta written: what the human's verdict
     waits for."""
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {builder.change_id}\nstatus: proposed\nslices: [SLICE-01]\nadded: []\n"
+        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\nadded: []\n"
         "modified: []\nremoved: []\n---\n\n# Spec Delta\nDetails\n",
         encoding="utf-8",
     )
@@ -168,8 +168,6 @@ def _spec_halt_product(tmp_path: Path, repo_root: Path):
     builder = MockChangeBuilder(tmp_path, change_id="CHG-082", title="Halt human check").step_intake().step_analyze()
     builder._core_advance("analyzed")
     _specify_done(builder)
-    # The П1 `decide` still answers only a proposed Change (until step 5).
-    builder._update_change_yaml({"status": "specification-proposed"})
     return builder
 
 

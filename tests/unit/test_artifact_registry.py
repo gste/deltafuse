@@ -15,7 +15,7 @@ def test_registry_initialization_and_descriptors():
     desc = registry.get_descriptor("task")
     assert desc["kind"] == "task"
     assert "create" in desc["allowed_operations"]
-    assert "status" in desc["core_owned_fields"]
+    assert "status" not in desc["core_owned_fields"]  # 3.4 П9: a task holds no status
 
 
 def test_unsupported_kind_rejected():
@@ -31,7 +31,6 @@ def test_structured_diagnostics_format():
         "change": "CHG-001",
         "slice": "SLICE-01",
         "kind": "feature",
-        "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],
@@ -55,7 +54,6 @@ def test_reference_validation_scope(tmp_path: Path):
         "change": "CHG-001",
         "slice": "SLICE-99",  # missing
         "kind": "feature",
-        "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": [],
@@ -174,7 +172,7 @@ def test_the_string_null_as_design_ref_is_refused_with_the_fix(tmp_path: Path):
     registry = ArtifactRegistry()
     payload = {
         "id": "TASK-001", "change": "CHG-001", "slice": "SLICE-01", "kind": "feature",
-        "status": "pending", "depends_on": [], "requirement_delta": "added", "spec_refs": [],
+        "depends_on": [], "requirement_delta": "added", "spec_refs": [],
         "design_ref": "null", "allowed_paths": ["src/auth.py"], "forbidden_paths": [],
         "context_budget": {"max_tokens": 16000, "max_files": 24},
     }

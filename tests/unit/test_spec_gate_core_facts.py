@@ -45,11 +45,18 @@ def _write_change(tmp_path: Path, builder: MockChangeBuilder, fields: dict) -> i
     return main(["artifact", "write", "--kind", "change", "--change", str(builder.change_dir), "--input", str(source)])
 
 
-def test_the_writer_no_longer_takes_intent(tmp_path: Path, repo_root: Path, capsys):
-    builder = _analyzed(tmp_path, repo_root, intent="feature")
-    assert _write_change(tmp_path, builder, {"intent": "bugfix"}) != 0
-    assert "core_owned_field" in capsys.readouterr().err
-    assert yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))["intent"] == "feature"
+def test_the_writer_takes_intent_until_intake_closes(tmp_path: Path, repo_root: Path, capsys):
+    """3.4 П9, decision 6: `intent` is the Writer's while Intake is open (`new --intent` set it), and
+    fixed once the intake gate records it - the gates read it from that record (FL-1)."""
+    install(target_dir=tmp_path, framework_root=repo_root)
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-701", title="Walk").step_intake(intent="feature")
+    assert _write_change(tmp_path, builder, {"intent": "bugfix"}) == 0
+    capsys.readouterr()
+    assert yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))["intent"] == "bugfix"
+    builder.step_analyze()  # Intake closes, recording `bugfix`
+    assert _write_change(tmp_path, builder, {"intent": "feature"}) != 0
+    assert "intent is fixed when Intake closes" in capsys.readouterr().err
+    assert yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))["intent"] == "bugfix"
 
 
 def test_intent_edited_after_intake_is_refused_and_the_recorded_one_decides(tmp_path: Path, repo_root: Path):

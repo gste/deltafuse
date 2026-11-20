@@ -16,7 +16,5 @@ updatable_semantic_fields:
   - /removed
 core_owned_fields:
   - change
-  - status
-initial_defaults:
-  status: proposed
+initial_defaults: {}
 body_allowed: true

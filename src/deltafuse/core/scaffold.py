@@ -56,7 +56,6 @@ def _change_yaml(
         "schema_version": 3,
         "id": change_id,
         "title": title or change_id,
-        "status": "normalized",
         "framework": framework_info,
         "route": route,
         "intent": intent,
@@ -121,7 +120,7 @@ def scaffold_change(
     atomic_create(change_dir / "change.yaml", content_str.encode("utf-8"))
 
     req_str = (
-        f"---\nchange: {change_id}\nstatus: drafted\nslices: []\n---\n\n"
+        f"---\nchange: {change_id}\nslices: []\n---\n\n"
         f"# {title or change_id}\n\n"
         "<!-- Raw intent. Claims stay unverified; Intake is not closed by scaffolding. -->\n"
     )
@@ -158,7 +157,6 @@ def update_change_child_index(change_dir: Path | str, child_kind: str, child_id:
     parse_res = strict_read_artifact(child_bytes, has_frontmatter_delimiters=True)
     real_meta = parse_res.metadata
     real_id = str(real_meta.get("id") or child_id)
-    real_status = str(real_meta.get("status") or "pending")
 
     change_file = change_path / "change.yaml"
     if not change_file.is_file():
@@ -182,12 +180,12 @@ def update_change_child_index(change_dir: Path | str, child_kind: str, child_id:
             new_items = []
             for item in items:
                 if isinstance(item, dict) and item.get("id") == real_id:
-                    new_items.append({"id": real_id, "status": real_status, "file": f"slices/{real_id}.md"})
+                    new_items.append({"id": real_id, "file": f"slices/{real_id}.md"})
                     found = True
                 else:
                     new_items.append(item)
             if not found:
-                new_items.append({"id": real_id, "status": real_status, "file": f"slices/{real_id}.md"})
+                new_items.append({"id": real_id, "file": f"slices/{real_id}.md"})
             items = new_items
         elif child_kind == "spec-delta":
             delta_id = str(real_meta.get("id") or "DELTA-01")

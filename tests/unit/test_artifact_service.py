@@ -75,12 +75,12 @@ def test_create_task_initializes_core_status_and_rejects_status_override(product
 
 
 def test_create_task_success(product_root: Path, auth_context: AuthorizationContext):
-    """Supported artifact created without raw YAML; receipt returned; initial pending status set."""
+    """Supported artifact created without raw YAML; receipt returned; no status written (3.4 П9)."""
     service = ArtifactService(product_root, auth_context)
 
     # Set up prerequisite slice and spec files
     slice_file = product_root / "slices" / "SLICE-01.md"
-    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nstatus: draft\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
+    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
     spec_file = product_root / "docs" / "spec" / "overview.md"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     spec_file.write_text("# Spec Overview\n", encoding="utf-8")
@@ -109,7 +109,7 @@ def test_create_task_success(product_root: Path, auth_context: AuthorizationCont
     assert created_file.is_file()
 
     content = created_file.read_text(encoding="utf-8")
-    assert "status: pending" in content
+    assert "status:" not in content  # 3.4 П9: a task holds no status
     assert "id: TASK-010" in content
     assert "## Requirements" in content
 
@@ -146,7 +146,7 @@ def test_update_slice_success(product_root: Path, auth_context: AuthorizationCon
 
     updated_content = slice_file.read_text(encoding="utf-8")
     assert "title: Updated slice title" in updated_content
-    assert "status: draft" in updated_content
+    assert "status:" not in updated_content  # a slice holds no status
     assert "Opaque slice body prose" in updated_content
 
 
@@ -340,7 +340,7 @@ def test_reproduce_finding_4_malformed_lock_and_receipt_provenance(tmp_path: Pat
     service = ArtifactService(root, auth)
 
     slice_file = root / "slices" / "SLICE-01.md"
-    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nstatus: draft\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
+    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
     spec_file = root / "docs" / "spec" / "overview.md"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     spec_file.write_text("# Spec Overview\n", encoding="utf-8")
@@ -415,7 +415,7 @@ def test_reproduce_finding_5_update_idempotency_and_create_body_conflict(product
 
     # Set up prerequisite files for task creation
     slice_file = product_root / "slices" / "SLICE-01.md"
-    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nstatus: draft\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
+    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
     spec_file = product_root / "docs" / "spec" / "overview.md"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     spec_file.write_text("# Spec Overview\n", encoding="utf-8")
@@ -488,7 +488,7 @@ def test_update_retry_with_unrelated_later_target_edit(product_root: Path, auth_
     service = ArtifactService(product_root, auth_context)
 
     slice_file = product_root / "slices" / "SLICE-01.md"
-    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nstatus: draft\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
+    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
     spec_file = product_root / "docs" / "spec" / "overview.md"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     spec_file.write_text("# Spec Overview\n", encoding="utf-8")
@@ -547,7 +547,7 @@ def test_noop_update_retry_and_conflict_checks(product_root: Path, auth_context:
     service = ArtifactService(product_root, auth_context)
 
     slice_file = product_root / "slices" / "SLICE-01.md"
-    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nstatus: draft\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
+    slice_file.write_text("---\nid: SLICE-01\nchange: CHG-001\ntitle: Auth Slice\nprimary_capability: auth\nclaims:\n  - CR-001\n---\nSlice body\n", encoding="utf-8")
     spec_file = product_root / "docs" / "spec" / "overview.md"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     spec_file.write_text("# Spec Overview\n", encoding="utf-8")
@@ -708,7 +708,7 @@ def test_aw34_missing_slice_selection_and_malformed_slice_rejection(tmp_path: Pa
 
 @pytest.mark.parametrize(
     "content",
-    ["---\nchange: CHG-001-x\nstatus: analyzing\n---\n", "change: CHG-001-x\nstatus: analyzing\n"],
+    ["---\nchange: CHG-001-x\n---\n", "change: CHG-001-x\n"],
 )
 def test_a_hand_written_change_yaml_is_named_as_such(tmp_path, content):
     """cls-g31s-m02 (2026-10-04): told only "no valid Change id", the Worker rewrote

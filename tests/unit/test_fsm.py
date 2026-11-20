@@ -30,7 +30,6 @@ def test_check_gate_lifecycle(tmp_path: Path, repo_root: Path):
         "schema_version: 3\n"
         "id: CHG-001\n"
         "title: Test change\n"
-        "status: normalized\n"
         "framework:\n"
         "  version: 2.0.0\n"
         f"  content_hash: {yaml.safe_load((tmp_path / '.deltafuse' / 'lock.yaml').read_text(encoding='utf-8'))['framework']['content_hash']}\n"
@@ -62,7 +61,7 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
     slices_dir = change_dir / "slices"
     slices_dir.mkdir(parents=True)
     (slices_dir / "SLICE-01.md").write_text(
-        "---\nid: SLICE-01\nchange: CHG-001\ntitle: S\nstatus: draft\nprimary_capability: c\nclaims: [CR-001]\n---\n# S\n",
+        "---\nid: SLICE-01\nchange: CHG-001\ntitle: S\nprimary_capability: c\nclaims: [CR-001]\n---\n# S\n",
         encoding="utf-8"
     )
     change_yaml = {
@@ -252,7 +251,6 @@ def test_specified_accepts_live_spec_and_catalog_without_code(tmp_path: Path, re
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "status: proposed\n"
         "slices: [SLICE-01]\n"
         "added: [docs/spec/security/ratelimit.md#REQ-RL-01]\n"
         "modified: []\n"
@@ -282,7 +280,6 @@ def test_specified_rejects_spec_delta_outside_slice_refs(tmp_path: Path, repo_ro
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "status: proposed\n"
         "slices: [SLICE-01]\n"
         "added: [docs/spec/security/ratelimit.md#REQ-RL-01]\n"
         "modified: []\n"
@@ -324,7 +321,12 @@ def test_specified_rejects_normalized_status(tmp_path: Path, repo_root: Path):
     cdata = yaml.safe_load(cfile.read_text(encoding="utf-8"))
     cdata["status"] = "normalized"
     cfile.write_text(yaml.safe_dump(cdata, sort_keys=False), encoding="utf-8")
-    # 3.4 П9: the gate reads the records, not change.yaml's status: the hand-set one changes nothing.
+    # 3.4 П9: change.yaml holds no status - a hand-set one is a schema error of the package, never a
+    # position (the gate reads the records).
+    errors = check_gate(builder.change_dir, "specified")
+    assert errors and all("status" in e for e in errors if e.startswith("change.yaml")), errors
+    del cdata["status"]
+    cfile.write_text(yaml.safe_dump(cdata, sort_keys=False), encoding="utf-8")
     assert check_gate(builder.change_dir, "specified") == []
 
 
@@ -362,7 +364,6 @@ def test_specified_rejects_missing_usage_stats_file(tmp_path: Path, repo_root: P
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "status: proposed\n"
         "slices: [SLICE-01]\n"
         "added: [docs/spec/monitoring/usage_stats.md#REQ-US-01]\n"
         "modified: []\n"
@@ -606,7 +607,6 @@ def _write_ops_spec_delta(
     spec_delta = (
         "---\n"
         f"change: {change_id}\n"
-        "status: accepted\n"
         "slices: [SLICE-01]\n"
         f"added: {added or []}\n"
         f"modified: {modified or []}\n"
@@ -1115,7 +1115,6 @@ def test_two_slices_do_not_satisfy_specified_without_live_spec(tmp_path: Path, r
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "status: proposed\n"
         "slices: [SLICE-01, SLICE-02]\n"
         "added: [docs/spec/monitoring/usage_stats.md#REQ-US-01]\n"
         "modified: []\n"
@@ -1271,13 +1270,14 @@ def test_check_gate_refuses_an_unknown_gate_as_advance_does(tmp_path: Path, repo
 
 
 def test_a_v2_status_is_refused_by_the_schema_while_prose_may_say_targeting(tmp_path: Path, repo_root: Path):
-    """The v2 vocabulary guard is the schemas' status enums; a dead text search was removed
-    (codebase audit 2026-10-21), which, fixed, would have refused prose saying "targeting"."""
+    """The v2 vocabulary guard is the schemas; a dead text search was removed (codebase audit
+    2026-10-21), which, fixed, would have refused prose saying "targeting". 3.4 П9: a slice holds no
+    status at all, so a v2 one is an unexpected key."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-991", title="Legacy").step_intake().step_analyze()
     slice_file = next((builder.change_dir / "slices").glob("*.md"))
     text = slice_file.read_text(encoding="utf-8")
     slice_file.write_text(text + "\nThis slice is targeting the public API.\n", encoding="utf-8")
     assert not any("targeting" in e for e in validate_change_package(builder.change_dir))
-    slice_file.write_text(text.replace("status: draft", "status: targeting"), encoding="utf-8")
-    assert any("'targeting' is not one of" in e for e in validate_change_package(builder.change_dir))
+    slice_file.write_text(text.replace("---\n", "---\nstatus: targeting\n", 1), encoding="utf-8")
+    assert any("'status' was unexpected" in e for e in validate_change_package(builder.change_dir))

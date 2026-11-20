@@ -17,7 +17,7 @@ def test_manual_artifact_preservation_open_extension_fields_comments_crlf(tmp_pa
     change_dir = scaffold_change(tmp_path, "CHG-160", route="code", title="Compatibility Test")
 
     (change_dir / "slices").mkdir(parents=True, exist_ok=True)
-    (change_dir / "slices" / "SLICE-01.md").write_text("---\nid: SLICE-01\nchange: CHG-160\ntitle: Slice 1\nstatus: draft\nprimary_capability: core\nclaims:\n  - CR-001\n---\nBody\n", encoding="utf-8")
+    (change_dir / "slices" / "SLICE-01.md").write_text("---\nid: SLICE-01\nchange: CHG-160\ntitle: Slice 1\nprimary_capability: core\nclaims:\n  - CR-001\n---\nBody\n", encoding="utf-8")
     (change_dir / "docs" / "spec").mkdir(parents=True, exist_ok=True)
     (change_dir / "docs" / "spec" / "core.md").write_text("# Core Spec\n", encoding="utf-8")
 
@@ -61,7 +61,6 @@ def test_manual_artifact_preservation_open_extension_fields_comments_crlf(tmp_pa
         "change: CHG-160\r\n"
         "slice: SLICE-01\r\n"
         "kind: feature\r\n"
-        "status: pending\r\n"
         "depends_on: []\r\n"
         "requirement_delta: none\r\n"
         "spec_refs: [\"docs/spec/core.md\"]\r\n"
@@ -102,7 +101,7 @@ def test_canonicalize_metadata_formatting_opt_in_hash_binding(tmp_path: Path, re
     change_dir = scaffold_change(tmp_path, "CHG-161", route="code", title="Format Opt-In Test")
 
     (change_dir / "slices").mkdir(parents=True, exist_ok=True)
-    (change_dir / "slices" / "SLICE-01.md").write_text("---\nid: SLICE-01\nchange: CHG-161\ntitle: Slice 1\nstatus: draft\nprimary_capability: core\nclaims:\n  - CR-001\n---\nBody\n", encoding="utf-8")
+    (change_dir / "slices" / "SLICE-01.md").write_text("---\nid: SLICE-01\nchange: CHG-161\ntitle: Slice 1\nprimary_capability: core\nclaims:\n  - CR-001\n---\nBody\n", encoding="utf-8")
     (change_dir / "docs" / "spec").mkdir(parents=True, exist_ok=True)
     (change_dir / "docs" / "spec" / "core.md").write_text("# Core Spec\n", encoding="utf-8")
 
@@ -110,7 +109,6 @@ def test_canonicalize_metadata_formatting_opt_in_hash_binding(tmp_path: Path, re
     task_file = change_dir / "tasks" / "TASK-002.md"
     non_canonical_content = (
         "---\n"
-        "status: pending\n"
         "kind: feature\n"
         "depends_on: []\n"
         "requirement_delta: none\n"

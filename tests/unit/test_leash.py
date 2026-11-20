@@ -517,7 +517,8 @@ def test_leash_rejects_a_hand_set_slice_status(tmp_path: Path, repo_root: Path, 
     _git_init_commit(tmp_path)
     slice_file = builder.change_dir / "slices" / "SLICE-01.md"
     slice_file.write_text(
-        slice_file.read_text(encoding="utf-8").replace("status: draft", "status: specified", 1),
+        # 3.4 П9: a slice holds no status - one written in by hand is a hand edit all the same.
+        slice_file.read_text(encoding="utf-8").replace("---" + chr(10), "---" + chr(10) + "status: specified" + chr(10), 1),
         encoding="utf-8",
     )
     ret, data = _leash_diff(tmp_path, capsys)
@@ -740,7 +741,7 @@ def test_a_record_decide_gap_archived_is_the_humans_whatever_its_line_endings(tm
     change = tmp_path / "docs" / "changes" / "CHG-001"
     green = change / "evidence" / "green" / "TASK-001.yaml"
     green.parent.mkdir(parents=True)
-    (change / "change.yaml").write_bytes(b"id: CHG-001\nstatus: implemented\n")
+    (change / "change.yaml").write_bytes(b"id: CHG-001\n")
     green.write_bytes(b"task: TASK-001\nresult: passed\n")
     other = change / "evidence" / "green" / "TASK-002.yaml"
     other.write_bytes(b"task: TASK-002\nresult: passed\n")

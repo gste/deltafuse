@@ -24,7 +24,6 @@ def test_change_schema_valid_and_invalid(registry: SchemaRegistry):
         "schema_version": 3,
         "id": "CHG-042",
         "title": "Fix authentication expiration",
-        "status": "normalized",
         "framework": {
             "version": "2.0.0",
             "content_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -46,6 +45,8 @@ def test_change_schema_valid_and_invalid(registry: SchemaRegistry):
         "verification": None
     }
     assert registry.validate("change", valid_change) == []
+    # 3.4 П9: a Change holds no status - its state is folded from its records.
+    assert any("status" in err for err in registry.validate("change", dict(valid_change, status="normalized")))
 
     no_summary = dict(valid_change)
     no_summary["analysis"] = {"routing": "routing.yaml", "summary": None}
@@ -70,7 +71,6 @@ def test_task_schema_validation(registry: SchemaRegistry):
         "change": "CHG-001",
         "slice": "SLICE-01",
         "kind": "feature",
-        "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],
@@ -80,6 +80,7 @@ def test_task_schema_validation(registry: SchemaRegistry):
         "context_budget": {"max_tokens": 16000, "max_files": 24},
     }
     assert registry.validate("task", valid_task) == []
+    assert any("status" in err for err in registry.validate("task", dict(valid_task, status="pending")))
 
     # Invalid task id pattern (requires 3 digits)
     invalid_task = dict(valid_task, id="TASK-1")
@@ -99,7 +100,6 @@ def test_slice_schema_validation(registry: SchemaRegistry):
         "id": "SLICE-01",
         "change": "CHG-001",
         "title": "Session refresh",
-        "status": "draft",
         "primary_capability": "identity.session",
         "related_capabilities": [],
         "policies": ["policy.security"],
@@ -290,7 +290,6 @@ def test_change_source_rejects_invented_keys(registry: SchemaRegistry):
         "schema_version": 3,
         "id": "CHG-042",
         "title": "Fix authentication expiration",
-        "status": "normalized",
         "framework": {
             "version": "2.0.0",
             "content_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -310,17 +309,16 @@ def test_change_source_rejects_invented_keys(registry: SchemaRegistry):
 def test_spec_delta_schema_validation(registry: SchemaRegistry):
     valid_spec_delta = {
         "change": "CHG-001",
-        "status": "proposed",
         "slices": ["SLICE-01"],
         "added": ["docs/spec/auth.md#REQ-02"],
         "modified": [],
         "removed": []
     }
     assert registry.validate("spec-delta", valid_spec_delta) == []
+    assert any("status" in err for err in registry.validate("spec-delta", dict(valid_spec_delta, status="accepted")))
 
     missing_ops = {
         "change": "CHG-001",
-        "status": "proposed",
         "slices": ["SLICE-01"],
     }
     missing_errs = registry.validate("spec-delta", missing_ops)

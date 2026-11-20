@@ -40,7 +40,7 @@ def test_next_close_pass_proposes_and_names_next_not_advance(tmp_path: Path, rep
     assert f"do: deltafuse done {builder.change_dir.relative_to(tmp_path).as_posix()}" in out
 
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-301\nstatus: proposed\nslices: [SLICE-01]\nadded: []\nmodified: []\n"
+        "---\nchange: CHG-301\nslices: [SLICE-01]\nadded: []\nmodified: []\n"
         "removed: []\n---\n\n# Spec Delta\n",
         encoding="utf-8",
     )

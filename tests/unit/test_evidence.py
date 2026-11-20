@@ -142,9 +142,10 @@ def test_run_evidence_already_green(tmp_path: Path, repo_root: Path):
 
 def test_run_evidence_green_records_base_revision(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, "CHG-025")
-    status_before = yaml.safe_load(
-        (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    )["status"]
+    from deltafuse.core.gates import fold
+
+    # 3.4 П9: where the Change stands is its records; evidence records no gate.
+    status_before = fold(builder.change_dir).last_gate
     # DF3-006/B-04: green must come from a real runner script, not `python -c`.
     runner_file = tmp_path / "tests" / "test_task-001.py"
     runner_file.parent.mkdir(parents=True, exist_ok=True)
@@ -171,9 +172,7 @@ def test_run_evidence_green_records_base_revision(tmp_path: Path, repo_root: Pat
     assert outcome.authentic, outcome.errors
     assert outcome.payload["result"] == "passed"
     assert str(outcome.payload["base_revision"]).startswith("sha256:")
-    status_after = yaml.safe_load(
-        (builder.change_dir / "change.yaml").read_text(encoding="utf-8")
-    )["status"]
+    status_after = fold(builder.change_dir).last_gate
     assert status_after == status_before
 
 

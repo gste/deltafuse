@@ -83,7 +83,7 @@ def test_hand_written_spec_accepted_does_not_close_specified(tmp_path: Path, rep
     builder = MockChangeBuilder(tmp_path, change_id="CHG-075", title="Forge spec").step_intake().step_analyze()
     builder._core_advance("analyzed")
     spec_delta = (
-        f"---\nchange: {builder.change_id}\nstatus: accepted\nslices: [SLICE-01]\n"
+        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
@@ -104,7 +104,9 @@ def _spec_proposed(tmp_path: Path, repo_root: Path, change_id: str, delta_status
     builder = MockChangeBuilder(tmp_path, change_id=change_id, title="Spec gate").step_intake().step_analyze()
     builder._core_advance("analyzed")
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {change_id}\nstatus: {delta_status}\nslices: [SLICE-01]\n"
+        # 3.4 П9: a spec delta holds no status; any other than `proposed` here is a hand-written one.
+        f"---\nchange: {change_id}\n" + ("" if delta_status == "proposed" else f"status: {delta_status}\n")
+        + "slices: [SLICE-01]\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
         encoding="utf-8",
     )
@@ -148,7 +150,8 @@ def test_advance_from_proposed_still_needs_the_spec_receipt(tmp_path: Path, repo
     builder = _spec_proposed(tmp_path, repo_root, "CHG-077", "accepted")
     assert main(["done", str(builder.change_dir)]) == 1
     out, err = capsys.readouterr()
-    assert "waits for the human's verdict" in out + err  # 3.4 П9: the hand-set field is no verdict
+    # 3.4 П9: a spec delta holds no status; the hand-set `accepted` is a schema error, never a verdict.
+    assert "'status' was unexpected" in out + err
     from deltafuse.core.gates import fold
 
     assert fold(builder.change_dir).held.get("specified") is None
@@ -184,7 +187,7 @@ def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path
 
     missing_ops = _analyzed_with_delta(
         tmp_path / "b", repo_root, "CHG-079",
-        "---\nchange: CHG-079\nstatus: proposed\nslices: [SLICE-01]\n---\n\n# Spec\n",
+        "---\nchange: CHG-079\nslices: [SLICE-01]\n---\n\n# Spec\n",
     )
     assert _propose(missing_ops) == 1
     out, err = capsys.readouterr()
@@ -199,7 +202,7 @@ def test_proposing_a_self_accepted_spec_delta_is_refused(tmp_path: Path, repo_ro
 
     builder = _analyzed_with_delta(
         tmp_path, repo_root, "CHG-080",
-        "---\nchange: CHG-080\nstatus: accepted\nslices: [SLICE-01]\n"
+        "---\nchange: CHG-080\nslices: [SLICE-01]\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
     )
     _propose(builder)
@@ -221,7 +224,7 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
 
     builder = _analyzed_with_delta(
         tmp_path, repo_root, "CHG-083",
-        "---\nchange: CHG-083\nstatus: proposed\nslices: [SLICE-01]\n"
+        "---\nchange: CHG-083\nslices: [SLICE-01]\n"
         "modified: []\nremoved: []\n---\n\n# Spec\n",  # 'added' is missing
     )
     assert _change_status(builder) == "analyzed"  # the Worker never proposed
@@ -231,8 +234,7 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
     assert "'added' is a required property" in err
 
     text = (builder.change_dir / "spec-delta.md").read_text(encoding="utf-8")
-    assert "status: proposed" in text
-    assert "status: accepted" not in text
+    assert "status:" not in text  # 3.4 П9: decide never writes a status into spec-delta.md
     assert [r for r in records(builder.change_dir) if r.get("kind") == "decide"] == []
     assert _change_status(builder) == "analyzed"
 

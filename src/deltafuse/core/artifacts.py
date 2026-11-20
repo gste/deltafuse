@@ -494,7 +494,8 @@ class ArtifactService:
         else:
             slice_id = None
 
-        initial_status = "pending" if kind == "task" else "draft" if kind == "slice" else "proposed" if kind in ("spec-delta", "decision") else "active"
+        # 3.4 П9: a task, a slice and a spec delta hold no status (their state is folded from the
+        # Change's records); a Decision keeps its own - the human's verdict on it.
         if kind == "task":
             title_text = payload_copy.pop("title", None)
             if title_text:
@@ -512,7 +513,7 @@ class ArtifactService:
         metadata = {
             "id": identity,
             "change": change_id,
-            "status": initial_status,
+            **({"status": "proposed"} if kind == "decision" else {}),
             **payload_copy,
         }
         if kind == "task":
@@ -653,6 +654,23 @@ class ArtifactService:
                         "are wrong, stop and return the task upstream; the human reopens it",
                         code="policy_denied",
                         path=f"/{field}",
+                    )
+
+        if kind == "change":
+            # 3.4 П9, decision 6: `intent` is the Writer's until Intake closes; the intake gate's record
+            # keeps it from then on, and the gates read it there (FL-1).
+            pointers = [item.get("path") for item in (patch.get("set") or []) if isinstance(item, dict)]
+            pointers += [p for p in (patch.get("remove") or []) if isinstance(p, str)]
+            if any(p == "/intent" for p in pointers if isinstance(p, str)):
+                from deltafuse.core.gates import fold
+
+                if fold(target_path.parent).held.get("intake") is not None:
+                    raise ArtifactServiceError(
+                        "intent is fixed when Intake closes (its gate records it); a Change opened under the "
+                        "wrong intent is closed by the human (`deltafuse decide <change-dir> --close --status "
+                        "rejected --note \"<why>\"`) and opened again",
+                        code="policy_denied",
+                        path="/intent",
                     )
 
         # FW-16: a task's title is the heading of its body, not a frontmatter field. `set /title` -

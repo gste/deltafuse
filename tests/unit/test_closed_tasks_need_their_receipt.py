@@ -63,14 +63,14 @@ def test_a_task_closed_by_hand_stops_the_gates_and_the_queue(tmp_path: Path, rep
     _hand_set(change / "tasks" / "TASK-002.md", status=closed)
 
     builder.step_declare("TASK-001")
-    # 3.4 П9: a status written by hand closes nothing - `next` still sends TASK-002 to Declare.
+    # 3.4 П9: a task holds no status - one written by hand is a schema error of the package, so it
+    # closes nothing: `next` names the broken task file before any step, and every gate refuses.
     answer = next_payload(tmp_path)[0]
-    assert (answer["step"], answer["requirement"]["id"], answer["requirement"]["unit"]) == (
-        "declare", "declared.red", "TASK-002")
+    assert answer["requirement"]["id"] == "open.package"
+    assert any("TASK-002" in e and "status" in e for e in answer["errors"]), answer["errors"]
     errors = check_gate(change, "declared")
-    # The gate asks TASK-002 for its Red as of any open task: the status is not read.
-    assert any("TASK-002" in e and "declared.red" in e for e in errors), errors
-    data, _ = done(change)  # `done` records nothing: TASK-002's Red is still owed
+    assert any("TASK-002" in e and "status" in e for e in errors), errors
+    data, _ = done(change)  # `done` records nothing over the broken package
     assert data["recorded"] == [] and fold(change).last_gate == "decomposed"
 
     builder.step_implement("TASK-001")  # receipts forged past the gates: the later ones still see it
@@ -84,7 +84,7 @@ def test_superseded_by_hand_over_a_real_already_green_red_is_still_not_the_cores
     requirement - not a command's write; the status written beside it is ignored either way."""
     builder = _decomposed(tmp_path, repo_root, "CHG-751")
     change = builder.change_dir
-    _hand_set(change / "tasks" / "TASK-002.md", requirement_delta="none", status="superseded")
+    _hand_set(change / "tasks" / "TASK-002.md", requirement_delta="none")
     _already_green_red(builder, "TASK-002")
     builder.step_declare("TASK-001")
     assert check_gate(change, "declared") == []

@@ -132,7 +132,6 @@ class MockChangeBuilder:
             "schema_version": 3,
             "id": self.change_id,
             "title": self.title,
-            "status": "normalized",
             "framework": {
                 "version": "2.0.0",
                 "content_hash": fw_hash,
@@ -181,14 +180,12 @@ class MockChangeBuilder:
             slice_objs.append({
                 "id": sl,
                 "file": f"slices/{sl}.md",
-                "status": "draft",
             })
             slice_md = (
                 f"---\n"
                 f"id: {sl}\n"
                 f"change: {self.change_id}\n"
                 f"title: Title for {sl}\n"
-                f"status: draft\n"
                 f"primary_capability: system.core\n"
                 f"related_capabilities: []\n"
                 f"policies: []\n"
@@ -228,7 +225,6 @@ class MockChangeBuilder:
         spec_delta = (
             f"---\n"
             f"change: {self.change_id}\n"
-            f"status: proposed\n"
             f"slices: [SLICE-01]\n"
             f"added: []\n"
             f"modified: []\n"
@@ -287,7 +283,6 @@ class MockChangeBuilder:
                 f"change: {self.change_id}\n"
                 f"slice: {slice_id}\n"
                 f"kind: feature\n"
-                f"status: pending\n"
                 f"depends_on: {deps_str}\n"
                 f"requirement_delta: added\n"
                 f"spec_refs: [docs/spec/core.md#REQ-01]\n"

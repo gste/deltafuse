@@ -2,7 +2,6 @@
 id: SLICE-01
 change: CHG-000-example
 title: Outcome
-status: draft
 primary_capability: unresolved
 related_capabilities: []
 policies: []

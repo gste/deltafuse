@@ -61,7 +61,6 @@ def test_update_change_child_index_success(tmp_path: Path, repo_root: Path):
         "change: CHG-142\n"
         "slice: SLICE-01\n"
         "kind: feature\n"
-        "status: pending\n"
         "---\n"
         "# TASK-001: Sample Task\n"
     )
@@ -81,7 +80,6 @@ def test_update_change_child_index_success(tmp_path: Path, repo_root: Path):
         "id: SLICE-01\n"
         "change: CHG-142\n"
         "title: Core Slice\n"
-        "status: draft\n"
         "primary_capability: auth\n"
         "---\n"
         "# SLICE-01\n"
@@ -92,7 +90,7 @@ def test_update_change_child_index_success(tmp_path: Path, repo_root: Path):
     data = yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8"))
     assert len(data["slices"]) == 1
     assert data["slices"][0]["id"] == "SLICE-01"
-    assert data["slices"][0]["status"] == "draft"
+    assert "status" not in data["slices"][0]  # 3.4 П9: the index names the file, not a state
 
 
 def test_coverage_derived_serialization_validation(tmp_path: Path, repo_root: Path):

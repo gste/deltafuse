@@ -28,7 +28,5 @@ core_owned_fields:
   - id
   - change
   - slice
-  - status
-initial_defaults:
-  status: pending
+initial_defaults: {}
 body_allowed: true

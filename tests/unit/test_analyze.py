@@ -44,7 +44,6 @@ def _slice(
             f"id: {slice_id}\n"
             f"change: {change_id}\n"
             f"title: Title for {slice_id}\n"
-            f"status: draft\n"
             f"primary_capability: {capability}\n"
             f"spec_refs: {refs_yaml}\n"
             f"claims: {claims_yaml}\n"

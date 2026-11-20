@@ -82,11 +82,11 @@ def test_spec_delta_schema_error_names_the_whole_shape(tmp_path: Path, repo_root
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-802", title="Shape").step_intake().step_analyze()
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-802\nstatus: proposed\n---\n# Spec\n", encoding="utf-8"
+        "---\nchange: CHG-802\n---\n# Spec\n", encoding="utf-8"
     )
     errors = validate_change_package(builder.change_dir)
     assert any(
-        "spec-delta.md: expected frontmatter keys: change, status" in e
+        "spec-delta.md: expected frontmatter keys: change, added" in e
         and "added (list, may be empty)" in e
         for e in errors
     ), errors

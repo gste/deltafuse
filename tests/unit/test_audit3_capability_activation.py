@@ -32,7 +32,7 @@ def _change(root, change_id: str = "CHG-900") -> Path:
         return found[0].parent
     change = _P(root) / "docs" / "changes" / change_id
     change.mkdir(parents=True, exist_ok=True)
-    (change / "change.yaml").write_text(f"id: {change_id}\nstatus: analyzing\n", encoding="utf-8")
+    (change / "change.yaml").write_text(f"id: {change_id}\n", encoding="utf-8")
     return change
 
 def _proposed_into_draft(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
@@ -59,7 +59,7 @@ def _proposed_into_draft(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
         "# monitoring.usage_stats\n\n## REQ-MON-01 Counters\n\nTHE SYSTEM SHALL count.\n", encoding="utf-8"
     )
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {builder.change_id}\nstatus: proposed\nslices: [SLICE-01]\n"
+        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\n"
         f"added: [{ref}]\nmodified: []\nremoved: []\n---\n\n# Spec Delta\n",
         encoding="utf-8",
     )

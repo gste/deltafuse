@@ -1,6 +1,5 @@
 ---
 change: CHG-000-example
-status: proposed
 slices:
   - SLICE-01
 added:

@@ -4,7 +4,7 @@ title: DeltaFuse Slice frontmatter
 description: "Change-nested artifact (V3-FIX-013): it inherits the schema_version of its parent Change artifact and is validated fail-closed through the Change contract; it carries no schema_version of its own."
 type: object
 additionalProperties: false
-required: [id, change, title, status, primary_capability, claims]
+required: [id, change, title, primary_capability, claims]
 properties:
   id:
     type: string
@@ -15,8 +15,6 @@ properties:
   title:
     type: string
     minLength: 1
-  status:
-    enum: [draft, analyzing, blocked, analyzed, specified, decomposed, verified]
   primary_capability:
     type: string
     minLength: 1

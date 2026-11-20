@@ -46,6 +46,21 @@ def _write_status(change_dir: Path, status: str) -> None:
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
+def _drop_status(change_dir: Path) -> None:
+    path = change_dir / "change.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data.pop("status", None)
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def _refused_for_the_status(change_dir: Path) -> None:
+    """3.4 П9: change.yaml holds no status; one written by hand is a schema error of the package
+    (`open.package`), and `done` records nothing over it."""
+    data, code = done(change_dir)
+    assert code == 1 and data["recorded"] == [] and data["requirement"]["id"] == "open.package"
+    assert any("'status' was unexpected" in e for e in data["errors"]), data["errors"]
+
+
 def _gates(change_dir: Path) -> list[str]:
     return [r["gate"] for r in flat_records(change_dir) if r["kind"] == "gate"]
 
@@ -56,6 +71,8 @@ def test_converged_content_does_not_record_converged_out_of_turn(tmp_path: Path,
     builder.step_intake().step_analyze().step_specify().step_decompose()
     (builder.change_dir / "verification.md").write_text("# V\n\n- Outcome: `converged`\n", encoding="utf-8")
     _write_status(builder.change_dir, "converged")
+    _refused_for_the_status(builder.change_dir)
+    _drop_status(builder.change_dir)
 
     data, code = done(builder.change_dir)
     assert data["recorded"] == [] and data["requirement"]["id"] == "declared.red"
@@ -106,6 +123,9 @@ def test_a_hand_set_status_without_records_is_at_intake(tmp_path: Path, repo_roo
 
     assert fold(builder.change_dir).current == "intake"
     assert next_payload(builder.change_dir)[0]["gate"] == "intake"
+    assert any("'status' was unexpected" in e for e in check_gate(builder.change_dir, "intake"))
+    _refused_for_the_status(builder.change_dir)
+    _drop_status(builder.change_dir)
     assert check_gate(builder.change_dir, "intake") == []
     data, _ = done(builder.change_dir)
     assert data["recorded"][:2] == ["done intake", "gate intake"]
@@ -212,7 +232,7 @@ def test_a_rejected_spec_returns_to_analyzed_with_a_receipt(tmp_path: Path, repo
     builder = _analyze_ready(tmp_path, repo_root, "CHG-968")
     builder._core_advance("analyzed")
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-968\nstatus: proposed\nslices: [SLICE-01]\n"
+        "---\nchange: CHG-968\nslices: [SLICE-01]\n"
         "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
         encoding="utf-8",
     )

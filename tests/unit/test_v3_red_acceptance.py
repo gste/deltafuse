@@ -148,7 +148,6 @@ def test_f03_spec_rejection_returns_change_to_analyzed(
     (builder.change_dir / "spec-delta.md").write_text(
         "---\n"
         f"change: {builder.change_id}\n"
-        "status: proposed\n"
         "slices: [SLICE-01]\n"
         "added: []\n"
         "modified: []\n"
@@ -184,7 +183,6 @@ def test_f04_passing_analyzed_gate_advances_status_out_of_draft(
     builder = MockChangeBuilder(
         tmp_path, change_id="CHG-904", title="Analyzed loop"
     ).step_intake().step_analyze()
-    builder._update_change_yaml({"status": "analyzing"})
 
     item = next_payload(tmp_path)[0]
     assert item["step"] == "analyze" and item["requirement"] is None, (

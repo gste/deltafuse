@@ -261,7 +261,6 @@ def test_next_analyze_coverage_is_the_cores(tmp_path: Path, repo_root: Path):
         "id: SLICE-01\n"
         f"change: {builder.change_id}\n"
         "title: Core\n"
-        "status: draft\n"
         "primary_capability: system.core\n"
         "spec_refs: [docs/spec/core.md#REQ-01]\n"
         "claims: [CR-001]\n"
@@ -329,8 +328,10 @@ def test_next_task_ahead_of_its_change_is_declared_not_verified(tmp_path: Path, 
     builder = _decomposed(tmp_path, repo_root, "CHG-042")
     _set_task_status(builder, "implemented")
     data, _ = _next(tmp_path)
-    assert data["skill"] == "declare"
-    assert data["requirement"] == {"id": "declared.red", "owner": "worker", "unit": "TASK-001"}
+    # 3.4 П9: a task holds no status - one written by hand is the package's schema error, and moves
+    # the task nowhere: Declare is still the step.
+    assert data["skill"] == "declare" and data["requirement"]["id"] == "open.package"
+    assert any("'status' was unexpected" in e for e in data["errors"]), data["errors"]
 
 
 def test_next_implemented_tasks_close_the_implemented_gate_before_verify(
@@ -418,10 +419,10 @@ def test_next_names_the_skill_file_so_the_worker_does_not_guess(tmp_path: Path, 
 @pytest.mark.parametrize(
     "content, problem",
     [
-        ("---\nchange: CHG-001\nstatus: analyzing\n---\n", "not valid YAML"),
+        ("---\nchange: CHG-001\n---\n", "not valid YAML"),
         ("- just\n- a list\n", "not a YAML mapping"),
         # cls-g31s3-m02: valid YAML rewritten by hand, `change:` in place of `id:`.
-        ("change: CHG-001\nstatus: analyzing\nroute: code\n", "no valid Change id"),
+        ("change: CHG-001\nroute: code\n", "no valid Change id"),
     ],
 )
 def test_a_hand_broken_change_yaml_halts_instead_of_reading_as_done(

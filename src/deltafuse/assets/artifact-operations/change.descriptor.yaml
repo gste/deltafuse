@@ -11,11 +11,10 @@ updatable_semantic_fields:
   - /source/intake_refs
   - /analysis/summary
   - /route
+  - /intent
 core_owned_fields:
   - schema_version
   - id
-  - status
-  - intent
   - framework
   - analysis/routing
   - deltas

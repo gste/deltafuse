@@ -4,13 +4,11 @@ title: DeltaFuse Specification Delta frontmatter
 description: "Change-nested artifact (V3-FIX-013): it inherits the schema_version of its parent Change artifact and is validated fail-closed through the Change contract; it carries no schema_version of its own."
 type: object
 additionalProperties: false
-required: [change, status, added, modified, removed]
+required: [change, added, modified, removed]
 properties:
   change:
     type: string
     pattern: '^CHG-[0-9]{3,}(-[a-z0-9-]+)?$'
-  status:
-    enum: [proposed, accepted, rejected, superseded]
   slices:
     type: array
     items:

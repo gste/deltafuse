@@ -63,7 +63,7 @@ def _analyze_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Pa
     shutil.copy(templates_dir / "change" / "coverage.yaml", dest / "coverage.yaml")
     data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
     data["analysis"] = {"routing": "routing.yaml", "summary": None}
-    data["slices"] = [{"id": "SLICE-01", "status": "draft", "file": "slices/SLICE-01.md"}]
+    data["slices"] = [{"id": "SLICE-01", "file": "slices/SLICE-01.md"}]
     # These packages go from analyzed straight to Decompose, which only a bugfix does: every
     # gate from `decomposed` on asks any other intent for its accepted specification (FL-1).
     data["intent"] = "bugfix"
@@ -185,7 +185,7 @@ def test_task_slug_id_and_add_synonyms(registry: SchemaRegistry):
             "change": "CHG-001",
             "slice": "SLICE-01",
             "kind": "feature",
-            "status": "proposed",
+            "status": "proposed",  # 3.4 П9: no such key any more - named with the others
             "dependencies": [],
             "requirement_delta": "add",
             "spec_refs": ["docs/spec/context.md"],
@@ -197,7 +197,7 @@ def test_task_slug_id_and_add_synonyms(registry: SchemaRegistry):
     )
     blob = "\n".join(errors)
     assert "TASK-001" in blob
-    assert "pending" in blob
+    assert "status" in blob  # 3.4 П9: a task holds no status, the key is unexpected
     assert "depends_on" in blob
     assert "added" in blob
     assert "title" in blob

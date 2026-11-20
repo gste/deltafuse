@@ -53,7 +53,7 @@ def test_record_trace_warnings_writes_the_p12_advisory_findings(tmp_path: Path, 
     slices = builder.change_dir / "slices"
     slices.mkdir(parents=True, exist_ok=True)
     (slices / "SLICE-01.md").write_text(
-        "---\nid: SLICE-01\nchange: CHG-080\ntitle: T\nstatus: draft\n"
+        "---\nid: SLICE-01\nchange: CHG-080\ntitle: T\n"
         "primary_capability: system.core\nspec_refs: []\nclaims: [CR-001]\n---\n\n# SLICE-01\n",
         encoding="utf-8",
     )
@@ -101,7 +101,7 @@ def test_done_leaves_the_workers_cyrillic_slice_as_written(tmp_path: Path, repo_
     )
     before = slice_file.read_bytes()
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-082\nstatus: proposed\nslices: [SLICE-01]\nadded: []\nmodified: []\nremoved: []\n---\n\n# D\n",
+        "---\nchange: CHG-082\nslices: [SLICE-01]\nadded: []\nmodified: []\nremoved: []\n---\n\n# D\n",
         encoding="utf-8",
     )
     data, _ = done(builder.change_dir)

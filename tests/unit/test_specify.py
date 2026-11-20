@@ -12,7 +12,10 @@ from tests.fixtures.change_builder import MockChangeBuilder
 def _set_slice_status(change_dir: Path, slice_id: str, status: str) -> None:
     slice_file = change_dir / "slices" / f"{slice_id}.md"
     meta, body = parse_frontmatter(slice_file.read_text(encoding="utf-8"))
-    meta["status"] = status
+    if status is None:
+        meta.pop("status", None)
+    else:
+        meta["status"] = status
     slice_file.write_text(
         f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}",
         encoding="utf-8",
@@ -117,7 +120,12 @@ def test_next_specify_close_when_slices_specified(tmp_path: Path, repo_root: Pat
     builder = _analyzed(tmp_path, repo_root, "CHG-074", "Specify close")
     _set_slice_status(builder.change_dir, "SLICE-01", "specified")
     data, _ = next_payload(tmp_path)
-    assert data["requirement"]["id"] == "specified.slice"  # the hand-set status records nothing
+    # 3.4 П9: a slice holds no status; one set by hand is a schema error and records nothing.
+    assert data["requirement"]["id"] == "open.package"
+    assert any("'status' was unexpected" in e for e in data["errors"]), data["errors"]
+    _set_slice_status(builder.change_dir, "SLICE-01", None)
+    data, _ = next_payload(tmp_path)
+    assert data["requirement"]["id"] == "specified.slice"
     builder.done_bit("specify", "SLICE-01")
     data, _ = next_payload(tmp_path)
     assert data["skill"] == "specify"

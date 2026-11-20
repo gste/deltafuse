@@ -15,7 +15,6 @@ def test_patch_set_and_remove_basic():
         "change": "CHG-001",
         "slice": "SLICE-01",
         "kind": "feature",
-        "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],
@@ -45,7 +44,6 @@ def test_immutable_core_owned_field_rejected():
         "change": "CHG-001",
         "slice": "SLICE-01",
         "kind": "feature",
-        "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],
@@ -53,7 +51,7 @@ def test_immutable_core_owned_field_rejected():
         "forbidden_paths": [],
         "context_budget": {"max_tokens": 16000, "max_files": 24},
     }
-    patch = {"set": [{"path": "/status", "value": "verified"}]}
+    patch = {"set": [{"path": "/slice", "value": "SLICE-02"}]}
     with pytest.raises(ArtifactPatchError, match="Core-owned"):
         apply_artifact_patch(meta, patch, kind="task")
 
@@ -64,7 +62,6 @@ def test_array_index_edit_rejected():
         "change": "CHG-001",
         "slice": "SLICE-01",
         "kind": "feature",
-        "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],
@@ -82,7 +79,6 @@ def test_ancestor_descendant_overlap_rejected():
         "schema_version": 3,
         "id": "CHG-001",
         "title": "Title",
-        "status": "normalized",
         "framework": {"version": FW_VERSION, "content_hash": "sha256:" + ("0" * 64)},
         "intent": "bugfix",
         "risk": "low",
@@ -119,7 +115,6 @@ def test_body_preserved_unless_replaced():
         "change": "CHG-001",
         "slice": "SLICE-01",
         "kind": "feature",
-        "status": "pending",
         "depends_on": [],
         "requirement_delta": "added",
         "spec_refs": ["docs/spec/auth.md#REQ-01"],

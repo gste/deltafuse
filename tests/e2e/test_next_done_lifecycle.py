@@ -54,7 +54,7 @@ def _tasks(builder: MockChangeBuilder, depends: dict[str, list[str]]) -> None:
     tasks.mkdir(parents=True, exist_ok=True)
     for tid, deps in depends.items():
         (tasks / f"{tid}.md").write_text(
-            f"---\nid: {tid}\nchange: {builder.change_id}\nslice: SLICE-01\nkind: feature\nstatus: pending\n"
+            f"---\nid: {tid}\nchange: {builder.change_id}\nslice: SLICE-01\nkind: feature\n"
             f"depends_on: [{', '.join(deps)}]\nrequirement_delta: added\nspec_refs: [docs/spec/core.md#REQ-01]\n"
             "design_ref: null\nallowed_paths: [src/core.py]\nforbidden_paths: [src/secret.py]\n"
             "context_budget: {max_tokens: 16000, max_files: 24}\n---\n\n"
@@ -65,7 +65,7 @@ def _tasks(builder: MockChangeBuilder, depends: dict[str, list[str]]) -> None:
 
 def _spec_delta(builder: MockChangeBuilder) -> None:
     (builder.change_dir / "spec-delta.md").write_text(
-        f"---\nchange: {builder.change_id}\nstatus: proposed\nslices: [SLICE-01]\nadded: []\nmodified: []\n"
+        f"---\nchange: {builder.change_id}\nslices: [SLICE-01]\nadded: []\nmodified: []\n"
         "removed: []\n---\n\n# Spec Delta\nDetails\n",
         encoding="utf-8",
     )
