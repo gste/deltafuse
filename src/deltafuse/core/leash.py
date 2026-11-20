@@ -195,6 +195,8 @@ def config_guard_errors(product_root: Path, *, base: str, head: str | None) -> l
     after = config_at(product_root, head)
     if before is None or after is None:
         return []
+    if vouched_path(product_root, CONFIG_REL, head=head, vouched=vouched_digests(product_root, head=head)):
+        return []  # 3.4 П2: the human's allowance (or `init`'s record) vouches for these bytes
     (mode_before, roots_before), (mode_after, roots_after) = _guarded_workflow(before), _guarded_workflow(after)
     errors: list[str] = []
     if _LEASH_STRENGTH[mode_after] < _LEASH_STRENGTH[mode_before]:

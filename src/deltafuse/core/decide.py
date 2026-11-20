@@ -539,6 +539,86 @@ def close_change(
     )
 
 
+ALLOW_NOTE_MAX = 4000
+
+
+def _allowed_files(product_root: Path, raw: str) -> list[str]:
+    """The product files one `--allow` argument names: a file (present or deleted), or every file of a
+    directory as it is now. A glob is refused: an allowance is for bytes, not for a pattern."""
+    from deltafuse.core.layout import PathRefused, product_relpath
+
+    if any(ch in raw for ch in "*?["):
+        raise DecideError(f"--allow takes files, not a glob: '{raw}'; name each file (a directory is expanded)")
+    try:
+        rel = product_relpath(raw, product_root, resolve=True)
+    except PathRefused as ex:
+        raise DecideError(f"--allow: {ex}") from None
+    target = product_root / rel
+    if target.is_dir():
+        found = sorted(
+            p.relative_to(product_root).as_posix() for p in target.rglob("*")
+            if p.is_file() and ".git" not in p.relative_to(product_root).parts
+        )
+        if not found:
+            raise DecideError(f"--allow: the directory '{rel}' holds no file")
+        return found
+    return [rel]
+
+
+def _allow_refusal(rel: str) -> str | None:
+    """What an allowance never covers: the pin, the Core-owned files, the Core's records."""
+    from deltafuse.core.leash import CORE_OWNED, LOCK_REL
+
+    if rel == LOCK_REL:
+        return "the pin (.deltafuse/lock.yaml) is changed only by `deltafuse init`, its removal only by the human"
+    if rel.startswith(".deltafuse/") and rel.split("/", 1)[1] in CORE_OWNED:
+        return "a Core-owned file is written only by the Core"
+    if receipts.record_path_kind(rel) is not None:
+        return "the Core's records are written only by the Core"
+    return None
+
+
+def allow_paths(
+    start: Path | str,
+    paths: list[str],
+    *,
+    note: str | None,
+    password_prompt: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    """The human's allowance (3.4 П2): these files, with these bytes (or their removal), are changed
+    outside any Change. One product-level `allow` record vouches for them: the leash's scope (the
+    hook, CI, `done`), the phases at the gates and the guard of the human's settings pass them while
+    the bytes stay the same. It replaces `git commit --no-verify` for a human's own commit."""
+    product_root = load_product_root(Path(start).resolve())
+    if not note or not note.strip():
+        raise DecideError('--allow needs the reason: --note "<why>"')
+    if len(note) > ALLOW_NOTE_MAX:
+        raise DecideError(f"--note is longer than {ALLOW_NOTE_MAX} characters")
+    files: list[str] = []
+    for raw in paths:
+        files += [rel for rel in _allowed_files(product_root, raw) if rel not in files]
+    refused = [f"'{rel}': {why}" for rel in files if (why := _allow_refusal(rel)) is not None]
+    if refused:
+        raise DecideError("--allow cannot cover " + "; ".join(refused) + "; nothing was written")
+    human_check = _check_password(product_root, password_prompt)
+    allowed = {rel: receipts.file_digest(product_root / rel) for rel in files}
+    with ProductMutationLock(product_root):
+        try:
+            target, _ = receipts.write_product_record(
+                product_root, kind="allow", act={"note": note.strip()}, paths=allowed, by="human",
+                human_check=human_check,
+            )
+        except (ReceiptError, OSError) as ex:
+            raise DecideError(f"the allowance was not recorded: {ex}") from ex
+    record = _rel(product_root, target)
+    result = _result("allow", "accepted", human_check, {"allowed": allowed}, [record])
+    result["commit"] = (
+        f"commit {record} together with these paths (`git add -f {record}` where .deltafuse/ is not tracked); "
+        "other bytes of them need a new allowance"
+    )
+    return result
+
+
 def latest_gap_reopen(change_dir: Path) -> dict[str, Any] | None:
     """The newest `reopened/verify.<n>/reopen.yaml`, with its `path` relative to the Change."""
     return _latest_run(change_dir, "verify")
@@ -547,7 +627,8 @@ def latest_gap_reopen(change_dir: Path) -> dict[str, Any] | None:
 def apply_decision(
     start: Path | str,
     *,
-    status: str,
+    status: str | None = None,
+    allow: list[str] | None = None,
     decision: str | None = None,
     spec: bool = False,
     task: str | None = None,
@@ -561,6 +642,12 @@ def apply_decision(
     `password_prompt` is called only when the product has a Human Gate password;
     it is asked before the mutation lock, so a human typing holds nothing.
     """
+    if allow:
+        if decision or spec or task or gap or close or status is not None:
+            raise DecideError("--allow goes alone, with --note: no --status, --decision, --spec, --task, --gap or --close")
+        return allow_paths(start, list(allow), note=note, password_prompt=password_prompt)
+    if status is None:
+        raise DecideError("--status is required (except with --allow)")
     if close:
         if decision or spec or task or gap:
             raise DecideError("Pass exactly one of --decision, --spec, --task, --gap or --close")
