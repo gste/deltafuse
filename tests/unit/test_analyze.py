@@ -23,6 +23,10 @@ def _routing(change_dir: Path, change_id: str, claims: dict[str, str]) -> None:
         },
     }
     (change_dir / "routing.yaml").write_text(yaml.safe_dump(payload), encoding="utf-8")
+    from tests.fixtures.change_builder import vouch_written
+
+    if (change_dir / "change.yaml").is_file():
+        vouch_written(change_dir)  # as the Writer records it (3.4 П10)
 
 
 def _slice(builder: MockChangeBuilder, capability: str, spec_refs: list[str] | None = None) -> None:

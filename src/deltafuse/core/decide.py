@@ -660,6 +660,14 @@ def allow_paths(
         # 3.4 П10 (owner's decision 2): the sections of an allowed specification file as they are now - the
         # base a live Change's difference takes for that file from here on.
         act[ANCHORS] = sections_now(product_root, spec_files)
+        # Allowances are read in the order of their time (seconds): a second one in the same second as the
+        # last would be ambiguous, so it waits for the next.
+        import time
+
+        last = max((str(r.get("ts") or "") for r in receipts.product_records(product_root)
+                    if r.get("kind") == "allow"), default="")
+        while receipts.utc_now() <= last:
+            time.sleep(0.05)
     with ProductMutationLock(product_root):
         try:
             target, _ = receipts.write_product_record(

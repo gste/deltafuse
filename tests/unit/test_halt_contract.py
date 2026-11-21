@@ -22,6 +22,7 @@ def _specify_done(builder: MockChangeBuilder) -> None:
         "---\n\n## system.core\n\nDetails\n",
         encoding="utf-8",
     )
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
     record(builder.change_dir, builder.change_id, "done", {"step": "specify", "unit": "system.core"})
 
 

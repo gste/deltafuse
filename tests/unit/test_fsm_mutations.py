@@ -171,29 +171,28 @@ def test_mutation_t5_status_mismatch_rejected(tmp_path: Path):
     assert fold(builder.change_dir).current == "declared"
 
 
-def test_mutation_t7_broken_spec_anchor_rejected(tmp_path: Path):
+def test_mutation_t7_broken_spec_anchor_rejected(tmp_path: Path, repo_root: Path):
     """T7: spec_refs pointing to nonexistent anchor in docs/spec must be rejected."""
     # Ensure docs/spec exists with core.md containing only REQ-01
     spec_dir = tmp_path / "docs" / "spec"
     spec_dir.mkdir(parents=True, exist_ok=True)
     (spec_dir / "core.md").write_text("# Spec\n## REQ-01\nValid requirement\n", encoding="utf-8")
 
+    install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-207", title="T7 Mutation Test")
-        .step_through_decompose()
+        .step_intake().step_analyze().step_specify()
     )
-    # Point task to a broken anchor #REQ-GHOST-999
-    from deltafuse.core.frontmatter import parse_frontmatter
-    task_file = builder.change_dir / "tasks" / "TASK-001.md"
-    meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-    meta["spec_refs"] = ["docs/spec/core.md#REQ-GHOST-999"]
-    task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
+    # 3.4 П10: a task's spec_refs are checked when the Writer writes it.
+    from deltafuse.core.writer import Refused, write_artifact
 
-    errs = validate_change_package(builder.change_dir)
-    assert any("Anchor '#REQ-GHOST-999' not found in specification file" in e for e in errs)
+    with pytest.raises(Refused, match="Anchor '#REQ-GHOST-999' not found in specification file"):
+        write_artifact(builder.change_dir, "task", identity="TASK-001", body="x", fields={
+            **{"slice": "system.core", "title": "t", "depends_on": [], "requirement_delta": "none",
+                     "allowed_paths": ["src/core.py"]}, "spec_refs": ["docs/spec/core.md#REQ-GHOST-999"]})
 
 
-def test_mutation_f004_path_traversal_rejected(tmp_path: Path):
+def test_mutation_f004_path_traversal_rejected(tmp_path: Path, repo_root: Path):
     """F-004 / RM-004: spec_refs that resolve outside repo_root must fail the package gate."""
     repo = tmp_path / "repo"
     outside = tmp_path / "outside_spec.md"
@@ -202,19 +201,17 @@ def test_mutation_f004_path_traversal_rejected(tmp_path: Path):
     spec_dir.mkdir(parents=True)
     (spec_dir / "core.md").write_text("# Spec\n## REQ-01\nValid requirement\n", encoding="utf-8")
 
+    install(target_dir=repo, framework_root=repo_root)
     builder = (
         MockChangeBuilder(repo, change_id="CHG-204", title="F-004 Traversal")
         .step_intake()
         .step_analyze()
     )
-    from deltafuse.core.frontmatter import parse_frontmatter
-    slice_file = builder.change_dir / "slices" / "system.core.md"
-    meta, body = parse_frontmatter(slice_file.read_text(encoding="utf-8"))
-    meta["spec_refs"] = ["../outside_spec.md"]
-    slice_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
+    # 3.4 П10: a slice's spec_refs are checked when the Writer writes it.
+    from deltafuse.core.writer import Refused, write_artifact
 
-    errs = validate_change_package(builder.change_dir)
-    assert any("Path traversal forbidden" in e for e in errs)
+    with pytest.raises(Refused, match="Path traversal forbidden"):
+        write_artifact(builder.change_dir, "slice", identity="system.core", fields={"spec_refs": ["../outside_spec.md"]})
 
 
 def test_mutation_t8_rearchive_collision_fails(tmp_path: Path, repo_root: Path):
@@ -250,11 +247,12 @@ def test_mutation_t8_rearchive_collision_fails(tmp_path: Path, repo_root: Path):
     assert archived_dir.is_dir()
 
 
-def test_mutation_n10_missing_spec_root_fails(tmp_path: Path):
+def test_mutation_n10_missing_spec_root_fails(tmp_path: Path, repo_root: Path):
     """N10: If docs/spec directory does not exist, spec_refs must not be silently skipped."""
+    install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-210", title="N10 Mutation Test")
-        .step_through_decompose()
+        .step_intake().step_analyze().step_specify()
     )
     # Delete docs/spec directory
     import shutil
@@ -262,8 +260,13 @@ def test_mutation_n10_missing_spec_root_fails(tmp_path: Path):
     if spec_dir.exists():
         shutil.rmtree(spec_dir)
 
-    errs = validate_change_package(builder.change_dir)
-    assert any("Specification root directory 'docs/spec' not found" in e for e in errs)
+    # 3.4 П10: a task's spec_refs are checked when the Writer writes it - not skipped without the root.
+    from deltafuse.core.writer import Refused, write_artifact
+
+    with pytest.raises(Refused, match="does not exist"):
+        write_artifact(builder.change_dir, "task", identity="TASK-001", body="x", fields={
+            **{"slice": "system.core", "title": "t", "depends_on": [], "requirement_delta": "none",
+                     "allowed_paths": ["src/core.py"]}, "spec_refs": ["docs/spec/core.md#REQ-01"]})
 
 
 def test_mutation_t4_evidence_with_empty_tasks_directory_rejected(tmp_path: Path):

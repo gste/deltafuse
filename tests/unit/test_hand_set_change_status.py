@@ -38,14 +38,14 @@ def test_a_hand_set_status_is_ignored(tmp_path: Path, repo_root: Path, status: s
 
     state = gates.fold(builder.change_dir)
     assert state.last_gate == "declared" and state.archived is None and state.closed is None
-    # 3.4 П9: change.yaml holds no status. One written by hand neither ends nor blocks the Change -
-    # it stays where its last gate left it (Implement) - and is named as the package's own error.
+    # 3.4 П9: change.yaml holds no status. One written by hand neither ends the Change nor moves it - it
+    # stays where its last gate left it (Implement). 3.4 П10: the edit is a hand edit of a file whose step
+    # is closed, named as such; the human restores the file or allows the edit.
     for target in (tmp_path, builder.change_dir):
         answer = next_payload(target)[0]
-        assert answer["halt"] is None and answer["gate"] == "implemented"
-        assert answer["requirement"]["id"] == "open.package"
-        assert any("'status' was unexpected" in e for e in answer["errors"]), answer["errors"]
-    assert main(["next", str(tmp_path)]) == 0
+        assert answer["gate"] == "implemented" and answer["requirement"]["id"] == "open.package"
+        assert answer["halt"]["kind"] == "blocked" and "change.yaml was written by hand" in answer["instruction"]
+    assert main(["next", str(tmp_path)]) == 1
     # `done` builds on the records, not the status: nothing is archived, implemented is not recorded.
     data, code = done(builder.change_dir)
     assert data["recorded"] == [] and builder.change_dir.is_dir()

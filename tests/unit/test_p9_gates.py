@@ -154,6 +154,7 @@ def test_a_new_change_is_at_intake_not_analyze(tmp_path: Path, repo_root: Path):
     answer = _first(builder.change_dir)
     assert answer is not None and answer.id == "intake.done" and answer.outcome.state == "missing"
     (builder.change_dir / "request.md").write_text("# Request\nno claims yet\n", encoding="utf-8")
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
     assert _first(builder.change_dir).id == "intake.request"
     assert gates.Ctx(builder.change_dir).state.current == "intake"
 
@@ -200,6 +201,7 @@ def test_an_already_green_task_promising_a_delta_is_the_humans(tmp_path: Path, r
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.write_text(task.read_text(encoding="utf-8").replace("requirement_delta: none", "requirement_delta: changes"),
                     encoding="utf-8")
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
     answer = _first(builder.change_dir)
     assert answer is not None and answer.id == "declared.contradiction" and answer.outcome.halt == "blocked"
     assert any("--task TASK-001 --status cancelled" in (c[2] or "") for c in answer.outcome.choices)

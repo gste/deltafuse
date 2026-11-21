@@ -333,27 +333,3 @@ def find_unrecorded_terminal_decisions_for_change(change_id: str, repo_root: Pat
             "--status accepted|rejected`"
         )
     return found
-
-
-def validate_coverage_completeness(
-    request_claims: list[str],
-    coverage_data: dict[str, Any]
-) -> list[str]:
-    """Verifies that all normalized claims in request.md are mapped in coverage.yaml and no orphan claims exist."""
-    errors: list[str] = []
-    covered_claims = coverage_data.get("claims", {})
-    if not isinstance(covered_claims, dict):
-        return ["coverage.yaml has invalid or missing 'claims' mapping"]
-
-    for claim in request_claims:
-        if claim not in covered_claims:
-            errors.append(f"Claim '{claim}' from request.md is not mapped in coverage.yaml")
-
-    for claim, details in covered_claims.items():
-        if claim not in request_claims:
-            errors.append(f"Claim '{claim}' in coverage.yaml is an orphan (not found in request.md)")
-        if isinstance(details, dict):
-            if not details.get("slice"):
-                errors.append(f"Claim '{claim}' has no primary slice assigned")
-
-    return errors

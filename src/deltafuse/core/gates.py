@@ -608,22 +608,23 @@ def _open_tests(ctx: Ctx) -> Outcome | None:
 
 
 def _open_package(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import _hand_written_causes, _validate_package
+    """3.4 П10 (section 2.9): a file of a Worker kind is the bytes its last record vouches for - its shape
+    and links were checked when the Writer wrote it. A hand edit of a kind whose step is closed (a task
+    widened after Decompose, SEC-04) is the human's: the Writer no longer takes that kind."""
+    from deltafuse.core.fsm import hand_edit_message, hand_edited, package_errors
+    from deltafuse.core.model import KINDS
 
-    if ctx.state.held.get("decomposed") is not None:
-        from deltafuse.core.writeset import task_envelope_errors
-
-        # The tasks' paths were fixed when Decompose closed (the Writer refuses to widen them); a
-        # task widened past that gate is a hand edit only the human can settle (SEC-04).
-        widened = task_envelope_errors(ctx.path)
-        if widened:
-            return human("blocked", "; ".join(widened) + ": a task's paths were widened after Decompose closed",
-                         errors=widened)
-    found, _ = _validate_package(ctx.path, None, judge_runs=False)
+    closed = [(tail, kind, why) for tail, kind, why in hand_edited(ctx.path, ctx.root, ctx.state.rows)
+              if kind in KINDS and KINDS[kind].until in ctx.state.held]
+    if closed:
+        found = [hand_edit_message(ctx.rel, tail, kind, why).split(": rewrite it", 1)[0] for tail, kind, why in closed]
+        return human("blocked", "; ".join(found) + " after its step closed: the Writer no longer takes it. The human "
+                     "restores the file from version control, or allows the edit (`deltafuse decide <product-root> "
+                     "--allow <path> --note \"<why>\"`)", errors=found)
+    found = package_errors(ctx.path, ctx.state.rows)
     if not found:
         return None
-    found = _hand_written_causes(ctx.path, found) + found
-    return errors_of(found, "fix the Change's artifacts with the Artifact Writer",
+    return errors_of(found, "rewrite the Change's artifacts through the Artifact Writer",
                      do=[_write(ctx, "<kind>"), _done(ctx)])
 
 

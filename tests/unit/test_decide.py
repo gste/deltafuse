@@ -149,8 +149,8 @@ def test_advance_from_proposed_still_needs_the_spec_receipt(tmp_path: Path, repo
     builder = _spec_proposed(tmp_path, repo_root, "CHG-077", "accepted")
     assert main(["done", str(builder.change_dir)]) == 1
     out, err = capsys.readouterr()
-    # 3.4 П9: a spec delta holds no status; the hand-set `accepted` is a schema error, never a verdict.
-    assert "'status' was unexpected" in out + err
+    # 3.4 П9: a spec delta holds no status; the `accepted` in it is no verdict - the gate waits for the human.
+    assert "waits for the human's verdict" in out + err
     from deltafuse.core.gates import fold
 
     assert fold(builder.change_dir).held.get("specified") is None
@@ -181,7 +181,8 @@ def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path
     )
     assert _propose(no_delimiters) == 1
     out, err = capsys.readouterr()
-    assert "frontmatter" in out + err and "halt:" not in out
+    # 3.4 П10: a spec-delta.md no write recorded is named a hand edit - the Worker writes it again.
+    assert "spec-delta.md was written by hand" in out + err and "halt:" not in out
     assert _change_status(no_delimiters) == "analyzed"
 
     missing_ops = _analyzed_with_delta(
@@ -190,7 +191,7 @@ def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path
     )
     assert _propose(missing_ops) == 1
     out, err = capsys.readouterr()
-    assert "'added' was unexpected" in out + err and "halt:" not in out
+    assert "spec-delta.md was written by hand" in out + err and "halt:" not in out
     assert _change_status(missing_ops) == "analyzed"
 
 
@@ -230,7 +231,7 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
 
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 1
     _, err = capsys.readouterr()
-    assert "'modified' was unexpected" in err
+    assert "spec-delta.md was written by hand" in err
 
     text = (builder.change_dir / "spec-delta.md").read_text(encoding="utf-8")
     assert "status:" not in text  # 3.4 П9: decide never writes a status into spec-delta.md
@@ -257,7 +258,7 @@ def test_decide_spec_reports_a_transition_that_did_not_land(tmp_path: Path, repo
     _, err = capsys.readouterr()
     # 3.4 П9: the acceptance is refused before anything is written - the delta's own errors come
     # first (`open.package`), so the click cannot land on a Change that will not move.
-    assert "nothing was written" in err and "'removed' was unexpected" in err
+    assert "nothing was written" in err and "spec-delta.md was written by hand" in err
     from deltafuse.core.receipts import records
 
     assert [r for r in records(builder.change_dir) if r.get("kind") == "decide"] == []

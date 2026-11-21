@@ -36,6 +36,15 @@ def test_check_gate_lifecycle(tmp_path: Path, repo_root: Path):
     )
     (change_dir / "change.yaml").write_text(change_yaml_content, encoding="utf-8")
 
+    # 3.4 П10 (section 2.9): files of the Worker's kinds no record vouches for were written by hand.
+    errors = check_gate(change_dir, "intake")
+    assert any("request.md was written by hand" in e for e in errors), errors
+    from deltafuse.core import receipts
+    from tests.fixtures.change_builder import record
+
+    record(change_dir, "CHG-001", "write", {"artifact": "request", "id": "request", "operation": "create",
+                                            "fields": []},
+           receipts.digests_of(tmp_path, [change_dir / "request.md", change_dir / "change.yaml"]))
     assert check_gate(change_dir, "intake") == []
     assert len(check_gate(change_dir, "analyzed")) > 0
 
@@ -557,21 +566,23 @@ def test_converged_without_spec_delta_skips_disk_check(tmp_path: Path, repo_root
 
 
 def test_decomposed_rejects_fifty_allowed_paths(tmp_path: Path, repo_root: Path):
-    """F-002 / RM-002: 50 allowed_paths exceed max_files 24."""
+    """F-002 / RM-002: 50 allowed_paths exceed max_files 24. 3.4 П10 (section 2.9): refused at write."""
+    import pytest
+    from deltafuse.core.writer import Refused, write_artifact
+
     install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-023", title="Fifty files").step_through_decompose()
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-023", title="Fifty files").step_intake().step_analyze()
+    builder.step_specify()
     src = tmp_path / "src"
     src.mkdir(exist_ok=True)
     allowed = []
     for i in range(50):
         (src / f"f{i:02d}.py").write_text("x = 1\n", encoding="utf-8")
         allowed.append(f"src/f{i:02d}.py")
-    task_file = builder.change_dir / "tasks" / "TASK-001.md"
-    meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-    meta["allowed_paths"] = allowed
-    task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
-    errs = check_gate(builder.change_dir, "decomposed")
-    assert any("maximum allowed is 24" in e for e in errs)
+    with pytest.raises(Refused, match="maximum allowed is 24"):
+        write_artifact(builder.change_dir, "task", fields={
+            "slice": "system.core", "title": "Fifty", "depends_on": [], "requirement_delta": "none",
+            "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": allowed}, body="Fifty files.")
 
 
 def test_analyzed_still_requires_routing_slices_coverage(tmp_path: Path, repo_root: Path):
@@ -705,14 +716,17 @@ def test_docs_route_rejects_src_allowed_paths(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-033", title="Docs forbids src", route="docs")
-        .step_through_decompose()
+        .step_intake().step_analyze().step_specify()
     )
-    task_file = builder.change_dir / "tasks" / "TASK-001.md"
-    meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-    meta["allowed_paths"] = ["src/core.py"]
-    task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
-    errs = validate_change_package(builder.change_dir)
-    assert any("src/**" in e or "outside the phase contract" in e for e in errs)
+    # 3.4 П10 (section 2.9): what the route writes is checked when the Writer writes the task.
+    import pytest
+    from deltafuse.core.writer import Refused, write_artifact
+
+    with pytest.raises(Refused) as refused:
+        write_artifact(builder.change_dir, "task", fields={
+            "slice": "system.core", "title": "Docs", "depends_on": [], "requirement_delta": "none",
+            "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": ["src/core.py"]}, body="Docs.")
+    assert "src/**" in str(refused.value) or "outside the phase contract" in str(refused.value)
 
 
 def test_docs_route_implemented_without_product_regression(tmp_path: Path, repo_root: Path):
@@ -990,6 +1004,13 @@ def test_a_v2_status_is_refused_by_the_schema_while_prose_may_say_targeting(tmp_
     slice_file = next((builder.change_dir / "slices").glob("*.md"))
     text = slice_file.read_text(encoding="utf-8")
     slice_file.write_text(text + "\nThis slice is targeting the public API.\n", encoding="utf-8")
+    builder.vouch_written()
     assert not any("targeting" in e for e in validate_change_package(builder.change_dir))
+    # 3.4 П10: a status is no field of a slice - the Writer refuses it, and a hand-set one is a hand edit.
     slice_file.write_text(text.replace("---\n", "---\nstatus: targeting\n", 1), encoding="utf-8")
-    assert any("'status' was unexpected" in e for e in validate_change_package(builder.change_dir))
+    assert any("was written by hand" in e for e in validate_change_package(builder.change_dir))
+    import pytest
+    from deltafuse.core.writer import Refused, write_artifact
+
+    with pytest.raises(Refused, match="'status' is not a field"):
+        write_artifact(builder.change_dir, "slice", identity=slice_file.stem, fields={"status": "targeting"})

@@ -118,12 +118,15 @@ def test_next_specify_close_when_slices_specified(tmp_path: Path, repo_root: Pat
     """Every slice's Specify recorded (its `done` bit - a status set by hand in the slice file is no
     bit), and no spec delta: the machine checks name it."""
     builder = _analyzed(tmp_path, repo_root, "CHG-074", "Specify close")
+    slice_file = builder.change_dir / "slices" / "system.core.md"
+    written = slice_file.read_bytes()
     _set_slice_status(builder.change_dir, "system.core", "specified")
     data, _ = next_payload(tmp_path)
-    # 3.4 П9: a slice holds no status; one set by hand is a schema error and records nothing.
+    # 3.4 П9: a slice holds no status; one set by hand records nothing. 3.4 П10: a hand edit of a slice
+    # past Analyze, the human's to undo.
     assert data["requirement"]["id"] == "open.package"
-    assert any("'status' was unexpected" in e for e in data["errors"]), data["errors"]
-    _set_slice_status(builder.change_dir, "system.core", None)
+    assert "system.core.md was written by hand" in data["instruction"], data
+    slice_file.write_bytes(written)  # the human restores the file the Writer wrote
     data, _ = next_payload(tmp_path)
     assert data["requirement"]["id"] == "specified.slice"
     builder.done_bit("specify", "system.core")

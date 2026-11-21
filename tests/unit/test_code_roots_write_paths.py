@@ -60,12 +60,12 @@ def _write_task(builder: MockChangeBuilder) -> None:
     tasks = builder.change_dir / "tasks"
     tasks.mkdir(parents=True, exist_ok=True)
     (tasks / "TASK-001.md").write_text(
-        "---\nid: TASK-001\nchange: CHG-190\nslice: system.core\nkind: feature\nstatus: pending\n"
+        "---\nid: TASK-001\nchange: CHG-190\nslice: system.core\ntitle: Module task\n"
         "depends_on: []\nrequirement_delta: changes\nspec_refs: [docs/spec/core.md#REQ-01]\n"
-        f"design_ref: null\nallowed_paths: {MODULE_TASK['allowed_paths']}\nforbidden_paths: []\n"
-        "context_budget: {max_tokens: 16000, max_files: 24}\n---\n\n# TASK-001\n",
+        f"allowed_paths: {MODULE_TASK['allowed_paths']}\n---\n\n# TASK-001\n",
         encoding="utf-8",
     )
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
 
 
 def test_task_envelope_takes_the_configured_roots(tmp_path: Path, repo_root: Path):
@@ -122,7 +122,8 @@ def test_the_module_change_passes_decomposed(tmp_path: Path, repo_root: Path):
     builder = _module_product(tmp_path, repo_root, None)
     _write_task(builder)
     without = check_gate(builder.change_dir, "decomposed")
-    assert all(any(r in e for e in without) for r in REFUSALS), without
+    # 3.4 П10: the phase contract of a task's paths is the Writer's check (at write); the gate keeps the bounds.
+    assert all(any(r in e for e in without) for r in REFUSALS[1:]), without
 
     _set_code_roots(tmp_path, ["svc/src/**"])
     with_roots = check_gate(builder.change_dir, "decomposed")

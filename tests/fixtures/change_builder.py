@@ -124,6 +124,7 @@ class MockChangeBuilder:
         current = gates.fold(self.change_dir).current
         if current != gate:
             raise AssertionError(f"fixture bug: the Core records {current!r} next, not {gate!r}")
+        self.vouch_written()  # the fixture's files, as the Writer would have recorded them
         act: dict[str, Any] = {"gate": gate, "held": [r.id for r in gates.TABLE[gate]]}
         if gate == "intake":
             data = yaml.safe_load((self.change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
@@ -173,7 +174,13 @@ class MockChangeBuilder:
         if self.route != "code":
             change_yaml["route"] = self.route
         (self.change_dir / "change.yaml").write_text(yaml.safe_dump(change_yaml, sort_keys=False), encoding="utf-8")
-        self.vouch("request", "request.md")
+        self.vouch_written()
+        return self
+
+    def vouch_written(self) -> MockChangeBuilder:
+        """A `write` record, as the Writer appends it, for every file of a Worker kind the fixture wrote since
+        the last one (3.4 П10: `open.package` is "the bytes are the last record's")."""
+        vouch_written(self.change_dir)
         return self
 
     def vouch(self, kind: str, *rels: str) -> MockChangeBuilder:
@@ -219,6 +226,7 @@ class MockChangeBuilder:
             cid: {"slice": routing_claims[cid]["primary_capability"], "tasks": [],
                   "spec_refs": ["docs/spec/core.md#REQ-01"], "evidence": {}} for cid in claims}}
         (self.change_dir / "coverage.yaml").write_text(yaml.safe_dump(cov), encoding="utf-8")
+        self.vouch_written()  # as the Writer records them (3.4 П10)
         # Intake closes before Analyze; a second analyze pass is not a second intake.
         if not self._held("intake"):
             self.done_bit("intake")
@@ -246,6 +254,7 @@ class MockChangeBuilder:
 
     def specify_slices(self) -> MockChangeBuilder:
         """Each slice's Specify done (the bits `specified.slice` asks for)."""
+        self.vouch_written()
         for slice_file in sorted((self.change_dir / "slices").glob("*.md")):
             self.done_bit("specify", slice_file.stem)
         return self
@@ -297,6 +306,8 @@ class MockChangeBuilder:
                 cov["claims"]["CR-001"]["tasks"] = task_ids
             cov_file.write_text(yaml.safe_dump(cov), encoding="utf-8")
 
+        self.vouch_written()  # as the Writer records them (3.4 П10)
+
         # Walk the gates the Core records on the way: analyzed first if Analyze is still open, then
         # specified - for a bugfix with the specification unchanged, recorded `skipped` - and Decompose.
         change = yaml.safe_load((self.change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
@@ -324,6 +335,7 @@ class MockChangeBuilder:
             meta, body = parse_frontmatter(task_file.read_text(encoding="utf-8"))
             meta["requirement_delta"] = "none"
             task_file.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
+            self.vouch_written()
             write_v4(self.change_dir, "red", task_id, {
                 "result": "already-green", "red": "already-green", "summary": "The oracle passes on unchanged code",
                 "changed_paths": [f"tests/test_{task_id.lower()}.py"],
@@ -550,6 +562,22 @@ def record_green_attempt(change_dir: Path, task_id: str = "TASK-001") -> Path:
                   "cases": [{"id": red_test_id(task_id), "red": "assertion", "type": "AssertionError"}]},
     })
     return change_dir / "evidence" / "green" / f"{task_id}.yaml"
+
+
+def vouch_written(change_dir: Path) -> None:
+    """The `write` records the Writer would have appended for the files of Worker kinds a test wrote by hand,
+    as they are now (3.4 П10)."""
+    import yaml as _yaml
+
+    from deltafuse.core import receipts
+    from deltafuse.core.fsm import find_repo_root, hand_edited
+
+    change_dir = Path(change_dir)
+    root = find_repo_root(change_dir)
+    change_id = (_yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8")) or {})["id"]
+    for tail, kind, _ in hand_edited(change_dir, root):
+        record(change_dir, change_id, "write", {"artifact": kind, "id": kind, "operation": "create", "fields": []},
+               {receipts.rel_to(root, change_dir / tail): receipts.file_digest(change_dir / tail)})
 
 
 def flat_records(change_dir: Path) -> list[dict[str, Any]]:

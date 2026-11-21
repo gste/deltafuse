@@ -93,17 +93,18 @@ def test_done_leaves_the_workers_cyrillic_slice_as_written(tmp_path: Path, repo_
 
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-082", title="Unicode").step_intake().step_analyze()
-    builder._core_advance("analyzed")
     slice_file = builder.change_dir / "slices" / "system.core.md"
     slice_file.write_text(
         slice_file.read_text(encoding="utf-8").replace("# system.core", "# Открытие вклада"),
         encoding="utf-8",
     )
+    builder._core_advance("analyzed")  # the slice as the Writer wrote it in Analyze (3.4 П10)
     before = slice_file.read_bytes()
     (builder.change_dir / "spec-delta.md").write_text(
         "---\nchange: CHG-082\n---\n\n## system.core\n\nD.\n",
         encoding="utf-8",
     )
+    builder.vouch_written()
     data, _ = done(builder.change_dir)
     assert data["recorded"] == ["done specify system.core"]
     assert slice_file.read_bytes() == before and "# Открытие вклада" in slice_file.read_text(encoding="utf-8")

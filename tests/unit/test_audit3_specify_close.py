@@ -44,6 +44,7 @@ def test_next_close_pass_proposes_and_names_next_not_advance(tmp_path: Path, rep
         "---\n\n## system.core\n\nDelta.\n",
         encoding="utf-8",
     )
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
     assert main(["next", str(builder.change_dir), "--json"]) == 1
     data = json.loads(capsys.readouterr()[0])
     assert data["requirement"] == {"id": "specified.verdict", "owner": "human", "unit": None}

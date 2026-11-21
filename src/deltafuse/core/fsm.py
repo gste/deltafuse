@@ -2,35 +2,16 @@
 
 from __future__ import annotations
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 import re
 import yaml
-from deltafuse.core.frontmatter import parse_frontmatter, yaml_error_hint
-from deltafuse.core.context import (
-    validate_context_budget,
-    validate_task_context_budget,
-    product_task_budget,
-    validate_paths_against_globs,
-    path_is_listed,
-    task_write_globs,
-    load_change_route,
-    is_product_code_path,
-    code_write_globs,
-)
-from deltafuse.core.graph import topological_sort, DependencyCycleError
-from deltafuse.core.analyze import uncovered_primary_capabilities, unrouted_name_family_errors
+from deltafuse.core.frontmatter import parse_frontmatter
+from deltafuse.core.context import load_change_route
 from deltafuse.core.integrity import (
-    validate_coverage_completeness,
-    draft_spec_files,
     validate_spec_ref,
-    validate_decision_ref,
-    find_unresolved_decisions_for_change,
-    find_unrecorded_terminal_decisions_for_change,
     load_capability_catalog,
-    spec_ref_is_under_docs_spec,
     validate_catalog_capability_specs,
 )
-from deltafuse.core.receipts import TERMINAL_STATUSES
 from deltafuse.core.schemas import SchemaRegistry
 
 def find_repo_root(start_path: Path) -> Path:
@@ -96,210 +77,108 @@ def validate_change_package(
     change_dir: Path | str,
     registry: SchemaRegistry | None = None,
 ) -> list[str]:
-    return _validate_package(change_dir, registry)[0]
+    """What `open.package` holds against a Change (3.4 П10, section 2.9); ``registry`` is not read."""
+    return package_errors(change_dir)
 
 
-def _validate_package(
-    change_dir: Path | str, registry: SchemaRegistry | None, *, judge_runs: bool = True
-) -> tuple[list[str], tuple[str, list[str]] | None]:
-    """The package's errors, and its route as load_change_route read it (None when the
-    package was refused before the route was read).
-
-    ``judge_runs=False`` (the gate table, core/gates.py) leaves out what a run's record says about
-    the run - its result, exit code, tests, suite and tree: the requirements that own those facts
-    (`declared.red`, `implemented.green`, the `.suite` and `.baseline` rows) judge them in their own
-    order."""
-    if registry is None:
-        registry = SchemaRegistry()
-
+def package_errors(change_dir: Path | str, rows: list[dict[str, Any]] | None = None) -> list[str]:
+    """`open.package` (3.4 П10, section 2.9): the files of the Worker's kinds are the bytes the Change's last
+    record naming them vouches for - their shape and links were checked when the Writer wrote them; the
+    evidence records are the Core's and are judged as they are."""
     change_path = Path(change_dir).resolve()
-    errors: list[str] = []
-
     if not change_path.is_dir():
-        return [f"Change package directory not found: {change_path}"], None
-
-    # DF3-008: fail-closed contract version and legacy-vocabulary checks.
-    version_errors = _contract_version_errors(change_path)
-    if version_errors:
-        return version_errors, None
-
+        return [f"Change package directory not found: {change_path}"]
+    errors = _contract_version_errors(change_path)
+    if errors:
+        return errors
     repo_root = find_repo_root(change_path)
-    spec_dir_exists = (repo_root / "docs" / "spec").is_dir()
-    draft_specs = draft_spec_files(repo_root)
-
-    def spec_ref_errors(label: str, srefs: Any, *, delta: bool = False) -> Iterator[str]:
-        """The spec_refs (or a spec delta's added/modified) that do not resolve."""
-        if not spec_dir_exists:
-            yield f"{label}: Specification root directory 'docs/spec' not found"
-            return
-        for sref in srefs:
-            if delta and not isinstance(sref, str):
-                yield f"{label}: added/modified entries must be strings"
-            elif delta and not spec_ref_is_under_docs_spec(sref, repo_root):
-                yield f"{label}: '{sref}' must resolve under docs/spec/"
-            elif s_err := validate_spec_ref(sref, repo_root, drafts=draft_specs):
-                yield f"{label}: {s_err}"
-
-    change_id: str | None = None
-
-    # 1. Validate change.yaml
-    change_file = change_path / "change.yaml"
-    if not change_file.is_file():
+    if not (change_path / "change.yaml").is_file():
         errors.append("Missing required change.yaml in Change directory")
-    else:
-        try:
-            change_data = yaml.safe_load(change_file.read_text(encoding="utf-8"))
-            errs = registry.validate("change", change_data)
-            errors.extend(f"change.yaml: {e}" for e in errs)
-            if isinstance(change_data, dict):
-                change_id = change_data.get("id")
-
-        except Exception as ex:
-            errors.append(f"change.yaml parsing error: {ex}{yaml_error_hint(ex)}")
-
-    route, route_errs = loaded_route = load_change_route(change_path)
-    errors.extend(route_errs)
-
-    # 1b. Validate request.md presence (P7.5)
-    request_file = change_path / "request.md"
-    if not request_file.is_file():
+    if not (change_path / "request.md").is_file():
         errors.append("Missing required request.md in Change directory")
+    errors.extend(load_change_route(change_path)[1])
+    errors.extend(hand_edited_errors(change_path, repo_root, rows))
+    errors.extend(_evidence_errors(change_path, repo_root))
+    return errors
 
-    # 2. Validate routing.yaml if present
-    routing_file = change_path / "routing.yaml"
-    if routing_file.is_file():
-        try:
-            routing_data = yaml.safe_load(routing_file.read_text(encoding="utf-8"))
-            errs = registry.validate("routing", routing_data)
-            errors.extend(f"routing.yaml: {e}" for e in errs)
-            if any("claims" in e for e in errs):
-                errors.append(
-                    "routing.yaml: "
-                    + registry.shape_hint("routing", ("claims", "*"), noun="keys for each claim")
-                )
-        except Exception as ex:
-            errors.append(f"routing.yaml parsing error: {ex}{yaml_error_hint(ex)}")
 
-    # 3. Validate coverage.yaml if present
-    coverage_file = change_path / "coverage.yaml"
-    if coverage_file.is_file():
-        try:
-            cov_data = yaml.safe_load(coverage_file.read_text(encoding="utf-8"))
-            errs = registry.validate("coverage", cov_data)
-            errors.extend(f"coverage.yaml: {e}" for e in errs)
+def hand_edited_errors(change_path: Path, repo_root: Path, rows: list[dict[str, Any]] | None = None) -> list[str]:
+    """`hand_edited` as messages."""
+    rel_dir = _rel_dir(repo_root, change_path)
+    return [hand_edit_message(rel_dir, tail, kind, why) for tail, kind, why in hand_edited(change_path, repo_root, rows)]
 
-            req_file = change_path / "request.md"
-            if req_file.is_file():
-                from deltafuse.core.model import request_claims
 
-                req_claims = request_claims(change_path)
-                cov_errs = validate_coverage_completeness(req_claims, cov_data)
-                errors.extend(f"coverage.yaml: {e}" for e in cov_errs)
-        except Exception as ex:
-            errors.append(f"coverage.yaml error: {ex}{yaml_error_hint(ex)}")
+def _rel_dir(repo_root: Path, change_path: Path) -> str:
+    from deltafuse.core import receipts
 
-    # 4. Validate slices/
-    slices_dir = change_path / "slices"
-    if slices_dir.is_dir():
-        for slice_file in slices_dir.glob("*.md"):
-            try:
-                meta, _ = parse_frontmatter(slice_file.read_text(encoding="utf-8"))
-                errs = registry.validate("slice", meta)
-                errors.extend(f"{slice_file.name}: {e}" for e in errs)
-                if errs:
-                    errors.append(f"{slice_file.name}: {registry.shape_hint('slice')}")
+    return receipts.rel_to(repo_root, change_path)
 
-                # Check spec_refs anchors (N10)
-                if isinstance(meta, dict):
-                    srefs = meta.get("spec_refs", [])
-                    if srefs:
-                        errors.extend(spec_ref_errors(slice_file.name, srefs))
-            except Exception as ex:
-                errors.append(f"{slice_file.name} frontmatter error: {ex}")
 
-    # 5. Validate tasks/ and DAG
-    tasks_dir = change_path / "tasks"
+def hand_edit_message(rel_dir: str, tail: str, kind: str, why: str) -> str:
+    return (f"{rel_dir}/{tail} was written by hand ({why}): rewrite it through the Artifact Writer with every "
+            f"field of the kind (`deltafuse artifact write --kind {kind} --change {rel_dir}`), or the human allows "
+            f"the edit (`deltafuse decide <product-root> --allow {rel_dir}/{tail} --note \"<why>\"`)")
+
+
+def hand_edited(change_path: Path, repo_root: Path,
+                rows: list[dict[str, Any]] | None = None) -> list[tuple[str, str, str]]:
+    """(path in the Change, kind, why) of each file of a Worker kind whose bytes are not the ones the Change's
+    last record naming it vouches for (a `write`, or a `decide` for spec-delta.md), nor ones a human's
+    allowance names: written by hand (3.4 П10, section 2.9)."""
+    from deltafuse.core import receipts
+    from deltafuse.core.model import kind_in_change, worker_files
+
+    if rows is None:
+        rows = receipts.records(change_path)
+    rel_dir = receipts.rel_to(repo_root, change_path)
+    # An archived Change's records name the files where it lived (`archive.act.from`).
+    homes = [rel_dir] + [str((r.get("act") or {}).get("from")) for r in rows
+                         if r.get("kind") == "archive" and (r.get("act") or {}).get("from")]
+    allowed: dict[str, set[str]] | None = None
+    found: list[tuple[str, str, str]] = []
+    for path in worker_files(change_path):
+        tail = path.relative_to(change_path).as_posix()
+        digest = receipts.file_digest(path)
+        vouched = None
+        for home in homes:
+            for row in reversed(rows):
+                named = (row.get("paths") or {}).get(f"{home}/{tail}")
+                if isinstance(named, str) and receipts.intact(row):
+                    vouched = named
+                    break
+            if vouched is not None:
+                break
+        if vouched == digest:
+            continue
+        if allowed is None:
+            allowed = {}
+            for row in receipts.product_records(repo_root):
+                if row.get("kind") == "allow":
+                    for rel, d in (row.get("paths") or {}).items():
+                        allowed.setdefault(rel, set()).add(str(d))
+        if digest in allowed.get(f"{rel_dir}/{tail}", set()):
+            continue
+        kind = (kind_in_change(tail) or ("<kind>", ""))[0]
+        why = "no record of the Core names it" if vouched is None else "its bytes are not the ones its last write recorded"
+        found.append((tail, kind, why))
+    return found
+
+
+def _evidence_errors(change_path: Path, repo_root: Path) -> list[str]:
+    """The Core's evidence records of the Change: their schema, stamp, Change, task and phase directory
+    (3.4 П3: what a run proves is judged by the gates' requirements, not here)."""
+    registry = SchemaRegistry()
+    errors: list[str] = []
+    change_id = _change_id_of(change_path)
     existing_task_ids: set[str] = set()
-    if tasks_dir.is_dir():
-        task_graph: dict[str, list[str]] = {}
-        for task_file in tasks_dir.glob("*.md"):
-            try:
-                meta, _ = parse_frontmatter(task_file.read_text(encoding="utf-8"))
-                errs = registry.validate("task", meta)
-                errors.extend(f"{task_file.name}: {e}" for e in errs)
-                if errs:
-                    errors.append(f"{task_file.name}: {registry.shape_hint('task')}")
-                if isinstance(meta, dict):
-                    task_id = meta.get("id")
-                    if task_id:
-                        existing_task_ids.add(task_id)
-                        task_graph[task_id] = meta.get("depends_on", [])
-                    existing_task_ids.add(task_file.stem)
-
-                    # Validate spec_refs anchors (P4 / T7, N10)
-                    srefs = meta.get("spec_refs", [])
-                    if srefs:
-                        errors.extend(spec_ref_errors(task_file.name, srefs))
-
-                    allowed = meta.get("allowed_paths") or []
-                    if not isinstance(allowed, list):
-                        allowed = []
-                    errors.extend(
-                        f"{task_file.name}: {e}"
-                        for e in validate_paths_against_globs(
-                            [p for p in allowed if isinstance(p, str)],
-                            task_write_globs(route, repo_root),
-                            label="allowed_paths",
-                        )
-                    )
-                    if route in {"docs", "ops"}:
-                        for apath in allowed:
-                            if isinstance(apath, str) and is_product_code_path(apath, repo_root):
-                                errors.append(
-                                    f"{task_file.name}: {route} route must not list "
-                                    f"{' or '.join(code_write_globs(repo_root))} in allowed_paths "
-                                    f"('{apath}')"
-                                )
-                    # The product's ceiling (audit 2026-11-16, df-evidence #11; 3.4 П10: a task holds no
-                    # budget of its own).
-                    b_errs = validate_task_context_budget(
-                        product_task_budget(repo_root),
-                        srefs if isinstance(srefs, list) else [],
-                        allowed,
-                        repo_root,
-                    )
-                    errors.extend(f"{task_file.name}: {be}" for be in b_errs)
-            except Exception as ex:
-                errors.append(f"{task_file.name} frontmatter error: {ex}")
-
-        if task_graph:
-            try:
-                topological_sort(task_graph)
-            except DependencyCycleError as cyc:
-                errors.append(f"Task DAG cycle error: {cyc}")
-
-    # 6. Validate spec-delta.md if present
-    spec_delta_file = change_path / "spec-delta.md"
-    if spec_delta_file.is_file():
-        try:
-            meta, _ = parse_frontmatter(spec_delta_file.read_text(encoding="utf-8"))
-            errs = registry.validate("spec-delta", meta)
-            errors.extend(f"spec-delta.md: {e}" for e in errs)
-            if errs:
-                errors.append(f"spec-delta.md: {registry.shape_hint('spec-delta')}")
-        except Exception as ex:
-            errors.append(f"spec-delta.md frontmatter error: {ex}")
-            errors.append(
-                "spec-delta.md: the file starts with a '---' line, then the frontmatter, "
-                f"then '---'; {registry.shape_hint('spec-delta')}"
-            )
-
-    # 7. Validate evidence/ (Semantic Validation - P0 / T1, T2, T4)
+    for task_file, meta in _frontmatters(change_path / "tasks"):
+        existing_task_ids.add(task_file.stem)
+        if isinstance(meta.get("id"), str):
+            existing_task_ids.add(meta["id"])
     evidence_dir = change_path / "evidence"
     if evidence_dir.is_dir():
         from deltafuse.core.evidence import evidence_stamp_error
 
-        current: str | None = None  # the tree's revision, computed once
         for ev_file in evidence_dir.rglob("*.yaml"):
             rel_ev = ev_file.relative_to(change_path)
             try:
@@ -318,8 +197,6 @@ def _validate_package(
                 parent_phase_dir = rel_path.parts[0] if len(rel_path.parts) > 1 else None
 
                 phase = ev_data.get("phase")
-                result = ev_data.get("result")
-                exit_code = ev_data.get("exit_code")
                 ev_task = ev_data.get("task")
                 ev_change = ev_data.get("change")
 
@@ -348,7 +225,13 @@ def _validate_package(
             except Exception as ex:
                 errors.append(f"{rel_ev} parsing error: {ex}")
 
-    return errors, loaded_route
+    return errors
+
+
+def _change_id_of(change_path: Path) -> str | None:
+    data = _load_mapping(change_path / "change.yaml")
+    cid = (data or {}).get("id")
+    return cid if isinstance(cid, str) else None
 
 
 def red_v4_errors(record: dict[str, Any], route: str = "code") -> list[str]:
@@ -880,47 +763,6 @@ def check_gate(
     return table_gate(change_dir, gate, human=human)
 
 
-def _hand_written_causes(change_path: Path, errors: list[str]) -> list[str]:
-    """Name the cause once when a hand-written file is what the schema errors are about.
-
-    glm-4.7-flash wrote routing, slices and `change.yaml` by hand: the leash refused them, but
-    the files stayed, and every later gate answered with their schema errors (39 x 3
-    `[deltas -> N] is a required property`, 34 for routing.yaml). A Worker patching those
-    one at a time never learned the file should not exist in that form.
-    """
-    from deltafuse.core.leash import hand_written_errors, structural_kind
-    from deltafuse.core.receipts import vouched as vouched_digests
-
-    try:
-        root = find_repo_root(change_path)
-        vouched = vouched_digests(root)
-        rel_dir = change_path.resolve().relative_to(root.resolve()).as_posix()
-    except (OSError, ValueError):
-        return []
-    notes: list[str] = []
-    from deltafuse.core.model import worker_files
-
-    for path in worker_files(change_path):
-        if path.name == "change.yaml":
-            continue  # its own note below
-        if not path.is_file() or not any(path.name in err for err in errors):
-            continue
-        rel = f"{rel_dir}/{path.relative_to(change_path).as_posix()}"
-        kind = structural_kind(rel)
-        if kind and hand_written_errors(root, rel, head=None, vouched=vouched):
-            notes.append(
-                f"{path.name} was written by hand, not through the Artifact Writer, so the errors "
-                f"about it below are the file's, not yours to patch one by one: delete it and "
-                f"recreate it with `deltafuse artifact write --kind {kind} --change {rel_dir}`"
-            )
-    if sum(1 for err in errors if err.startswith("change.yaml:")) >= 3:
-        notes.append(
-            "change.yaml has several schema errors: its fields are written with "
-            f"`deltafuse artifact write --kind change --change {rel_dir}`, not edited by hand"
-        )
-    return notes
-
-
 _PROPOSE = (
     "specify it - `deltafuse next` names each slice's Specify - and wait for the human's "
     "`deltafuse decide <change-dir> --spec`"
@@ -1000,6 +842,22 @@ def _unaccepted_spec_tree_errors(
     ]
 
 
+def _allowed_since(repo_root: Path, since: str) -> set[str]:
+    """Specification files an intact allowance of the human recorded at or after ``since`` with the bytes
+    they hold now."""
+    from deltafuse.core import receipts
+    from deltafuse.core.spec_acceptance import is_anchor_file
+
+    out: set[str] = set()
+    for row in receipts.product_records(repo_root):
+        if row.get("kind") != "allow" or str(row.get("ts") or "") < since:
+            continue
+        for rel, digest in (row.get("paths") or {}).items():
+            if is_anchor_file(rel) and receipts.file_digest(repo_root / rel) == digest:
+                out.add(rel)
+    return out
+
+
 def _accepted_text_errors(gate: str, repo_root: Path, verdict: dict[str, Any], change_path: Path,
                           diff: dict[str, str] | None) -> list[str]:
     """What the human accepted is still what the disk says (owner decision R3, FL-13; 3.4 П10).
@@ -1025,6 +883,9 @@ def _accepted_text_errors(gate: str, repo_root: Path, verdict: dict[str, Any], c
     moved = changed_sections(repo_root, sections)
     now = diff or {}
     moved += [ref for ref in sorted(set(now) | set(accepted)) if now.get(ref) != accepted.get(ref) and ref not in moved]
+    # A specification file the human allowed after the verdict, as it is now, is the human's word on it.
+    allowed = _allowed_since(repo_root, str(verdict.get("ts") or ""))
+    moved = [ref for ref in moved if ref.split("#", 1)[0] not in allowed]
     if not moved:
         return []
     more = f" and {len(moved) - 5} more" if len(moved) > 5 else ""

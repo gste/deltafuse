@@ -145,6 +145,7 @@ def test_superseding_the_last_task_through_the_core_reaches_the_same_halt(tmp_pa
     meta, body = parse_frontmatter(task.read_text(encoding="utf-8"))
     meta["requirement_delta"] = "none"
     task.write_text(f"---\n{yaml.safe_dump(meta, sort_keys=False)}---\n{body}", encoding="utf-8")
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
     write_stamped_evidence(
         change / "evidence" / "red" / "TASK-001.yaml",
         {

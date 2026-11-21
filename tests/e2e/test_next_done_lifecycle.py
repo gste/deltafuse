@@ -30,6 +30,7 @@ def _spec_delta(builder: MockChangeBuilder) -> None:
         "---\n\n## system.core\n\nDetails\n",
         encoding="utf-8",
     )
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
 
 
 def _up_to_specify(tmp_path: Path, repo_root: Path, capsys, change_id: str = "CHG-950") -> MockChangeBuilder:
@@ -53,8 +54,8 @@ def _up_to_specify(tmp_path: Path, repo_root: Path, capsys, change_id: str = "CH
 def test_done_exits_1_on_errors_and_on_a_human_halt_and_records_nothing(tmp_path: Path, repo_root: Path, capsys):
     builder = _up_to_specify(tmp_path, repo_root, capsys, "CHG-951")
     change = builder.change_dir.as_posix()
-    before = len(records(builder.change_dir))
     _spec_delta(builder)
+    before = len(records(builder.change_dir))
     _cli(capsys, "done", change)  # the slice's bit
     code, data = _cli(capsys, "done", change)
     assert code == 1 and data["recorded"] == [] and data["requirement"]["owner"] == "human"

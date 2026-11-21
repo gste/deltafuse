@@ -35,7 +35,7 @@ def _decomposed(tmp_path: Path, repo_root: Path, *, delta: str) -> MockChangeBui
         task.read_text(encoding="utf-8").replace("requirement_delta: changes", f"requirement_delta: {delta}"),
         encoding="utf-8",
     )
-    return builder
+    return builder.vouch_written()  # as the Writer records it (3.4 П10)
 
 
 def _already_green_red(tmp_path: Path, builder: MockChangeBuilder) -> None:

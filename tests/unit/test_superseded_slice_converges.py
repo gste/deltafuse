@@ -34,6 +34,7 @@ def _two_slices(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     ])
     t1 = b.change_dir / "tasks" / "TASK-001.md"
     t1.write_text(t1.read_text(encoding="utf-8").replace("requirement_delta: changes", "requirement_delta: none"), encoding="utf-8")
+    b.vouch_written()  # as the Writer records it (3.4 П10)
     write(tmp_path / "src/limiter.py", "def cooldown():\n    return 0\n\n\ndef burst():\n    return 5\n")
     write(tmp_path / "tests/test_met.py", HEAD + "def test_burst():\n    assert limiter.burst() == 5\n")
     write(tmp_path / "tests/test_limiter.py", HEAD + "def test_cooldown():\n    assert limiter.cooldown() >= 30\n")

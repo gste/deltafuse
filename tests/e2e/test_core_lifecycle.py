@@ -250,6 +250,7 @@ def test_a_bugfix_that_changes_the_spec_goes_through_specify(tmp_path: Path, rep
     spec = tmp_path / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8").replace("Core requirement.", "Core requirement, fixed."),
                     encoding="utf-8")
+    builder.vouch_written()  # the spec delta as the Writer records it
     # 3.4 П10: the Change's difference to the specification is not empty: Specify is not skipped
     # (`specified.needed`).
     assert _done(builder.change_dir) == ["gate analyzed"]

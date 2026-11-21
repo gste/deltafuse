@@ -174,6 +174,16 @@ def test_the_verdict_records_the_difference_and_a_moved_section_stops_the_later_
     assert sorted(act["delta"]) == ["docs/spec/core.md#REQ-02", "docs/spec/core.md#REQ-09"], act
     assert gates.fold(builder.change_dir).held.get("specified") is not None
 
+    # The human's own edit of an accepted file, allowed after the verdict, is the human's word on it; an
+    # edit after the allowance is not.
+    spec.write_text(spec.read_text(encoding="utf-8").replace("It SHALL.", "It SHALL, says the human."),
+                    encoding="utf-8")
+    assert any("changed after the human accepted it" in e for e in check_gate(builder.change_dir, "decomposed"))
+    apply_decision(tmp_path, allow=["docs/spec/core.md"], note="the human's own wording")
+    assert not any("changed after the human accepted it" in e for e in check_gate(builder.change_dir, "decomposed"))
+    spec.write_text(spec.read_text(encoding="utf-8") + "\nOne more line.\n", encoding="utf-8")
+    assert any("changed after the human accepted it" in e for e in check_gate(builder.change_dir, "decomposed"))
+
 
 def test_a_bugfix_skips_specify_on_an_empty_difference_only(tmp_path: Path, repo_root: Path):
     builder = _analyzed(tmp_path, repo_root, intent="bugfix")

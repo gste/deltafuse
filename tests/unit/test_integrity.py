@@ -1,7 +1,6 @@
 from pathlib import Path
 from deltafuse.core.integrity import (
     find_spec_anchors,
-    validate_coverage_completeness,
     validate_spec_ref,
     validate_decision_ref,
 )
@@ -16,30 +15,6 @@ def test_find_spec_anchors(tmp_path: Path):
     assert "REQ-AUTH-02" in anchors
     assert "SC-LOGIN-01" in anchors
     assert "POL-SEC-01" in anchors
-
-def test_validate_coverage_completeness_valid():
-    request_claims = ["CR-001", "CR-002"]
-    coverage_data = {
-        "claims": {
-            "CR-001": {"slice": "system.core", "tasks": ["TASK-001"]},
-            "CR-002": {"slice": "system.core", "tasks": ["TASK-002"]}
-        }
-    }
-    errors = validate_coverage_completeness(request_claims, coverage_data)
-    assert errors == []
-
-def test_validate_coverage_completeness_missing_and_orphan():
-    request_claims = ["CR-001", "CR-002"]
-    coverage_data = {
-        "claims": {
-            "CR-001": {"slice": "system.core", "tasks": ["TASK-001"]},
-            "CR-999": {"slice": "SLICE-02", "tasks": ["TASK-003"]}
-        }
-    }
-    errors = validate_coverage_completeness(request_claims, coverage_data)
-    assert any("CR-002" in e and "not mapped" in e for e in errors)
-    assert any("CR-999" in e and "orphan" in e for e in errors)
-
 
 def test_validate_spec_ref_success(tmp_path: Path):
     spec = tmp_path / "docs" / "spec" / "core.md"

@@ -329,10 +329,10 @@ def test_next_task_ahead_of_its_change_is_declared_not_verified(tmp_path: Path, 
     builder = _decomposed(tmp_path, repo_root, "CHG-042")
     _set_task_status(builder, "implemented")
     data, _ = _next(tmp_path)
-    # 3.4 П9: a task holds no status - one written by hand is the package's schema error, and moves
-    # the task nowhere: Declare is still the step.
+    # 3.4 П9: a task holds no status - one written by hand moves the task nowhere: Declare is still the
+    # step. 3.4 П10: the edit of a task past Decompose is a hand edit the human undoes.
     assert data["skill"] == "declare" and data["requirement"]["id"] == "open.package"
-    assert any("'status' was unexpected" in e for e in data["errors"]), data["errors"]
+    assert data["halt"]["kind"] == "blocked" and "TASK-001.md was written by hand" in data["instruction"], data
 
 
 def test_next_implemented_tasks_close_the_implemented_gate_before_verify(

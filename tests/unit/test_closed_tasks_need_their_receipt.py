@@ -63,13 +63,13 @@ def test_a_task_closed_by_hand_stops_the_gates_and_the_queue(tmp_path: Path, rep
     _hand_set(change / "tasks" / "TASK-002.md", status=closed)
 
     builder.step_declare("TASK-001")
-    # 3.4 П9: a task holds no status - one written by hand is a schema error of the package, so it
-    # closes nothing: `next` names the broken task file before any step, and every gate refuses.
+    # 3.4 П9: a task holds no status - one written by hand closes nothing. 3.4 П10: it is a hand edit of a
+    # task past Decompose, the human's to undo: `next` names it before any step, and every gate refuses.
     answer = next_payload(tmp_path)[0]
-    assert answer["requirement"]["id"] == "open.package"
-    assert any("TASK-002" in e and "status" in e for e in answer["errors"]), answer["errors"]
+    assert answer["requirement"]["id"] == "open.package" and answer["halt"]["kind"] == "blocked"
+    assert "TASK-002.md was written by hand" in answer["instruction"], answer
     errors = check_gate(change, "declared")
-    assert any("TASK-002" in e and "status" in e for e in errors), errors
+    assert any("TASK-002.md was written by hand" in e for e in errors), errors
     data, _ = done(change)  # `done` records nothing over the broken package
     assert data["recorded"] == [] and fold(change).last_gate == "decomposed"
 
@@ -85,6 +85,7 @@ def test_superseded_by_hand_over_a_real_already_green_red_is_still_not_the_cores
     builder = _decomposed(tmp_path, repo_root, "CHG-751")
     change = builder.change_dir
     _hand_set(change / "tasks" / "TASK-002.md", requirement_delta="none")
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
     _already_green_red(builder, "TASK-002")
     builder.step_declare("TASK-001")
     assert check_gate(change, "declared") == []
@@ -98,6 +99,7 @@ def test_a_superseded_task_whose_red_is_no_longer_already_green_is_refused(tmp_p
     builder = _decomposed(tmp_path, repo_root, "CHG-752")
     change = builder.change_dir
     _hand_set(change / "tasks" / "TASK-002.md", requirement_delta="none")
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
     _already_green_red(builder, "TASK-002")  # superseded by the fact (3.4 П9), nothing is set
     builder.step_declare("TASK-001")
     assert check_gate(change, "declared") == []

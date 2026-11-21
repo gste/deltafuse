@@ -54,11 +54,12 @@ def _drop_status(change_dir: Path) -> None:
 
 
 def _refused_for_the_status(change_dir: Path) -> None:
-    """3.4 П9: change.yaml holds no status; one written by hand is a schema error of the package
-    (`open.package`), and `done` records nothing over it."""
+    """3.4 П9: change.yaml holds no status; 3.4 П10: one written by hand is a hand edit of the package
+    (`open.package`: its bytes are not the ones its last write recorded), and `done` records nothing over it."""
     data, code = done(change_dir)
     assert code == 1 and data["recorded"] == [] and data["requirement"]["id"] == "open.package"
-    assert any("'status' was unexpected" in e for e in data["errors"]), data["errors"]
+    said = [*data["errors"], data.get("instruction") or ""]  # past its step, the human's halt says it
+    assert any("change.yaml was written by hand" in e for e in said), data
 
 
 def _gates(change_dir: Path) -> list[str]:
@@ -97,7 +98,12 @@ def test_a_hand_edited_status_moves_nothing(tmp_path: Path, repo_root: Path):
 
     # The Worker hand-edits its own progress: no record backs this status.
     _write_status(builder.change_dir, "implemented")
-    # `next` reads the Change's position from its records, not from change.yaml.
+    # `next` reads the Change's position from its records, not from change.yaml; the edit of a file whose
+    # step is closed (3.4 П10) is the human's to undo.
+    data = next_payload(tmp_path)[0]
+    assert data["gate"] == "specified" and data["halt"]["kind"] == "blocked", data
+    assert "change.yaml was written by hand" in data["instruction"]
+    _drop_status(builder.change_dir)
     data = next_payload(tmp_path)[0]
     assert data["halt"] is None and data["gate"] == "specified"
 
@@ -123,9 +129,10 @@ def test_a_hand_set_status_without_records_is_at_intake(tmp_path: Path, repo_roo
 
     assert fold(builder.change_dir).current == "intake"
     assert next_payload(builder.change_dir)[0]["gate"] == "intake"
-    assert any("'status' was unexpected" in e for e in check_gate(builder.change_dir, "intake"))
+    assert any("change.yaml was written by hand" in e for e in check_gate(builder.change_dir, "intake"))
     _refused_for_the_status(builder.change_dir)
     _drop_status(builder.change_dir)
+    builder.vouch_written()  # the journal is gone: the Writer's records of the files, again
     assert check_gate(builder.change_dir, "intake") == []
     data, _ = done(builder.change_dir)
     assert data["recorded"][:2] == ["done intake", "gate intake"]

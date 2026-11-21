@@ -16,7 +16,7 @@ checks, its refusal and the form `next` hands out.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -612,24 +612,19 @@ def owner_step_problems(kind: str, held: dict[str, Any], rel: str, old: dict[str
 
 
 def _spec_ref_problems(path: str, refs: Any, change_dir: Path, root: Path) -> list[Problem]:
-    """A specification file a slice or task cites exists, or a draft capability promises it (`deltafuse
-    capability propose`: Specify writes it later)."""
-    from deltafuse.core.integrity import draft_spec_files
+    """A specification file a slice or task cites exists with the anchor it names, or a draft capability
+    promises it (`deltafuse capability propose`: Specify writes it later). 3.4 П10 (section 2.9): checked at
+    write, no longer at every gate."""
+    from deltafuse.core.integrity import draft_spec_files, validate_spec_ref
 
     out: list[Problem] = []
-    drafts: frozenset[str] | None = None
+    drafts = draft_spec_files(root)
     for i, ref in enumerate(refs if isinstance(refs, list) else []):
         if not isinstance(ref, str) or not ref.split("#", 1)[0].strip():
             continue
-        file = ref.split("#", 1)[0].strip()
-        if (root / file).is_file():
-            continue
-        if drafts is None:
-            drafts = draft_spec_files(root)
-        if file in drafts:
-            continue
-        out.append(Problem(f"{path}/{i}", f"'{file}' does not exist and is not a specification file a draft "
-                                          "capability promises"))
+        problem = validate_spec_ref(ref.strip(), root, drafts=drafts)
+        if problem is not None:
+            out.append(Problem(f"{path}/{i}", problem))
     return out
 
 
@@ -729,14 +724,43 @@ def reference_problems(kind: str, change_dir: Path, root: Path, ident: str | Non
                                    f"Change adds or modifies; none of {', '.join(refs) or 'its spec_refs'} is - "
                                    f"the Change's: {_valid(shown)}; a task that guards what stands is `none`",
                                    "invalid_payload"))
-        from deltafuse.core.layout import product_path_error
+        out += _task_path_problems(change_dir, root, meta)
+    return out
 
-        for name in ("allowed_paths",):
-            for i, raw in enumerate(meta.get(name) or []):
-                problem = product_path_error(raw) if isinstance(raw, str) else "not a path"
-                if problem is not None:
-                    out.append(Problem(f"/{name}/{i}", f"{problem}. Name each path relative to the product root, "
-                                                       "with '/' and without '..'", "invalid_payload"))
+
+def _task_path_problems(change_dir: Path, root: Path, meta: dict[str, Any]) -> list[Problem]:
+    """A task's paths: product-relative, what its Change's route writes, within the product's context budget
+    (3.4 П10, section 2.9: checked at write, no longer at every gate)."""
+    from deltafuse.core.context import (
+        code_write_globs,
+        is_product_code_path,
+        load_change_route,
+        product_task_budget,
+        task_write_globs,
+        validate_paths_against_globs,
+        validate_task_context_budget,
+    )
+    from deltafuse.core.layout import product_path_error
+
+    out: list[Problem] = []
+    allowed = [p for p in meta.get("allowed_paths") or [] if isinstance(p, str)]
+    for i, raw in enumerate(meta.get("allowed_paths") or []):
+        problem = product_path_error(raw) if isinstance(raw, str) else "not a path"
+        if problem is not None:
+            out.append(Problem(f"/allowed_paths/{i}", f"{problem}. Name each path relative to the product root, "
+                                                      "with '/' and without '..'", "invalid_payload"))
+    if out:
+        return out
+    route = load_change_route(change_dir)[0] or "code"
+    out += [Problem("/allowed_paths", e, "invalid_payload")
+            for e in validate_paths_against_globs(allowed, task_write_globs(route, root), label="allowed_paths")]
+    if route in ("docs", "ops"):
+        out += [Problem(f"/allowed_paths/{i}", f"a {route} route does not list "
+                        f"{' or '.join(code_write_globs(root))} in allowed_paths ('{p}')", "invalid_payload")
+                for i, p in enumerate(allowed) if is_product_code_path(p, root)]
+    refs = [r for r in meta.get("spec_refs") or [] if isinstance(r, str)]
+    out += [Problem("/allowed_paths", e, "invalid_payload")
+            for e in validate_task_context_budget(product_task_budget(root), refs, allowed, root)]
     return out
 
 

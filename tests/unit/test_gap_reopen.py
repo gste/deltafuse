@@ -187,6 +187,7 @@ def test_tasks_missing_leaves_decompose_its_turn_for_a_slice_with_no_task(tmp_pa
         .replace("status: declared", "status: pending"),
         encoding="utf-8",
     )
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
     assert done(change)[1] == 0 and fold(change).last_gate == "decomposed"
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "declare" and ready[0].task == "TASK-002", ready
