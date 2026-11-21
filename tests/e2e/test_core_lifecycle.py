@@ -220,7 +220,7 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
 # archived with spec-delta.md still `proposed`.
 _DELTA = (
     "---\nchange: {cid}\n"
-    "added: [docs/spec/core.md#REQ-01]\nmodified: []\nremoved: []\n---\n\n# Spec Delta\nNew REQ-01\n"
+    "---\n\n## system.core\n\nNew REQ-01\n"
 )
 
 
@@ -247,7 +247,11 @@ def test_a_bugfix_that_changes_the_spec_goes_through_specify(tmp_path: Path, rep
     # Intent is Intake's: the gates read it from the intake receipt (audit 2026-11, FL-1).
     builder = MockChangeBuilder(tmp_path, change_id="CHG-993", title="Bug").step_intake(intent="bugfix").step_analyze()
     (builder.change_dir / "spec-delta.md").write_text(_DELTA.format(cid="CHG-993"), encoding="utf-8")
-    # The delta changes the specification: Specify is not skipped (`specified.needed`).
+    spec = tmp_path / "docs" / "spec" / "core.md"
+    spec.write_text(spec.read_text(encoding="utf-8").replace("Core requirement.", "Core requirement, fixed."),
+                    encoding="utf-8")
+    # 3.4 П10: the Change's difference to the specification is not empty: Specify is not skipped
+    # (`specified.needed`).
     assert _done(builder.change_dir) == ["gate analyzed"]
     assert gates.fold(builder.change_dir).current == "specified"
     builder._core_advance = lambda gate, **kw: None
@@ -262,7 +266,7 @@ def test_converged_and_archive_need_the_accepted_spec_delta(tmp_path: Path, repo
     assert any("spec-delta.md" in e for e in check_gate(builder.change_dir, "converged"))
 
     delta = builder.change_dir / "spec-delta.md"
-    delta.write_text(_DELTA.format(cid="CHG-994").replace("added: [docs/spec/core.md#REQ-01]", "added: []"), encoding="utf-8")
+    delta.write_text(_DELTA.format(cid="CHG-994"), encoding="utf-8")
     errors = check_gate(builder.change_dir, "converged")
     assert any("spec-delta.md" in e and "accepted" in e for e in errors), errors
     # 3.4 П9: a recorded gate is not checked again on the way to the archive - the converged gate

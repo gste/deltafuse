@@ -233,7 +233,7 @@ def test_a_rejected_spec_returns_to_analyzed_with_a_receipt(tmp_path: Path, repo
     builder._core_advance("analyzed")
     (builder.change_dir / "spec-delta.md").write_text(
         "---\nchange: CHG-968\n"
-        "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
+        "---\n\n## system.core\n\nSpec.\n",
         encoding="utf-8",
     )
     builder.specify_slices()  # 3.4 П9: the Human Gate answers once every slice is specified

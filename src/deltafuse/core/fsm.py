@@ -19,7 +19,6 @@ from deltafuse.core.context import (
 )
 from deltafuse.core.graph import topological_sort, DependencyCycleError
 from deltafuse.core.analyze import uncovered_primary_capabilities, unrouted_name_family_errors
-from deltafuse.core.specify import spec_delta_outside_slice_files
 from deltafuse.core.integrity import (
     validate_coverage_completeness,
     draft_spec_files,
@@ -288,10 +287,6 @@ def _validate_package(
             errors.extend(f"spec-delta.md: {e}" for e in errs)
             if errs:
                 errors.append(f"spec-delta.md: {registry.shape_hint('spec-delta')}")
-            if isinstance(meta, dict):
-                added_mod = list(meta.get("added") or []) + list(meta.get("modified") or [])
-                if added_mod:
-                    errors.extend(spec_ref_errors("spec-delta.md", added_mod, delta=True))
         except Exception as ex:
             errors.append(f"spec-delta.md frontmatter error: {ex}")
             errors.append(
@@ -450,10 +445,17 @@ def _iter_slice_frontmatter(change_path: Path) -> list[tuple[str, dict[str, Any]
 def _validate_specified_live_spec(
     change_path: Path,
     repo_root: Path,
-    spec_delta_file: Path,
+    diff: dict[str, str] | None,
     registry: SchemaRegistry,
 ) -> list[str]:
-    """RM-010: specified requires live docs/spec files, a valid catalog, and exact none-refs."""
+    """RM-010 on the computed difference (3.4 П10, section 2.4): the catalogue is valid and its routed
+    capabilities have their specification; every section the Change adds, modifies or removes lies in
+    the specification files its slices cite; spec-delta.md holds each slice's prose; a Change whose
+    difference is empty cites existing anchors."""
+    from deltafuse.core.spec_acceptance import described
+    from deltafuse.core.specify import allowed_live_spec_files
+    from deltafuse.core.writer import sections_of
+
     errors: list[str] = []
 
     catalog, catalog_load_errs = load_capability_catalog(repo_root)
@@ -466,36 +468,45 @@ def _validate_specified_live_spec(
         )
         catalog_schema_ok = not catalog_schema_errs
 
-    added: list[str] = []
-    modified: list[str] = []
-    if spec_delta_file.is_file():
-        try:
-            meta, _ = parse_frontmatter(spec_delta_file.read_text(encoding="utf-8"))
-            if isinstance(meta, dict):
-                added = [s for s in (meta.get("added") or []) if isinstance(s, str)]
-                modified = [s for s in (meta.get("modified") or []) if isinstance(s, str)]
-        except Exception as ex:
-            errors.append(f"Gate specified: spec-delta.md frontmatter error: {ex}")
-
     slices = _iter_slice_frontmatter(change_path)
-    primary_caps_str: list[str] = []
-    for _, meta in slices:
-        cap = meta.get("primary_capability")
-        if isinstance(cap, str):
-            primary_caps_str.append(cap)
-
+    caps = [str(meta["id"]) for _, meta in slices if isinstance(meta.get("id"), str)]
     if catalog is not None and catalog_schema_ok:
         errors.extend(
-            f"Gate specified: {e}"
-            for e in validate_catalog_capability_specs(
-                catalog, repo_root, primary_caps_str
-            )
+            f"Gate specified: {e}" for e in validate_catalog_capability_specs(catalog, repo_root, caps)
         )
 
-    live_ops = added + modified
-    if live_ops:
-        errors.extend(spec_delta_outside_slice_files(change_path, repo_root))
-    if not live_ops:
+    delta = change_path / "spec-delta.md"
+    if delta.is_file():
+        try:
+            _, body = parse_frontmatter(delta.read_text(encoding="utf-8"))
+        except Exception as ex:  # noqa: BLE001 - open.package names the file's shape
+            errors.append(f"Gate specified: spec-delta.md frontmatter error: {ex}")
+            body = ""
+        written = {name for name, text in sections_of(body.replace("\r\n", "\n")) if text.strip()}
+        for cap in caps:
+            if cap not in written:
+                errors.append(
+                    f"Gate specified: spec-delta.md has no prose for {cap}: write its section "
+                    f"(`deltafuse artifact write --kind spec-delta`, identity {cap})"
+                )
+
+    if diff is None:
+        errors.append(
+            "Gate specified: the Core has no record of the specification's sections at this Change's "
+            "Intake (its `intake` gate is not recorded yet, or a Core before 3.4 recorded it), so it cannot "
+            "compute what the Change specifies; a Change opened before 3.4 is closed and opened again"
+        )
+        return errors
+    allowed = allowed_live_spec_files(change_path, repo_root)
+    for row in described(change_path, diff, repo_root):
+        file = row.split("#", 1)[0].split(" (", 1)[0]
+        if file not in allowed:
+            errors.append(
+                f"Gate specified: {row} is outside the specification files the slices cite "
+                f"({', '.join(sorted(allowed - {'docs/spec/_capabilities.yaml'})) or 'none'}); restore it, or "
+                "cite that file in the slice that specifies it"
+            )
+    if not diff:
         if not slices:
             errors.append(
                 "Gate specified: requirement_delta none requires slices with exact existing spec_refs"
@@ -784,67 +795,6 @@ def green_v4_errors(red_file: Path, green: dict[str, Any], repo_root: Path, *, r
 
 
 
-def _spec_delta_ops(spec_delta_file: Path) -> tuple[dict[str, list[str]], list[str]]:
-    ops: dict[str, list[str]] = {"added": [], "modified": [], "removed": []}
-    errors: list[str] = []
-    if not spec_delta_file.is_file():
-        return ops, errors
-    try:
-        meta, _ = parse_frontmatter(spec_delta_file.read_text(encoding="utf-8"))
-    except Exception as ex:
-        return ops, [f"spec-delta.md frontmatter error: {ex}"]
-    if not isinstance(meta, dict):
-        return ops, errors
-    for key in ops:
-        raw = meta.get(key) or []
-        if not isinstance(raw, list):
-            errors.append(f"spec-delta.md: {key} must be a list")
-            continue
-        for item in raw:
-            if isinstance(item, str):
-                ops[key].append(item)
-            else:
-                errors.append(f"spec-delta.md: {key} entries must be strings")
-    return ops, errors
-
-
-def _validate_spec_delta_matches_disk(
-    repo_root: Path,
-    ops: dict[str, list[str]],
-    *,
-    gate: str,
-) -> list[str]:
-    """RM-008: added/modified must exist; removed must be gone. Not a spec merge on archive."""
-    errors: list[str] = []
-    for kind in ("added", "modified"):
-        for sref in ops.get(kind) or []:
-            if not spec_ref_is_under_docs_spec(sref, repo_root):
-                errors.append(
-                    f"Gate {gate}: spec-delta {kind} '{sref}' must resolve under docs/spec/"
-                )
-                continue
-            s_err = validate_spec_ref(sref, repo_root)
-            if s_err:
-                errors.append(f"Gate {gate}: spec-delta {kind} is not on disk: {s_err}")
-    for sref in ops.get("removed") or []:
-        if not spec_ref_is_under_docs_spec(sref, repo_root):
-            errors.append(
-                f"Gate {gate}: spec-delta removed '{sref}' must resolve under docs/spec/"
-            )
-            continue
-        s_err = validate_spec_ref(sref, repo_root)
-        if s_err is None:
-            errors.append(
-                f"Gate {gate}: spec-delta removed '{sref}' is still present in docs/spec/"
-            )
-        elif "Path traversal" in s_err:
-            errors.append(f"Gate {gate}: {s_err}")
-    return errors
-
-
-
-
-
 def _uncharacterized_draft_errors(change_path: Path, repo_root: Path) -> list[str]:
     """q6 5(b), D7: once the baseline is accepted, a Change does not start on inherited code
     nobody has characterized.
@@ -971,14 +921,6 @@ def _hand_written_causes(change_path: Path, errors: list[str]) -> list[str]:
     return notes
 
 
-def _spec_delta_changes_spec(spec_delta_file: Path) -> bool:
-    """True when spec-delta.md is on disk and adds, modifies or removes anything (or is unreadable)."""
-    if not spec_delta_file.is_file():
-        return False
-    ops, parse_errs = _spec_delta_ops(spec_delta_file)
-    return bool(parse_errs) or any(ops.get(key) for key in ("added", "modified", "removed"))
-
-
 _PROPOSE = (
     "specify it - `deltafuse next` names each slice's Specify - and wait for the human's "
     "`deltafuse decide <change-dir> --spec`"
@@ -1017,26 +959,26 @@ def _bugfix_intake_spec_errors(repo_root: Path) -> list[str]:
 
 
 def _unaccepted_spec_tree_errors(
-    gate: str, facts: dict[str, Any], repo_root: Path, change_path: Path, *, has_delta: bool = True
+    gate: str, diff: dict[str, str] | None, repo_root: Path, change_path: Path, *, has_delta: bool = True
 ) -> list[str]:
-    """A Change with no accepted specification may not have moved `docs/spec/**` (FL-1).
+    """A Change with no accepted specification may not have changed the specification (FL-1).
 
     "The specification is unchanged" was the Worker's own label - `intent: bugfix` and no
     spec-delta.md - so a feature relabelled through the Artifact Writer added its requirement to
-    the live specification and converged with no Human Gate. The Core compares the tree with the
-    one its intake receipt recorded.
+    the live specification and converged with no Human Gate. The Core computes the Change's
+    difference against the sections its intake record holds (3.4 П10).
     """
-    from deltafuse.core.spec_acceptance import spec_tree_changes
+    from deltafuse.core.spec_acceptance import described
 
-    changed = spec_tree_changes(change_path, repo_root, facts.get("spec"))
-    if changed is None:
+    if diff is None:
         return [
             f"Gate {gate}: the Core has no record of docs/spec/** at this Change's Intake (its first "
             "gate was not recorded by `deltafuse done`), so it cannot show the specification "
             f"is unchanged; this Change goes through the specification Human Gate: {_PROPOSE}"
         ]
-    if not changed:
+    if not diff:
         return []
+    changed = described(change_path, diff, repo_root)
     more = f" and {len(changed) - 5} more" if len(changed) > 5 else ""
     head = (
         f"Gate {gate}: docs/spec/** changed since this Change's Intake - {', '.join(changed[:5])}{more} - "
@@ -1058,29 +1000,31 @@ def _unaccepted_spec_tree_errors(
     ]
 
 
-def _accepted_text_errors(gate: str, repo_root: Path, delta_rel: str, change_path: Path) -> list[str]:
-    """The text the human accepted is still the text on disk (owner decision R3, FL-13).
+def _accepted_text_errors(gate: str, repo_root: Path, verdict: dict[str, Any], change_path: Path,
+                          diff: dict[str, str] | None) -> list[str]:
+    """What the human accepted is still what the disk says (owner decision R3, FL-13; 3.4 П10).
 
     The acceptance signed spec-delta.md - anchors - so a requirement rewritten after the verdict
-    converged as accepted. The receipt now records a digest of every section the delta and the
-    slices cited; an edit of one makes every later gate refuse until the text is put back or
-    the human answers again.
+    converged as accepted. The verdict records the Change's difference (`delta`) and a digest of every
+    section it and the slices cite (`spec_sections`); a section of either that moves makes every later
+    gate refuse until the text is put back or the human answers again.
     """
-    from deltafuse.core.receipts import latest_decide, records
     from deltafuse.core.spec_acceptance import changed_sections
 
-    receipt = latest_decide(records(change_path), delta_rel) or {}
-    sections = (receipt.get("act") or {}).get("spec_sections")
+    act = verdict.get("act") or {}
+    sections, accepted = act.get("spec_sections"), act.get("delta")
     again = (
         "the human sends the Change back with `deltafuse decide <change-dir> --spec --status "
         "rejected`, the Worker proposes the specification as it now reads, and the human accepts it"
     )
-    if not isinstance(sections, dict):
+    if not isinstance(sections, dict) or not isinstance(accepted, dict):
         return [
             f"Gate {gate}: the acceptance of spec-delta.md does not record the specification text it "
             f"was given for, so it cannot be shown unchanged; {again}"
         ]
     moved = changed_sections(repo_root, sections)
+    now = diff or {}
+    moved += [ref for ref in sorted(set(now) | set(accepted)) if now.get(ref) != accepted.get(ref) and ref not in moved]
     if not moved:
         return []
     more = f" and {len(moved) - 5} more" if len(moved) > 5 else ""

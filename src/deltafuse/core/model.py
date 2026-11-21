@@ -298,13 +298,14 @@ SLICE = Kind(
     ),
 )
 
+# 3.4 П10 (section 2.4): what the specification gains or loses is computed by the Core (the difference of
+# its sections, core/spec_acceptance.py); spec-delta.md is the prose the human reads with it, one section
+# `## <capability>` per slice. A write names its slice and replaces that section alone.
 SPEC_DELTA = Kind(
-    "spec-delta", "spec-delta.md", SINGLE, "specified", body=True, title="DeltaFuse Specification Delta frontmatter",
+    "spec-delta", "spec-delta.md", Ids("section", pattern=_SLICE_ID), "specified", body=True,
+    title="DeltaFuse Specification Delta frontmatter",
     fields=(
         F("change", Text(pattern=CHANGE_ID_PATTERN), "the Change's id", owner="core"),
-        F("added", _STRINGS, "requirements added: <spec file>#<anchor>", readers=("core/fsm.py:_spec_delta_ops",)),
-        F("modified", _STRINGS, "requirements modified: <spec file>#<anchor>", readers=("core/fsm.py:_spec_delta_ops",)),
-        F("removed", _STRINGS, "requirements removed: <spec file>#<anchor>", readers=("core/fsm.py:_spec_delta_ops",)),
     ),
 )
 
@@ -461,24 +462,12 @@ def request_claims(change_dir: Path) -> list[str]:
 
 
 def spec_difference(change_dir: Path) -> set[str]:
-    """The requirements this Change adds or modifies (`<spec file>#<anchor>`, and each file as a whole), as
-    spec-delta.md lists them; empty when Specify is not written or skipped."""
-    from deltafuse.core.frontmatter import parse_frontmatter
+    """The requirements this Change adds or modifies (`<spec file>#<anchor>`, and each file as a whole): the
+    difference the Core computes against the sections its `intake` gate recorded (section 2.4); empty
+    before Intake closes."""
+    from deltafuse.core.spec_acceptance import changed_refs, difference
 
-    delta = Path(change_dir) / "spec-delta.md"
-    if not delta.is_file():
-        return set()
-    try:
-        meta, _ = parse_frontmatter(delta.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - an unreadable delta changes nothing; open.package names it
-        return set()
-    out: set[str] = set()
-    for key in ("added", "modified"):
-        for ref in meta.get(key) or [] if isinstance(meta, dict) else []:
-            if isinstance(ref, str) and ref.strip():
-                out.add(ref.strip())
-                out.add(ref.split("#", 1)[0].strip())
-    return out
+    return changed_refs(difference(Path(change_dir)))
 
 
 def slice_claims(change_dir: Path, capability: str) -> list[str]:
@@ -623,12 +612,11 @@ def owner_step_problems(kind: str, held: dict[str, Any], rel: str, old: dict[str
 
 
 def _spec_ref_problems(path: str, refs: Any, change_dir: Path, root: Path) -> list[Problem]:
-    """A specification file a slice or task cites exists, is declared in spec-delta.md, or a draft
-    capability promises it (`deltafuse capability propose`: Specify writes it later)."""
+    """A specification file a slice or task cites exists, or a draft capability promises it (`deltafuse
+    capability propose`: Specify writes it later)."""
     from deltafuse.core.integrity import draft_spec_files
 
     out: list[Problem] = []
-    declared: set[str] | None = None
     drafts: frozenset[str] | None = None
     for i, ref in enumerate(refs if isinstance(refs, list) else []):
         if not isinstance(ref, str) or not ref.split("#", 1)[0].strip():
@@ -636,17 +624,12 @@ def _spec_ref_problems(path: str, refs: Any, change_dir: Path, root: Path) -> li
         file = ref.split("#", 1)[0].strip()
         if (root / file).is_file():
             continue
-        if declared is None:
-            from deltafuse.core.frontmatter import parse_frontmatter
-
-            delta = change_dir / "spec-delta.md"
-            meta = parse_frontmatter(delta.read_text(encoding="utf-8"))[0] if delta.is_file() else {}
-            declared = {str(r).split("#", 1)[0] for key in ("added", "modified") for r in (meta.get(key) or [])}
+        if drafts is None:
             drafts = draft_spec_files(root)
-        if file in declared or file in (drafts or ()):
+        if file in drafts:
             continue
-        out.append(Problem(f"{path}/{i}", f"'{file}' does not exist, is not declared in spec-delta.md, and is not a "
-                                          "specification file a draft capability promises"))
+        out.append(Problem(f"{path}/{i}", f"'{file}' does not exist and is not a specification file a draft "
+                                          "capability promises"))
     return out
 
 
@@ -710,6 +693,11 @@ def reference_problems(kind: str, change_dir: Path, root: Path, ident: str | Non
                 out.append(Problem("/identity", f"'{ident}' is not the primary capability of a routed claim; a "
                                                 f"slice is named by its capability; valid: {_valid(primaries)}"))
         out += _spec_ref_problems("/spec_refs", meta.get("spec_refs"), change_dir, root)
+    elif kind == "spec-delta":
+        slices = sorted(_metas(change_dir / "slices"))
+        if ident not in slices:
+            out.append(Problem("/identity", f"'{ident}' is not a slice of this Change; spec-delta.md holds one section "
+                                            f"per slice, named by its capability; valid: {_valid(slices)}"))
     elif kind == "task":
         slices = _metas(change_dir / "slices")
         own = _change_id(change_dir)
@@ -918,8 +906,14 @@ def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
     elif kind == "task":
         choices["slice"] = sorted(_metas(change_dir / "slices"))
         choices["depends_on"] = sorted(_metas(change_dir / "tasks"))
+        from deltafuse.core.ownership import capability_code_roots
+
+        context.update(_difference_context(change_dir, root, None))
+        roots = capability_code_roots(root)
+        context["code_roots"] = {cap: list(roots.get(cap) or []) for cap in choices["slice"]}
     elif kind == "spec-delta":
-        choices["slices"] = sorted(_metas(change_dir / "slices"))
+        choices["identity"] = sorted(_metas(change_dir / "slices"))
+        context.update(_difference_context(change_dir, root, ident))
     envelope: dict[str, Any] = {"fields": fields}
     if spec.ids.how != "single":
         if not ident and spec.ids.template and spec.in_change:
@@ -933,6 +927,21 @@ def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
                            "fields": _instructions(spec.fields, {})}
     if errors:
         out["errors"] = [{"path": p.path, "message": p.message} for p in errors]
+    return out
+
+
+def _difference_context(change_dir: Path, root: Path, capability: str | None) -> dict[str, Any]:
+    """What the Core computed of the Change's difference so far, and the anchors of the slice's files."""
+    from deltafuse.core.integrity import find_spec_anchors
+    from deltafuse.core.spec_acceptance import described, difference
+
+    diff = difference(change_dir, root)
+    out: dict[str, Any] = {"difference": described(change_dir, diff, root) if diff is not None else []}
+    if capability:
+        meta = _metas(change_dir / "slices").get(capability) or {}
+        refs = [r for r in meta.get("spec_refs") or [] if isinstance(r, str)] or _catalog_spec(root, capability)
+        files = list(dict.fromkeys(r.split("#", 1)[0] for r in refs))
+        out["spec_files"] = {f: sorted(find_spec_anchors(root / f)) for f in files}
     return out
 
 

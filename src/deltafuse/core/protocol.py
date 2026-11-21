@@ -296,7 +296,7 @@ def payload(product_root: Path, sel: Selection | None, others: list[Selection], 
     if kind is not None:
         from deltafuse.core.model import form
 
-        run["form"] = form(kind, sel.ctx.path, product_root, ident=sel.unit if kind == "slice" else None)
+        run["form"] = form(kind, sel.ctx.path, product_root, ident=sel.unit if kind in ("slice", "spec-delta") else None)
     return {
         **base,
         "change": sel.ctx.change_id,
@@ -573,6 +573,12 @@ def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None 
     # Every gate record carries the manifest of the code, the specification and the Change (`tree`):
     # what Specify accepted, what Declare found, what changed in a step (3.4 П1).
     tree = manifest.record_tree(ctx.root, ctx.path, write_set=act.get("write_set"))
+    if gate == "intake":
+        # 3.4 П10 (owner's decision 2): the sections of the specification the Change's difference is
+        # taken against.
+        from deltafuse.core.spec_acceptance import ANCHORS, record_anchors
+
+        tree[ANCHORS] = record_anchors(ctx.root, ctx.path)
     return receipts.append(ctx.path, change=ctx.change_id, kind="gate", act=act, paths=copies, tree=tree, by=by)
 
 

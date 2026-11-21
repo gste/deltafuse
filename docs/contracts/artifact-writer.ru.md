@@ -69,7 +69,7 @@ Writer.
 | `request` | `request.md` | `intake` | `sources`, `claims`, `claims.kind`, `claims.text`, body | `change` |
 | `routing` | `routing.yaml` | `analyzed` | `claims`, `claims.primary_capability`, `claims.related_capabilities` | `change` |
 | `slice` | `slices/{id}.md` | `analyzed` | `spec_refs`, body | `id`, `change`, `claims` |
-| `spec-delta` | `spec-delta.md` | `specified` | `added`, `modified`, `removed`, body | `change` |
+| `spec-delta` | `spec-delta.md` | `specified` | body | `change` |
 | `task` | `tasks/{id}.md` | `decomposed` | `slice`, `title`, `depends_on`, `requirement_delta`, `spec_refs`, `allowed_paths`, body | `id`, `change` |
 | `decision` | `docs/decisions/{id}.md` | while proposed | `title`, body | `id`, `status`, `change` |
 <!-- /generated -->

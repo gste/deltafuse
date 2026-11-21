@@ -65,14 +65,11 @@ def test_spec_delta_schema_error_names_the_whole_shape(tmp_path: Path, repo_root
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-802", title="Shape").step_intake().step_analyze()
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-802\n---\n# Spec\n", encoding="utf-8"
+        # 3.4 П10 step 8: the lists are the Core's difference now; a Worker's list is no field of the kind.
+        "---\nchange: CHG-802\nadded: []\n---\n# Spec\n", encoding="utf-8"
     )
     errors = validate_change_package(builder.change_dir)
-    assert any(
-        "spec-delta.md: expected frontmatter keys: change, added" in e
-        and "added (list, may be empty)" in e
-        for e in errors
-    ), errors
+    assert any("spec-delta.md: expected frontmatter keys: change; no other keys" in e for e in errors), errors
 
 
 def test_routing_claim_error_names_the_claim_shape(tmp_path: Path, repo_root: Path):

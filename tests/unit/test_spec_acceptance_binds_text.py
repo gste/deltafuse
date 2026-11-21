@@ -70,8 +70,11 @@ def test_rewriting_an_accepted_requirement_stops_every_later_gate(tmp_path: Path
 
 def test_an_edit_inside_the_requirements_subsection_counts_and_a_neighbour_does_not(tmp_path: Path, repo_root: Path):
     """The nearest bypass: leave the heading's own paragraph alone and rewrite the text under a
-    sub-heading of the same requirement. A sibling requirement the Change does not cite, and a
-    line-ending-only rewrite of the file, are not this acceptance's business."""
+    sub-heading of the same requirement. A line-ending-only rewrite of the file is not this acceptance's
+    business. 3.4 П10 (step 8): a sibling requirement the Change does not cite, rewritten after the verdict,
+    is a difference the human did not accept - unless the human allows that edit as their own."""
+    from deltafuse.core.decide import apply_decision
+
     builder = _specified(tmp_path, repo_root, "CHG-722").step_decompose()
     spec = tmp_path / "docs" / "spec" / "core.md"
 
@@ -79,7 +82,12 @@ def test_an_edit_inside_the_requirements_subsection_counts_and_a_neighbour_does_
     assert _moved(check_gate(builder.change_dir, "decomposed"))
 
     spec.write_text(SPEC.replace("SHALL exit with 0.", "SHALL exit with 0 or 3."), encoding="utf-8")
+    assert any("changed after the human accepted it" in e and "REQ-02" in e
+               for e in check_gate(builder.change_dir, "decomposed"))
+    apply_decision(tmp_path, allow=["docs/spec/core.md"], note="the human's own wording of REQ-02")
     assert not any("changed after the human accepted it" in e for e in check_gate(builder.change_dir, "decomposed"))
+    spec.write_text(SPEC, encoding="utf-8")
+    apply_decision(tmp_path, allow=["docs/spec/core.md"], note="back as it was")
 
     spec.write_bytes(SPEC.replace("\n", "\r\n").encode("utf-8"))
     assert not any("changed after the human accepted it" in e for e in check_gate(builder.change_dir, "decomposed"))

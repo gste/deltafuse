@@ -156,8 +156,7 @@ def test_the_ownership_refusal_is_not_bypassed_by_a_routing_rewrite(tmp_path: Pa
     analyze(d, {"CR-001": "system.core", "CR-002": "system.core"})
     spec = d.root / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nTHE SYSTEM SHALL add.\n", encoding="utf-8")
-    code, out = write(d, "spec-delta", {"identity": "spec-delta", "fields": {
-        "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []}, "body": "x"})
+    code, out = write(d, "spec-delta", {"identity": "system.core", "body": "Adds REQ-02."})
     assert code == 0, out
     code, data = d.done()
     assert code in (0, 1), data
@@ -254,9 +253,10 @@ def test_a_task_that_changes_cites_a_requirement_the_change_adds(tmp_path: Path,
     with pytest.raises(Refused, match="requirement_delta"):
         write_artifact(builder.change_dir, "task", identity="TASK-001", fields={**task, "requirement_delta": "changes"})
     write_artifact(builder.change_dir, "task", identity="TASK-001", fields={**task, "requirement_delta": "none"})
-    delta = builder.change_dir / "spec-delta.md"
-    delta.write_text(delta.read_text(encoding="utf-8").replace("modified: []", "modified: [docs/spec/core.md#REQ-01]"),
-                     encoding="utf-8")
+    # Step 8: the difference is the Core's - REQ-01's text changed since Intake recorded its sections.
+    spec = tmp_path / "docs" / "spec" / "core.md"
+    spec.write_text(spec.read_text(encoding="utf-8").replace("Core requirement.", "Core requirement, now stricter."),
+                    encoding="utf-8")
     write_artifact(builder.change_dir, "task", identity="TASK-002", fields={**task, "requirement_delta": "changes"})
 
 

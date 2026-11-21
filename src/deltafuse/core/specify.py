@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 from deltafuse.core.analyze import catalog_spec_refs, load_slice_records
-from deltafuse.core.frontmatter import parse_frontmatter
 
 _CATALOG_FILE = "docs/spec/_capabilities.yaml"
 
@@ -61,34 +60,3 @@ def allowed_live_spec_files(change_path: Path | str, product_root: Path | str) -
         for path in _unique_files(slice_spec_refs(record, product_root)):
             allowed.add(path)
     return allowed
-
-
-def spec_delta_outside_slice_files(
-    change_path: Path | str,
-    product_root: Path | str,
-) -> list[str]:
-    """Return errors if spec-delta added/modified files are not in slice spec_refs."""
-    delta_file = Path(change_path) / "spec-delta.md"
-    if not delta_file.is_file():
-        return []
-    try:
-        meta, _ = parse_frontmatter(delta_file.read_text(encoding="utf-8"))
-    except Exception:
-        return []
-    allow = allowed_live_spec_files(change_path, product_root)
-    errors: list[str] = []
-    for kind in ("added", "modified"):
-        raw = meta.get(kind) or []
-        if not isinstance(raw, list):
-            continue
-        for sref in raw:
-            if not isinstance(sref, str):
-                continue
-            path = spec_ref_file(sref)
-            if path and path not in allow:
-                errors.append(
-                    f"Gate specified: spec-delta {kind} '{sref}' is outside slice spec_refs"
-                )
-    return errors
-
-

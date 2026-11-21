@@ -31,8 +31,6 @@ from deltafuse.core.model import KINDS, Problem
 CHANGE_ID = model.CHANGE_ID
 # Files `deltafuse new` writes before any record: the Core's, not a hand edit.
 _SCAFFOLDED = ("change.yaml", "request.md")
-# spec-delta.md grows one slice per Specify step: its lists merge and its prose is appended.
-MERGED_LISTS = {"spec-delta": ("added", "modified", "removed")}
 # Audit 2026-11-16 (df-evidence #11): the Worker raised its own task's budget to 10 million tokens.
 _CORE_FIELD = {
     "context_budget": "context_budget is the Core's: a task's budget is the product's `context` budget, set in "
@@ -123,10 +121,12 @@ def _identity(spec: model.Kind, change_dir: Path, root: Path, identity: str | No
             raise Refused(spec.name, [Problem("/identity", f"a {spec.name} is one file ({spec.place}): leave "
                                                            "'identity' out", "invalid_payload")])
         return None
-    if ids.how == "capability":
-        # A slice is the group of the claims routed to one primary capability, named by it (3.4 П10).
+    if ids.how in ("capability", "section"):
+        # A slice is the group of the claims routed to one primary capability, named by it; spec-delta.md
+        # holds one section per slice (3.4 П10).
         found = model.reference_problems(spec.name, change_dir, root, identity, {}) if identity else [
-            Problem("/identity", f"a {spec.name} is named by its primary capability: send 'identity'")]
+            Problem("/identity", f"a {spec.name} {'section ' if ids.how == 'section' else ''}is named by its "
+                                 "slice's capability: send 'identity'")]
         found = [p for p in found if p.path == "/identity"]
         if found:
             raise Refused(spec.name, found, model.form(spec.name, change_dir, root, errors=found))
@@ -302,15 +302,15 @@ def _merge(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, A
                                          f"(missing: {', '.join(missing)}) and the Writer writes it whole",
                                     "invalid_payload"))
     base = {} if (old is None or hand) else {k: v for k, v in old.items() if k in worker}
-    if spec.name in MERGED_LISTS and old is not None and not hand:
-        for name in MERGED_LISTS[spec.name]:
-            if isinstance(sent.get(name), list):
-                merged = list(old.get(name) or [])
-                sent[name] = merged + [item for item in sent[name] if item not in merged]
     meta = {**_core_fields(spec, ident, change_id, old, root, change_dir), **base, **sent}
     text_body = old_body if body is None else body
-    if spec.name in MERGED_LISTS and body is not None and old_body.strip() and not hand:
-        text_body = old_body.rstrip() + "\n\n" + body.strip() + "\n"
+    if spec.ids.how == "section":
+        # spec-delta.md: the write replaces its slice's section `## <capability>`, the others stay.
+        if body is None or not body.strip():
+            problems.append(Problem("/body", f"the prose of {ident}'s specification change: what the requirements "
+                                             "it changes now say and why", "invalid_payload"))
+        # A file edited by hand keeps none of its sections: the write is whole (owner's decision 7).
+        text_body = replace_section("" if hand else old_body, ident or "", body or "")
     for f in spec.fields:
         if f.stored != "heading":
             continue
@@ -329,6 +329,24 @@ def _merge(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, A
     return meta, text_body, problems
 
 
+_SECTION = re.compile(r"^## (\S+)[ \t]*$", re.MULTILINE)
+
+
+def sections_of(body: str) -> list[tuple[str, str]]:
+    """(name, text) of each `## <name>` section of a body, in order; text before the first is dropped."""
+    found = list(_SECTION.finditer(body))
+    return [(m.group(1), body[m.end():found[i + 1].start() if i + 1 < len(found) else len(body)].strip("\n"))
+            for i, m in enumerate(found)]
+
+
+def replace_section(old_body: str, name: str, text: str) -> str:
+    """The body with section `## <name>` holding `text` (a heading of its own in `text` is dropped)."""
+    text = re.sub(rf"^\s*## {re.escape(name)}[ \t]*\n", "", text.replace("\r\n", "\n")).strip("\n")
+    rows = dict(sections_of(old_body))
+    rows[name] = text
+    return "\n\n".join(f"## {key}\n\n{value}".rstrip() for key, value in rows.items()) + "\n"
+
+
 def serialize(spec: model.Kind, meta: dict[str, Any], body: str) -> str:
     from deltafuse.core.artifact_codec import strict_encode_yaml
 
@@ -339,10 +357,10 @@ def serialize(spec: model.Kind, meta: dict[str, Any], body: str) -> str:
     return f"---\n{text}---\n\n{body}\n" if body else f"---\n{text}---\n"
 
 
-def write_artifact(change_dir: Path | str, kind: str, *, fields: dict[str, Any], identity: str | None = None,
-                   body: str | None = None) -> dict[str, Any]:
+def write_artifact(change_dir: Path | str, kind: str, *, fields: dict[str, Any] | None = None,
+                   identity: str | None = None, body: str | None = None) -> dict[str, Any]:
     """`write` with the envelope's parts as arguments."""
-    raw: dict[str, Any] = {"fields": fields}
+    raw: dict[str, Any] = {"fields": dict(fields or {})}
     if identity is not None:
         raw["identity"] = identity
     if body is not None:

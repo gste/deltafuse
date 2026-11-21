@@ -84,7 +84,7 @@ def test_hand_written_spec_accepted_does_not_close_specified(tmp_path: Path, rep
     builder._core_advance("analyzed")
     spec_delta = (
         f"---\nchange: {builder.change_id}\n"
-        "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n"
+        "---\n\n## system.core\n\nSpec.\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
     from deltafuse.core.fsm import check_gate
@@ -106,7 +106,7 @@ def _spec_proposed(tmp_path: Path, repo_root: Path, change_id: str, delta_status
     (builder.change_dir / "spec-delta.md").write_text(
         # 3.4 П9: a spec delta holds no status; any other than `proposed` here is a hand-written one.
         f"---\nchange: {change_id}\n" + ("" if delta_status == "proposed" else f"status: {delta_status}\n")
-        + "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
+        + "---\n\n## system.core\n\nSpec.\n",
         encoding="utf-8",
     )
     builder.specify_slices()  # every slice's Specify done: the Human Gate is next (3.4 П9)
@@ -186,11 +186,11 @@ def test_proposing_a_malformed_spec_delta_goes_back_to_the_worker(tmp_path: Path
 
     missing_ops = _analyzed_with_delta(
         tmp_path / "b", repo_root, "CHG-079",
-        "---\nchange: CHG-079\n---\n\n# Spec\n",
+        "---\nchange: CHG-079\nadded: []\n---\n\n## system.core\n\nSpec.\n",  # a list the Core computes now
     )
     assert _propose(missing_ops) == 1
     out, err = capsys.readouterr()
-    assert "'added' is a required property" in out + err and "halt:" not in out
+    assert "'added' was unexpected" in out + err and "halt:" not in out
     assert _change_status(missing_ops) == "analyzed"
 
 
@@ -202,7 +202,7 @@ def test_proposing_a_self_accepted_spec_delta_is_refused(tmp_path: Path, repo_ro
     builder = _analyzed_with_delta(
         tmp_path, repo_root, "CHG-080",
         "---\nchange: CHG-080\n"
-        "added: []\nmodified: []\nremoved: []\n---\n\n# Spec\n",
+        "---\n\n## system.core\n\nSpec.\n",
     )
     _propose(builder)
     capsys.readouterr()
@@ -223,14 +223,14 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
 
     builder = _analyzed_with_delta(
         tmp_path, repo_root, "CHG-083",
-        "---\nchange: CHG-083\n"
-        "modified: []\nremoved: []\n---\n\n# Spec\n",  # 'added' is missing
+        "---\nchange: CHG-083\nmodified: []\n"
+        "---\n\n## system.core\n\nSpec.\n",  # 3.4 П10: a list the Core computes now
     )
     assert _change_status(builder) == "analyzed"  # the Worker never proposed
 
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 1
     _, err = capsys.readouterr()
-    assert "'added' is a required property" in err
+    assert "'modified' was unexpected" in err
 
     text = (builder.change_dir / "spec-delta.md").read_text(encoding="utf-8")
     assert "status:" not in text  # 3.4 П9: decide never writes a status into spec-delta.md
@@ -251,13 +251,13 @@ def test_decide_spec_reports_a_transition_that_did_not_land(tmp_path: Path, repo
     stderr, so the caller clicked the same gate again - 76 times in run M01-1."""
     builder = _spec_proposed(tmp_path, repo_root, "CHG-081", "proposed")
     delta = builder.change_dir / "spec-delta.md"
-    delta.write_text(delta.read_text(encoding="utf-8").replace("added: []\n", ""), encoding="utf-8")
+    delta.write_text(delta.read_text(encoding="utf-8").replace("---\n\n", "removed: []\n---\n\n", 1), encoding="utf-8")
 
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "accepted"]) == 1
     _, err = capsys.readouterr()
     # 3.4 П9: the acceptance is refused before anything is written - the delta's own errors come
     # first (`open.package`), so the click cannot land on a Change that will not move.
-    assert "nothing was written" in err and "'added' is a required property" in err
+    assert "nothing was written" in err and "'removed' was unexpected" in err
     from deltafuse.core.receipts import records
 
     assert [r for r in records(builder.change_dir) if r.get("kind") == "decide"] == []

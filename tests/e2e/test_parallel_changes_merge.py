@@ -80,9 +80,7 @@ def _to_declared(root: Path, change_id: str, part: str, *, label=None, extra: tu
     spec = root / "docs" / "spec" / f"{part}.md"
     spec.write_text(spec.read_text(encoding="utf-8") + f"\n## REQ-02\n\nTHE SYSTEM SHALL offer {part}.\n",
                     encoding="utf-8")
-    write(root, "spec-delta", {"identity": "spec-delta", "fields": {
-        "added": [f"docs/spec/{part}.md#REQ-02"], "modified": [], "removed": []},
-        "body": f"## system.{part}\n\nAdds REQ-02 of {part}."}, change=change)
+    write(root, "spec-delta", {"identity": f"system.{part}", "body": f"Adds REQ-02 of {part}."}, change=change)
     cli("done", change)  # system.{part} specified; the human's verdict next
     cli("decide", change, "--spec", "--status", "accepted")
     step("specified")

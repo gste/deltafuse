@@ -29,7 +29,7 @@
         "  ok      analyzed.scope (worker)",
         "gate specified: ahead",
         "  ok      specified.needed (core)",
-        "  missing specified.slice (worker) [system.core]: Specify system.core: write its requirements into docs/spec/core.md and list them in spec-delta.md",
+        "  missing specified.slice (worker) [system.core]: Specify system.core: write its requirements into docs/spec/core.md, then its prose in spec-delta.md (identity system.core): what changes and why. The Core computes the difference itself",
         "  errors  specified.delta (worker): Gate specified: spec-delta.md is missing",
         "  human   specified.verdict (human): The specification of CHG-302 waits for the human's verdict (spec-delta.md and the sections it cites)",
         "  ok      specified.drafts (human)",
@@ -61,7 +61,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  errors  converged.spec (worker): Gate converged: the specification is not accepted by the human, or spec-delta.md was edited since `deltafuse decide <change-dir> --spec --status accepted`, or a later verdict replaced it; a Change goes on only with the specification the human accepted",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -156,7 +155,7 @@
         "  ok      analyzed.scope (worker)",
         "gate specified: current",
         "  ok      specified.needed (core)",
-        "  missing specified.slice (worker) [system.core]: Specify system.core: write its requirements into docs/spec/core.md and list them in spec-delta.md",
+        "  missing specified.slice (worker) [system.core]: Specify system.core: write its requirements into docs/spec/core.md, then its prose in spec-delta.md (identity system.core): what changes and why. The Core computes the difference itself",
         "  errors  specified.delta (worker): Gate specified: spec-delta.md is missing",
         "  human   specified.verdict (human): The specification of CHG-303 waits for the human's verdict (spec-delta.md and the sections it cites)",
         "  ok      specified.drafts (human)",
@@ -188,7 +187,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  errors  converged.spec (worker): Gate converged: the specification is not accepted by the human, or spec-delta.md was edited since `deltafuse decide <change-dir> --spec --status accepted`, or a later verdict replaced it; a Change goes on only with the specification the human accepted",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -204,7 +202,7 @@
         "gate: specified   step: specify",
         "skill: /specify (.agents/skills/specify/SKILL.md)",
         "requirement: specified.slice (worker) unit system.core",
-        "instruction: Specify system.core: write its requirements into docs/spec/core.md and list them in spec-delta.md",
+        "instruction: Specify system.core: write its requirements into docs/spec/core.md, then its prose in spec-delta.md (identity system.core): what changes and why. The Core computes the difference itself",
         "read: docs/changes/*/request.md",
         "read: docs/changes/*/routing.yaml",
         "read: docs/changes/*/change.yaml",
@@ -233,29 +231,29 @@
         "errors": [],
         "form": {
           "choices": {
-            "slices": [
+            "identity": [
               "system.core"
             ]
           },
-          "context": {},
-          "fields": {
-            "added": "requirements added: <spec file>#<anchor>",
-            "modified": "requirements modified: <spec file>#<anchor>",
-            "removed": "requirements removed: <spec file>#<anchor>"
+          "context": {
+            "difference": [],
+            "spec_files": {
+              "docs/spec/core.md": [
+                "REQ-01"
+              ]
+            }
           },
+          "fields": {},
           "input": {
             "body": "<prose>",
-            "fields": {
-              "added": [],
-              "modified": [],
-              "removed": []
-            }
+            "fields": {},
+            "identity": "system.core"
           },
           "kind": "spec-delta"
         },
         "gate": "specified",
         "halt": null,
-        "instruction": "Specify system.core: write its requirements into docs/spec/core.md and list them in spec-delta.md",
+        "instruction": "Specify system.core: write its requirements into docs/spec/core.md, then its prose in spec-delta.md (identity system.core): what changes and why. The Core computes the difference itself",
         "path": "docs/changes/CHG-303",
         "read": [
           "docs/changes/*/request.md",
@@ -349,7 +347,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -451,7 +448,7 @@
         "gate specified: ahead",
         "  ok      specified.needed (core)",
         "  ok      specified.slice (worker)",
-        "  errors  specified.delta (worker): Gate specified: spec-delta.md is missing; Gate specified: requirement_delta none requires slices with exact existing spec_refs",
+        "  errors  specified.delta (worker): Gate specified: spec-delta.md is missing; Gate specified: the Core has no record of the specification's sections at this Change's Intake (its `intake` gate is not recorded yet, or a Core before 3.4 recorded it), so it cannot compute what the Change specifies; a Change opened before 3.4 is closed and opened again",
         "  human   specified.verdict (human): The specification of CHG-305 waits for the human's verdict (spec-delta.md and the sections it cites)",
         "  ok      specified.drafts (human)",
         "  ok      specified.phase (worker)",
@@ -482,7 +479,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  errors  converged.spec (worker): Gate converged: the specification is not accepted by the human, or spec-delta.md was edited since `deltafuse decide <change-dir> --spec --status accepted`, or a later verdict replaced it; a Change goes on only with the specification the human accepted",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -615,7 +611,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -740,7 +735,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -914,7 +908,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: current",
         "  human   converged.outcome (worker): Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the Core has no route back for this gap yet, the human settles it",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",
@@ -1041,7 +1034,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: current",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",
@@ -1150,7 +1142,7 @@
         "gate specified: ahead",
         "  ok      specified.needed (core)",
         "  ok      specified.slice (worker)",
-        "  errors  specified.delta (worker): Gate specified: spec-delta.md is missing; Gate specified: requirement_delta none requires slices with exact existing spec_refs",
+        "  errors  specified.delta (worker): Gate specified: spec-delta.md is missing; Gate specified: the Core has no record of the specification's sections at this Change's Intake (its `intake` gate is not recorded yet, or a Core before 3.4 recorded it), so it cannot compute what the Change specifies; a Change opened before 3.4 is closed and opened again",
         "  human   specified.verdict (human): The specification of CHG-301 waits for the human's verdict (spec-delta.md and the sections it cites)",
         "  ok      specified.drafts (human)",
         "  ok      specified.phase (worker)",
@@ -1181,7 +1173,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  errors  converged.spec (worker): Gate converged: the specification is not accepted by the human, or spec-delta.md was edited since `deltafuse decide <change-dir> --spec --status accepted`, or a later verdict replaced it; a Change goes on only with the specification the human accepted",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -1311,7 +1302,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: current",
         "  human   converged.outcome (worker): Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",
@@ -1444,7 +1434,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  errors  converged.spec (worker): Gate converged: the specification is not accepted by the human, or spec-delta.md was edited since `deltafuse decide <change-dir> --spec --status accepted`, or a later verdict replaced it; a Change goes on only with the specification the human accepted",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -1577,7 +1566,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
         "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -1626,7 +1614,12 @@
               "system.core"
             ]
           },
-          "context": {},
+          "context": {
+            "code_roots": {
+              "system.core": []
+            },
+            "difference": []
+          },
           "fields": {
             "allowed_paths": "every file it may write: code and its tests",
             "depends_on": "tasks that must be implemented first",
@@ -1740,7 +1733,6 @@
         "  ok      implemented.scope (worker)",
         "gate converged: recorded (seq 12)",
         "  ok      converged.outcome (worker)",
-        "  ok      converged.delta_disk (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",

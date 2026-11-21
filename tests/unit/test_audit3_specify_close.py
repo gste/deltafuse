@@ -40,8 +40,8 @@ def test_next_close_pass_proposes_and_names_next_not_advance(tmp_path: Path, rep
     assert f"do: deltafuse done {builder.change_dir.relative_to(tmp_path).as_posix()}" in out
 
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-301\nadded: []\nmodified: []\n"
-        "removed: []\n---\n\n# Spec Delta\n",
+        "---\nchange: CHG-301\n"
+        "---\n\n## system.core\n\nDelta.\n",
         encoding="utf-8",
     )
     assert main(["next", str(builder.change_dir), "--json"]) == 1

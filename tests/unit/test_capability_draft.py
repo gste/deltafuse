@@ -284,7 +284,7 @@ def test_proposing_does_not_wait_on_a_capability_only_the_human_can_accept(
     )
     (builder.change_dir / "spec-delta.md").write_text(
         f"---\nchange: {builder.change_id}\n"
-        f"added: [{ref}]\nmodified: []\nremoved: []\n---\n\n# Spec Delta\n",
+        f"---\n\n## monitoring.usage_stats\n\nDelta.\n",
         encoding="utf-8",
     )
 

@@ -306,9 +306,12 @@ class Ctx:
         return raw if isinstance(raw, str) else None
 
     @property
-    def intake_spec(self) -> str | None:
-        record = self.state.held.get("intake")
-        return (record.get("tree") or {}).get("spec") if record is not None else None
+    def difference(self) -> dict[str, str] | None:
+        """The Change's difference to the specification (3.4 П10, core/spec_acceptance.py); None when the
+        `intake` record holds no sections to take it against."""
+        from deltafuse.core.spec_acceptance import difference
+
+        return self.cached("difference", lambda: difference(self.path, self.root))
 
     @property
     def delta(self) -> Path:
@@ -463,14 +466,9 @@ def task_states(change_dir: Path | str) -> dict[str, str]:
 
 
 def _specify_skipped(ctx: Ctx) -> bool:
-    """`specified.needed`: a bugfix whose spec-delta changes nothing, on a specification Intake left
-    untouched, skips Specify (FL-1)."""
-    from deltafuse.core.fsm import _spec_delta_changes_spec
-    from deltafuse.core.spec_acceptance import spec_tree_changes
-
-    if ctx.intent != "bugfix" or _spec_delta_changes_spec(ctx.delta):
-        return False
-    return spec_tree_changes(ctx.path, ctx.root, ctx.intake_spec) == []
+    """`specified.needed`: a bugfix whose difference to the specification is empty skips Specify (FL-1;
+    3.4 П10: the difference the Core computes, not a list the Worker writes)."""
+    return ctx.intent == "bugfix" and ctx.difference == {}
 
 
 # --- commands a requirement hands out --------------------------------------------------------------
@@ -826,7 +824,8 @@ def _specified_slice(ctx: Ctx) -> Outcome | None:
         files = _unique_files(refs)
         return missing(
             f"Specify {record.slice_id}: write its requirements into "
-            f"{', '.join(files) or 'the specification files it cites'} and list them in spec-delta.md",
+            f"{', '.join(files) or 'the specification files it cites'}, then its prose in spec-delta.md "
+            f"(identity {record.slice_id}): what changes and why. The Core computes the difference itself",
             unit=record.slice_id,
             do=[_write(ctx, "spec-delta"), _done(ctx)],
             read=[*_SLICE_READ, *files], write=[*_SLICE_WRITE, *files],
@@ -844,7 +843,7 @@ def _specified_delta(ctx: Ctx) -> Outcome | None:
     found: list[str] = []
     if not ctx.delta.is_file():
         found.append("Gate specified: spec-delta.md is missing")
-    found += _validate_specified_live_spec(ctx.path, ctx.root, ctx.delta, SchemaRegistry())
+    found += _validate_specified_live_spec(ctx.path, ctx.root, ctx.difference, SchemaRegistry())
     return errors_of(found, "fix the specification delta", do=[_write(ctx, "spec-delta"), _done(ctx)],
                      read=list(_CLOSE_READ), write=list(_CLOSE_WRITE))
 
@@ -894,14 +893,13 @@ def specification_errors(ctx: Ctx, gate: str) -> list[str]:
     Specify left `docs/spec/**` as Intake recorded it (df-gates #1, FL-1, R3)."""
     from deltafuse.core.fsm import _accepted_text_errors, _unaccepted_spec_tree_errors
 
-    from deltafuse.core.fsm import _spec_delta_changes_spec
-
-    if accepted_verdict(ctx) is not None:
-        return _accepted_text_errors(gate, ctx.root, ctx.delta_rel, ctx.path)
-    if ctx.intent == "bugfix" and not _spec_delta_changes_spec(ctx.delta):
-        return _unaccepted_spec_tree_errors(
-            gate, {"spec": ctx.intake_spec}, ctx.root, ctx.path, has_delta=ctx.delta.is_file()
-        )
+    verdict = accepted_verdict(ctx)
+    if verdict is not None:
+        return _accepted_text_errors(gate, ctx.root, verdict, ctx.path, ctx.difference)
+    skipped = bool(((ctx.state.held.get("specified") or {}).get("act") or {}).get("skipped"))
+    if ctx.intent == "bugfix" and (skipped or not ctx.delta.is_file()):
+        # A bugfix that proposed no specification: its difference must be empty (FL-1).
+        return _unaccepted_spec_tree_errors(gate, ctx.difference, ctx.root, ctx.path, has_delta=ctx.delta.is_file())
     return [
         f"Gate {gate}: the specification is not accepted by the human, or spec-delta.md was edited since "
         "`deltafuse decide <change-dir> --spec --status accepted`, or a later verdict replaced it; a Change "
@@ -1313,17 +1311,6 @@ def _converged_outcome(ctx: Ctx) -> Outcome | None:
     return errors_of(_verification_outcome_errors(ver), "fix the verdict line of verification.md", do=[_done(ctx)])
 
 
-def _converged_delta_disk(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import _spec_delta_ops, _validate_spec_delta_matches_disk
-
-    if not ctx.delta.is_file():
-        return None
-    ops, parse_errs = _spec_delta_ops(ctx.delta)
-    found = [f"Gate converged: {e}" for e in parse_errs]
-    found += _validate_spec_delta_matches_disk(ctx.root, ops, gate="converged")
-    return errors_of(found)
-
-
 def _converged_drafts(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import _draft_capability_errors
 
@@ -1412,7 +1399,6 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
     "converged": (
         _r("converged.outcome", "converged", "worker", None, "verification.md records `converged`",
            _converged_outcome),
-        _r("converged.delta_disk", "converged", "worker", None, "the spec delta matches the disk", _converged_delta_disk),
         _r("converged.drafts", "converged", "human", None, "no draft capability", _converged_drafts),
         _r("converged.spec", "converged", "worker", None, "the accepted specification stands",
            _spec_requirement("converged")),

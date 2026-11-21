@@ -128,20 +128,20 @@ Apply analyzed specification deltas to the authoritative product specification i
 - **Forbidden Read Scope**: Product implementation source code, unrelated specification modules.
 
 ### Rules
-1. Draft the specification diff in `docs/changes/<change-id>/spec-delta.md`.
+1. Write each slice's prose in `docs/changes/<change-id>/spec-delta.md` (one `## <capability>` section per slice, through the Artifact Writer); the difference itself - the sections added, modified and removed - is computed by the Core against the sections the `intake` gate recorded (3.4 П10).
 2. Update normative requirement files under `docs/spec/**` in imperative, unambiguous language. Use RFC 2119 `MUST` / `MUST NOT` / `SHOULD` / `MAY` (or `ДОЛЖЕН` / `НЕ ДОЛЖЕН`). Prefer EARS: WHEN [condition] THE SYSTEM SHALL [observable behavior]. EARS is style, not a new file format and not a Specify gate.
-3. Every new or modified requirement must be traceable to at least one `CR-*` claim. `deltafuse next` names one slice to specify (`spec_refs` only); `deltafuse done` records it. When every slice is specified and the delta passes the machine checks, `next` halts for the human's verdict, which records the `specified` gate. Added/modified `spec-delta` paths must stay inside those slice files.
+3. Every new or modified requirement must be traceable to at least one `CR-*` claim. `deltafuse next` names one slice to specify (`spec_refs` only); `deltafuse done` records it. When every slice is specified and the delta passes the machine checks, `next` halts for the human's verdict, which records the `specified` gate. Every section the Change adds, modifies or removes must lie in those slice files.
 4. If specification delta was marked with operation `none` during analysis (Implementation Bug), record explicit proof in `spec-delta.md` that existing specification already mandates the requested behavior.
 
 ### Gate
-- `spec-delta.md` validates against `spec-delta.schema.yaml` (`added`, `modified`, and `removed` required).
-- Added or modified paths exist under `docs/spec/**` with their anchors.
-- `docs/spec/_capabilities.yaml` validates against the capability schema and lists each slice `primary_capability` with live spec files.
-- If `added` and `modified` are empty (`requirement_delta: none`), each slice `spec_refs` cites an existing anchor. An anchor is the id a heading of the spec file starts with (`## REQ-01 Title` -> `#REQ-01`, `## US-001 ...` -> `#US-001`; any uppercase prefix), a `REQ-*` / `SC-*` / `POL-*` id anywhere in the file, or an explicit `<a id>`. A refused anchor is reported with the anchors the file has.
+- `spec-delta.md` validates against `spec-delta.schema.yaml` and holds a section of prose for every slice.
+- `docs/spec/_capabilities.yaml` validates against the capability schema and lists each slice's capability with live spec files.
+- If the Change's difference is empty (`requirement_delta: none`), each slice `spec_refs` cites an existing anchor. An anchor is the id a heading of the spec file starts with (`## REQ-01 Title` -> `#REQ-01`, `## US-001 ...` -> `#US-001`; any uppercase prefix), a `REQ-*` / `SC-*` / `POL-*` id anywhere in the file, or an explicit `<a id>`. A refused anchor is reported with the anchors the file has.
 - Specification changes reviewed and approved by human maintainer (Human Gate: Spec).
 - Product source code is not required at this gate.
 - EARS phrasing does not replace live `docs/spec/**` (F-010).
-- `added` / `modified` in `spec-delta.md` must resolve to files in slice `spec_refs` (or that capability's catalog `spec:`) or `docs/spec/_capabilities.yaml`.
+- Every section of the difference lies in a file of the slices' `spec_refs` (or that capability's catalog `spec:`). The human's allowance of a specification file (`decide --allow`) makes that file's text its base again; a section another Change's accepted specification records is that Change's.
+- The verdict records the difference (`act.delta`) and the digests of the sections it and the slices cite; a section that moves afterwards stops every later gate.
 
 ---
 
@@ -301,7 +301,7 @@ The Verifier checks that:
    - Evidence audit;
    - Delta verification;
    - Residual risks and verification sign-off.
-4. `done` records `converged`. The gate fails if `spec-delta.md` `added`/`modified` files or anchors are missing from `docs/spec/**`, or if `removed` entries are still present. Archive does not merge specification.
+4. `done` records `converged`. The gate fails if the accepted specification moved since the human's verdict (`converged.spec`). Archive does not merge specification.
 
 ### Archiving
 `deltafuse done <change-dir>` records `converged` and closes the Change at once (a human closes one that will not converge with `deltafuse decide <change-dir> --close`). Closing:

@@ -77,7 +77,7 @@ MINIMAL = {
     "change": {"schema_version": 3, "id": "CHG-042", "title": "Fees"},
     "routing": {"change": "CHG-042", "claims": {"CR-001": {"primary_capability": "billing.fees"}}},
     "slice": {"id": "billing.fees", "change": "CHG-042", "claims": ["CR-001"]},
-    "spec-delta": {"change": "CHG-042", "added": [], "modified": [], "removed": []},
+    "spec-delta": {"change": "CHG-042"},
     "task": {"id": "TASK-001", "change": "CHG-042", "slice": "billing.fees", "title": "Charge", "depends_on": [],
              "requirement_delta": "none", "spec_refs": ["docs/spec/fees.md#FEE-01"], "allowed_paths": ["src/fee.py"]},
     "decision": {"id": "DEC-0001", "title": "Where", "status": "proposed"},
@@ -88,7 +88,7 @@ REMOVED = {
     "routing": ("route",),
     "slice": ("title", "primary_capability", "related_capabilities", "policies", "depends_on", "context_budget",
               "status"),
-    "spec-delta": ("slices", "status"),
+    "spec-delta": ("slices", "status", "added", "modified", "removed"),  # step 8: the difference is computed
     "task": ("kind", "design_ref", "context_budget", "forbidden_paths", "status"),
     "decision": ("kind", "owner", "date", "affects", "supersedes", "superseded_by"),
 }

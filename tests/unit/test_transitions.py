@@ -101,7 +101,7 @@ def test_done_leaves_the_workers_cyrillic_slice_as_written(tmp_path: Path, repo_
     )
     before = slice_file.read_bytes()
     (builder.change_dir / "spec-delta.md").write_text(
-        "---\nchange: CHG-082\nadded: []\nmodified: []\nremoved: []\n---\n\n# D\n",
+        "---\nchange: CHG-082\n---\n\n## system.core\n\nD.\n",
         encoding="utf-8",
     )
     data, _ = done(builder.change_dir)

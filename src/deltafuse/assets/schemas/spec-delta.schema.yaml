@@ -9,22 +9,7 @@ type: object
 additionalProperties: false
 required:
 - change
-- added
-- modified
-- removed
 properties:
   change:
     type: string
     pattern: ^CHG-[0-9]{3,}(-[a-z0-9-]+)?$
-  added:
-    type: array
-    items:
-      type: string
-  modified:
-    type: array
-    items:
-      type: string
-  removed:
-    type: array
-    items:
-      type: string

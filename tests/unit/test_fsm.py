@@ -215,10 +215,7 @@ def test_specified_accepts_live_spec_and_catalog_without_code(tmp_path: Path, re
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "added: [docs/spec/security/ratelimit.md#REQ-RL-01]\n"
-        "modified: []\n"
-        "removed: []\n"
-        "---\n\n# Spec Delta\n"
+        "---\n\n## security.ratelimit\n\nDelta.\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
     # The Core order: each slice's Specify done (3.4 П9), then the human answers the gate.
@@ -243,14 +240,11 @@ def test_specified_rejects_spec_delta_outside_slice_refs(tmp_path: Path, repo_ro
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "added: [docs/spec/security/ratelimit.md#REQ-RL-01]\n"
-        "modified: []\n"
-        "removed: []\n"
-        "---\n\n# Spec Delta\n"
+        "---\n\n## system.core\n\nDelta.\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
     errs = check_gate(builder.change_dir, "specified")
-    assert any("outside slice spec_refs" in e for e in errs)
+    assert any("outside the specification files the slices cite" in e and "ratelimit.md" in e for e in errs)
 
 
 def test_specified_none_requires_existing_anchors(tmp_path: Path, repo_root: Path):
@@ -326,10 +320,7 @@ def test_specified_rejects_missing_usage_stats_file(tmp_path: Path, repo_root: P
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "added: [docs/spec/monitoring/usage_stats.md#REQ-US-01]\n"
-        "modified: []\n"
-        "removed: []\n"
-        "---\n\n# Spec Delta\n"
+        "---\n\n## monitoring.usage_stats\n\nDelta.\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
     errs = check_gate(builder.change_dir, "specified")
@@ -522,90 +513,26 @@ def _restamp_evidence(change_dir: Path, repo_root: Path) -> None:
             write_stamped_evidence(ev_file, data, repo_root)
 
 
-def _write_ops_spec_delta(
-    change_dir: Path,
-    change_id: str,
-    *,
-    added: list[str] | None = None,
-    modified: list[str] | None = None,
-    removed: list[str] | None = None,
-) -> None:
-    spec_delta = (
-        "---\n"
-        f"change: {change_id}\n"
-        f"added: {added or []}\n"
-        f"modified: {modified or []}\n"
-        f"removed: {removed or []}\n"
-        "---\n\n# Spec Delta\n"
-    )
-    delta = change_dir / "spec-delta.md"
-    delta.write_text(spec_delta, encoding="utf-8")
-    # The receipt `deltafuse decide --spec --status accepted` records: converged needs the
-    # specification the human accepted (df-gates #1).
-    from deltafuse.core.receipts import content_digest
-    from tests.fixtures.change_builder import record
-
-    root = change_dir.parent.parent.parent
-    # ... with the digests of the cited specification text, as R3 (FL-13) has it record them.
-    from deltafuse.core.spec_acceptance import cited_spec_refs, section_digests
-
-    record(change_dir, change_id, "decide",
-           {"verdict": "spec", "status": "accepted", "id": change_id,
-            "spec_sections": section_digests(root, cited_spec_refs(change_dir))},
-           {delta.relative_to(root).as_posix(): content_digest(delta.read_bytes())}, by="human")
-
-
-def test_converged_rejects_wiped_added_spec_after_specify(tmp_path: Path, repo_root: Path):
-    """Q-008 / RM-008: deleting live spec after Specify must fail converged, not archive-merge."""
+def test_an_accepted_requirement_deleted_after_the_verdict_stops_converged(tmp_path: Path, repo_root: Path):
+    """Q-008 / RM-008, 3.4 П10: `converged.delta_disk` went - the difference is computed from the disk, it
+    cannot drift from it. What the human accepted is held instead: a requirement the Change added, deleted
+    after the verdict, stops converged (`converged.spec`), and so does one it removed, put back."""
     install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-019", title="Wiped spec")
-        .step_through_decompose()
-        .step_declare()
-        .step_implement()
-        .step_verify()
-    )
-    _write_ratelimit_spec(tmp_path)
-    _write_ops_spec_delta(
-        builder.change_dir,
-        builder.change_id,
-        added=["docs/spec/security/ratelimit.md#REQ-RL-01"],
-    )
-    _restamp_evidence(builder.change_dir, tmp_path)
-    assert check_gate(builder.change_dir, "converged") == []
+    legacy = tmp_path / "docs" / "spec" / "core.md"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_text("# Core Spec\n## REQ-01\nCore requirement.\n## REQ-OLD\nRetired.\n", encoding="utf-8")
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-019", title="Accepted spec").step_intake().step_analyze()
+    legacy.write_text("# Core Spec\n## REQ-01\nCore requirement.\n## REQ-02\nNew.\n", encoding="utf-8")
+    builder.step_specify().step_decompose().step_declare().step_implement().step_verify()
+    assert not any("changed after the human accepted it" in e for e in check_gate(builder.change_dir, "converged"))
 
-    (tmp_path / "docs" / "spec" / "security" / "ratelimit.md").unlink()
-    _restamp_evidence(builder.change_dir, tmp_path)
+    legacy.write_text("# Core Spec\n## REQ-01\nCore requirement.\n", encoding="utf-8")
     errs = check_gate(builder.change_dir, "converged")
-    assert any(
-        "Gate converged" in e and "added" in e and "ratelimit.md" in e for e in errs
-    )
-
-
-def test_converged_rejects_removed_spec_still_on_disk(tmp_path: Path, repo_root: Path):
-    """RM-008: spec-delta removed must actually be gone from docs/spec."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-020", title="Removed still live")
-        .step_through_decompose()
-        .step_declare()
-        .step_implement()
-        .step_verify()
-    )
-    legacy = tmp_path / "docs" / "spec" / "legacy.md"
-    legacy.write_text("# Legacy\n## REQ-OLD\nRetired requirement.\n", encoding="utf-8")
-    _write_ops_spec_delta(
-        builder.change_dir,
-        builder.change_id,
-        removed=["docs/spec/legacy.md#REQ-OLD"],
-    )
-    _restamp_evidence(builder.change_dir, tmp_path)
+    assert any("changed after the human accepted it" in e and "REQ-02" in e for e in errs), errs
+    legacy.write_text("# Core Spec\n## REQ-01\nCore requirement.\n## REQ-OLD\nRetired.\n## REQ-02\nNew.\n",
+                      encoding="utf-8")
     errs = check_gate(builder.change_dir, "converged")
-    assert any("removed" in e and "still present" in e for e in errs)
-
-    legacy.unlink()
-    _restamp_evidence(builder.change_dir, tmp_path)
-    assert check_gate(builder.change_dir, "converged") == []
+    assert any("changed after the human accepted it" in e and "REQ-OLD" in e for e in errs), errs
 
 
 def test_converged_without_spec_delta_skips_disk_check(tmp_path: Path, repo_root: Path):
@@ -925,10 +852,7 @@ def test_two_slices_do_not_satisfy_specified_without_live_spec(tmp_path: Path, r
     spec_delta = (
         "---\n"
         f"change: {builder.change_id}\n"
-        "added: [docs/spec/monitoring/usage_stats.md#REQ-US-01]\n"
-        "modified: []\n"
-        "removed: []\n"
-        "---\n\n# Spec Delta\n"
+        "---\n\n## system.core\n\nDelta.\n"
     )
     (builder.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
     errs = check_gate(builder.change_dir, "specified")

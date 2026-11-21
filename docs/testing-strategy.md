@@ -155,14 +155,14 @@ deltafuse/
   - **Q-001 / analyzed**: гейт `analyzed` только при routing+slices+coverage на диске; `next` всегда один Analyze pass (routing | один slice | coverage); routing первым шагом. `workflow.call_width` убран в 3.3.6. Specify для feature не снимается.
   - **AN-001 / analyzed**: каждый distinct `primary_capability` в `routing.yaml` покрыт slice-файлом с тем же полем; один `SLICE-01` на две capability валит `analyzed`.
   - **AN-002 / analyzed**: ``done` пишет матрицу из routing+slices при записи гейта; unknown top-level keys на `coverage.yaml` не валят гейт; воркер не hand-write YAML.
-  - **AN-003 / specified**: `next` один срез Specify; spec-delta added/modified только в slice `spec_refs`; F-010 live spec не снимается.
+  - **AN-003 / specified**: `next` один срез Specify; разделы вычисленной разности только в файлах slice `spec_refs`; F-010 live spec не снимается.
   - **Q-005 / Q-006**: `route: code|docs|ops` (нет поля = `code`). docs/ops: `allowed_paths` вне src/tests, Verify без product pytest; Implement для `code` не ослабляется. Hidden code suite не применяется к docs/ops.
   - **AB-02 / AB-05 / analyzed**: skill не требует единственный `SLICE-01`; неизвестные ключи верхнего уровня `routing.yaml` (в т.ч. `schema_version`) не валят `analyzed`. Два slice-файла не заменяют live spec (F-010).
   - **AB-04 / analyzed**: `analysis.md` необязателен; гейт `analyzed` = routing+slices+coverage.
   - **F-006 / implemented, converged**: запись всего набора (`evidence/suite/<16 hex tree.code>.yaml`) принадлежит своему дереву кода (`tree.code`: корни кода продукта, `workflow.code_roots`, иначе `src/**` и `tests/**`; одна раскладка - `core/product_layout.py`; переводы строк не учитываются); после изменения кода гейт ждёт новый прогон набора на новом дереве, и его делает `done`. Green не устаревает (3.4 П3).
   - **LS-006 / declared, implemented, converged**: schema-valid evidence без штампа ядра (`recorded_by` + hash прогона) не закрывает гейт; `deltafuse evidence` штампует файл. syntax-error по-прежнему не authentic Red.
   - **LS-007 / host**: контракт leash Host MUST режет write-tools по `write` ответа `next --json`; generated Intake skill не учит писать `src/**`. Fuse-map UI и кнопки Cursor вне `src/deltafuse/**`.
-  - **Q-008 / converged**: `spec-delta.md` `added`/`modified` должны существовать в `docs/spec/**`; `removed` не должны. Пакет без `spec-delta.md` (S04) не требует сверки. Архив не merge SSOT.
+  - **Q-008 / converged**: принятая спецификация стоит (`converged.spec`, разность и цитируемые разделы как в вердикте); `converged.delta_disk` ушёл с 3.4 П10 - разность не может разойтись с диском. Архив не merge SSOT.
   - **Lock Hash**: Несовпадение `change.yaml.framework.content_hash` со значением из `.deltafuse/lock.yaml` отклоняется.
 
 ---

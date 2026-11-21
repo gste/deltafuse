@@ -138,8 +138,12 @@ class MockChangeBuilder:
         if gate == "declared":
             copies = record_declaring_snapshot(self.root_dir, self.change_dir)
             act["copied"] = declaring_paths(self.change_dir)
-        append(self.change_dir, change=self.change_id, kind="gate", act=act, paths=copies,
-               tree=manifest.record_tree(self.root_dir, self.change_dir, write_set=act.get("write_set")))
+        tree = manifest.record_tree(self.root_dir, self.change_dir, write_set=act.get("write_set"))
+        if gate == "intake":
+            from deltafuse.core.spec_acceptance import ANCHORS, record_anchors
+
+            tree[ANCHORS] = record_anchors(self.root_dir, self.change_dir)  # 3.4 П10: the difference's base
+        append(self.change_dir, change=self.change_id, kind="gate", act=act, paths=copies, tree=tree)
 
     def _held(self, gate: str) -> bool:
         from deltafuse.core import gates
@@ -222,15 +226,10 @@ class MockChangeBuilder:
         return self
 
     def step_specify(self) -> MockChangeBuilder:
-        spec_delta = (
-            f"---\n"
-            f"change: {self.change_id}\n"
-            f"added: []\n"
-            f"modified: []\n"
-            f"removed: []\n"
-            f"---\n\n# Spec Delta\nDetails\n"
-        )
-        (self.change_dir / "spec-delta.md").write_text(spec_delta, encoding="utf-8")
+        # 3.4 П10: spec-delta.md is prose, one section per slice; the difference is the Core's.
+        sections = "\n\n".join(f"## {f.stem}\n\nDetails" for f in sorted((self.change_dir / "slices").glob("*.md")))
+        (self.change_dir / "spec-delta.md").write_text(f"---\nchange: {self.change_id}\n---\n\n{sections}\n",
+                                                        encoding="utf-8")
         # The Core order: the analyzed gate, each slice's Specify done (3.4 П9), the Human Gate.
         self._core_advance("analyzed")
         self.specify_slices()

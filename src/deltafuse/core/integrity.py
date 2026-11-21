@@ -32,7 +32,11 @@ def find_spec_anchors(spec_file_path: Path) -> set[str]:
     """
     if not spec_file_path.is_file():
         return set()
-    text = spec_file_path.read_text(encoding="utf-8")
+    return spec_anchors_in(spec_file_path.read_text(encoding="utf-8"))
+
+
+def spec_anchors_in(text: str) -> set[str]:
+    """The anchors of a specification file's text (`find_spec_anchors`)."""
     html_anchors = re.findall(r"<(?:a|span)[^>]*(?:id|name)=['\"]([^'\"]+)['\"]", text, re.IGNORECASE)
     header_anchors = re.findall(r"\b((?:REQ|SC|POL)-[A-Z0-9_-]+)\b", text)
     return set(html_anchors) | set(header_anchors) | set(_HEADING_ID.findall(text))

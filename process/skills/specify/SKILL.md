@@ -19,11 +19,9 @@ Read the named slice, its typed delta, the spec files the step lists, accepted r
 
 ## Procedure
 
-1. If `requirement_delta` changes requirements, record this slice in `spec-delta.md` with `deltafuse artifact write --kind spec-delta --change <change-dir> --input <file.json>` (or the host's `artifact_write` tool with the same fields); put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). The Core writes `change` and the file itself. Never write this file by hand: the leash refuses it. A refused field comes back with its reason - fix that field and call again. Name only this slice's entries - every list present even when empty, each entry a spec path with the requirement anchor - the id a heading of that spec file starts with (`## REQ-01 Title` is cited as `#REQ-01`; any uppercase prefix works, `## US-001 ...` as `#US-001`, never a slug of the heading text); the Core merges them with earlier slices and appends your prose:
+1. Write the slice's requirements into its spec files, each under a heading that starts with a stable id (`## REQ-01 Title`; any uppercase prefix works, `## US-001 ...`). The Core computes what the Change adds, modifies and removes from those sections itself - nothing is listed by hand - and shows the difference to the human. Stay inside this slice's `spec_refs` files: a section changed elsewhere is refused at `specified.delta`.
 
-   The input's fields, their valid values and what the Core already knows are the `form` the Core hands out with the requirement; fill it in and pass it to `deltafuse artifact write`.
-
-   Use stable requirement/scenario IDs. Added/modified paths must stay inside this slice's `spec_refs`.
+   Then write this slice's prose in `spec-delta.md` - what the changed requirements now say and why - with `deltafuse artifact write --kind spec-delta --change <change-dir> --input <file.json>` (or the host's `artifact_write` tool), the slice's capability as `identity`; put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). Each slice has its own section; writing it again replaces only that section. Never write this file by hand: the leash refuses it. The input, the difference so far and the slice's anchors are the `form` the Core hands out with the requirement; a refusal comes back as the same form with its errors.
 2. Edit only declared specification files and requirements. Keep the live spec imperative and free of change-log prose.
 3. Apply an accepted capability catalog delta when required.
 4. Mirror every accepted Decision that affects observable behavior, a contract, policy, or required invariant into the named spec files.

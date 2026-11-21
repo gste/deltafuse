@@ -176,9 +176,7 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     spec = root / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8")
                     + "\n## REQ-02\n\nWHEN the system starts THE SYSTEM SHALL print a banner.\n", encoding="utf-8")
-    write(root, "spec-delta", {"identity": "spec-delta", "fields": {
-        "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []},
-        "body": "## system.core\n\nAdds REQ-02: a banner on start."})
+    write(root, "spec-delta", {"identity": "system.core", "body": "Adds REQ-02: a banner on start."})
     cli("done", change)  # system.core specified; the specification waits for the human
     commit(root, "specify close")
     cli("decide", change, "--spec", "--status", "accepted")

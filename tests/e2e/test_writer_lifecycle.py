@@ -109,9 +109,7 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     assert _selected(root)["skill"] == "specify"
     spec = root / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nWHEN the system starts THE SYSTEM SHALL print a banner.\n", encoding="utf-8")
-    _write(capsys, inputs, change, "spec-delta", {"identity": "spec-delta", "fields": {
-        "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": [],
-    }, "body": "## system.core\n\nAdds REQ-02: a banner on start."})
+    _write(capsys, inputs, change, "spec-delta", {"identity": "system.core", "body": "Adds REQ-02: a banner on start."})
     _cli(capsys, "done", str(change))  # system.core specified; the specification waits for the human
     assert _selected(root)["halt"]["kind"] == "spec"
     _step_done(root, capsys, "specify slice")

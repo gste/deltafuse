@@ -91,7 +91,7 @@ def test_a_bugfix_that_adds_a_requirement_does_not_skip_specify(tmp_path: Path, 
     _tasks_without_advance(builder)
 
     errors = check_gate(builder.change_dir, "decomposed")
-    assert any("docs/spec/** changed since this Change's Intake" in e and "docs/spec/core.md (modified)" in e for e in errors), errors
+    assert any("docs/spec/** changed since this Change's Intake" in e and "docs/spec/core.md#REQ-02 (added)" in e for e in errors), errors
     after = next_payload(tmp_path)[0]
     assert after["step"] == "specify" and after["requirement"]["id"] == "specified.slice"  # Specify is needed
     data, _ = done(builder.change_dir)

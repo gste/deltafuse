@@ -171,9 +171,7 @@ class Driver:
             spec.write_text(spec.read_text(encoding="utf-8")
                             + f"\n## {anchor}\n\nTHE SYSTEM SHALL calculate (pass {self.spec_passes}).\n",
                             encoding="utf-8")
-            self.write("spec-delta", {"identity": "spec-delta", "fields": {
-                "added": [f"docs/spec/core.md#{anchor}"], "modified": [], "removed": []},
-                "body": f"## system.core\n\nAdds {anchor}."})
+            self.write("spec-delta", {"identity": unit, "body": f"Adds {anchor}."})
         elif rid == "decomposed.tasks":
             ref = "docs/spec/core.md#REQ-02" if self.plan.spec_change else "docs/spec/core.md#REQ-01"
             for task in self.plan.tasks:

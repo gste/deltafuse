@@ -148,10 +148,7 @@ def test_f03_spec_rejection_returns_change_to_analyzed(
     (builder.change_dir / "spec-delta.md").write_text(
         "---\n"
         f"change: {builder.change_id}\n"
-        "added: []\n"
-        "modified: []\n"
-        "removed: []\n"
-        "---\n\n# Spec Delta\nDetails\n",
+        "---\n\n## system.core\n\nDetails\n",
         encoding="utf-8",
     )
     builder._core_advance("analyzed")

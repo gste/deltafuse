@@ -63,7 +63,7 @@ def _proposed_into_draft(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     )
     (builder.change_dir / "spec-delta.md").write_text(
         f"---\nchange: {builder.change_id}\n"
-        f"added: [{ref}]\nmodified: []\nremoved: []\n---\n\n# Spec Delta\n",
+        f"---\n\n## monitoring.usage_stats\n\nDelta.\n",
         encoding="utf-8",
     )
     builder.specify_slices()  # every slice's Specify done: the Human Gate is next (3.4 П9)
@@ -153,9 +153,7 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     base = git(root, "rev-parse", "HEAD").stdout.strip()
     put(root, "docs/spec/monitoring/usage_stats.md",
         "# monitoring.usage_stats\n\n## REQ-MON-01 Counters\n\nTHE SYSTEM SHALL count calls.\n")
-    write(root, "spec-delta", {"identity": "spec-delta", "fields": {
-        "added": ["docs/spec/monitoring/usage_stats.md#REQ-MON-01"], "modified": [],
-        "removed": []}, "body": "## monitoring.usage_stats\n\nAdds REQ-MON-01."}, change=change)
+    write(root, "spec-delta", {"identity": "monitoring.usage_stats", "body": "Adds REQ-MON-01."}, change=change)
     cli("done", change)  # monitoring.usage_stats specified; the specification waits for the human
     commit(root, "specify close")
     code, out = cli("decide", change, "--spec", "--status", "accepted", check=False)

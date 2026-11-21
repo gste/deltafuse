@@ -652,10 +652,18 @@ def allow_paths(
         raise DecideError("--allow cannot cover " + "; ".join(refused) + "; nothing was written")
     human_check = _check_password(product_root, password_prompt)
     allowed = {rel: receipts.file_digest(product_root / rel) for rel in files}
+    act: dict[str, Any] = {"note": note.strip()}
+    from deltafuse.core.spec_acceptance import ANCHORS, is_anchor_file, sections_now
+
+    spec_files = [rel for rel in files if is_anchor_file(rel)]
+    if spec_files:
+        # 3.4 П10 (owner's decision 2): the sections of an allowed specification file as they are now - the
+        # base a live Change's difference takes for that file from here on.
+        act[ANCHORS] = sections_now(product_root, spec_files)
     with ProductMutationLock(product_root):
         try:
             target, _ = receipts.write_product_record(
-                product_root, kind="allow", act={"note": note.strip()}, paths=allowed, by="human",
+                product_root, kind="allow", act=act, paths=allowed, by="human",
                 human_check=human_check,
             )
         except (ReceiptError, OSError) as ex:
@@ -825,10 +833,13 @@ def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], st
     recorded: list[str] = []
     with ProductMutationLock(product_root):
         if status == "accepted":
-            # Owner decision R3 (FL-13): the verdict is on the text of the cited requirements.
-            from deltafuse.core.spec_acceptance import cited_spec_refs, section_digests
+            # 3.4 П10 (section 2.4): the verdict is on the difference the Core computed and spec-delta.md's
+            # prose; owner decision R3 (FL-13): and on the text of every section it and the slices cite.
+            from deltafuse.core.spec_acceptance import cited_spec_refs, difference, section_digests
 
-            act["spec_sections"] = section_digests(product_root, cited_spec_refs(change_dir))
+            diff = difference(change_dir, product_root) or {}
+            act["delta"] = diff
+            act["spec_sections"] = section_digests(product_root, cited_spec_refs(change_dir, diff))
             # A-4: the acceptance answers the drafts this Change routes into as well.
             from deltafuse.core.analyze import routing_primary_capabilities
             from deltafuse.core.capability import CATALOG_REL, CapabilityError, activate_capabilities
