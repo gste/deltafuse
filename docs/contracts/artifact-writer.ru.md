@@ -59,8 +59,20 @@ Writer.
 
 ## 4. Виды и поля
 
-Виды, их места и поля Worker — из модели. Таблица полей генерируется из неё тестом документа
-(3.4 П10, шаг 10).
+Виды, их места и поля Worker — из модели; таблица генерируется из неё (tests/unit/test_model_schemas.py,
+`DELTAFUSE_UPDATE_DOCS=1`).
+
+<!-- generated: kinds -->
+| kind | file | written until | Worker fields | Core fields |
+|---|---|---|---|---|
+| `change` | `change.yaml` | `analyzed` | `title`, `intent` (until `intake`), `route` | `schema_version`, `id` |
+| `request` | `request.md` | `intake` | `sources`, `claims`, `claims.kind`, `claims.text`, body | `change` |
+| `routing` | `routing.yaml` | `analyzed` | `claims`, `claims.primary_capability`, `claims.related_capabilities` | `change` |
+| `slice` | `slices/{id}.md` | `analyzed` | `spec_refs`, body | `id`, `change`, `claims` |
+| `spec-delta` | `spec-delta.md` | `specified` | `added`, `modified`, `removed`, body | `change` |
+| `task` | `tasks/{id}.md` | `decomposed` | `slice`, `title`, `depends_on`, `requirement_delta`, `spec_refs`, `allowed_paths`, body | `id`, `change` |
+| `decision` | `docs/decisions/{id}.md` | while proposed | `title`, body | `id`, `status`, `change` |
+<!-- /generated -->
 
 ## 5. Отказ
 

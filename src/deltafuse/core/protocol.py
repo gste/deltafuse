@@ -243,6 +243,11 @@ def _waiting_row(sel: Selection) -> dict[str, Any]:
     }
 
 
+# The requirements a Worker answers by writing a kind, and that kind (its form goes into `next --json`).
+FORM_KINDS = {"intake.request": "request", "analyzed.routing": "routing", "analyzed.gap": "routing",
+              "analyzed.slices": "slice", "specified.slice": "spec-delta", "decomposed.tasks": "task"}
+
+
 def payload(product_root: Path, sel: Selection | None, others: list[Selection], *,
             intake_pending: bool | None = None) -> dict[str, Any]:
     """`next --json` (schema 2) for the selected Change."""
@@ -285,6 +290,13 @@ def payload(product_root: Path, sel: Selection | None, others: list[Selection], 
     # human's `workflow.tests`, the tests it selects, the timeout - so the Worker knows what `evidence` or
     # the next `done` starts. Absent where no run is made.
     run = {"run": outcome.run} if outcome is not None and outcome.run and sel.owner != "human" else {}
+    # 3.4 П10 (section 2.7, owner's decision 8): the kind the requirement writes, as a form built from
+    # core/model.py - what the Core knows filled in, the valid values listed. JSON only.
+    kind = FORM_KINDS.get(sel.answer.id) if sel.answer is not None and sel.owner != "human" else None
+    if kind is not None:
+        from deltafuse.core.model import form
+
+        run["form"] = form(kind, sel.ctx.path, product_root, ident=sel.unit if kind == "slice" else None)
     return {
         **base,
         "change": sel.ctx.change_id,
@@ -383,6 +395,8 @@ def render_text(data: dict[str, Any]) -> str:
         lines.append(f"write: {glob}")
     for cmd in data.get("do") or []:
         lines.append(f"do: {cmd}")
+    if data.get("form"):
+        lines.append(f"form: {data['form'].get('kind')} - deltafuse next --json")
     if data.get("run"):
         run = data["run"]
         lines.append(f"run: {' '.join(run.get('command') or [])} (timeout {run.get('timeout')} s)")

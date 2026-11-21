@@ -23,7 +23,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -151,7 +150,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -220,7 +218,8 @@
         "write: docs/spec/_capabilities.yaml",
         "write: docs/spec/core.md",
         "do: deltafuse artifact write --kind spec-delta --change docs/changes/CHG-303 --input .deltafuse/tmp/<file>.json",
-        "do: deltafuse done docs/changes/CHG-303"
+        "do: deltafuse done docs/changes/CHG-303",
+        "form: spec-delta - deltafuse next --json"
       ]
     },
     "json": {
@@ -232,6 +231,28 @@
           "deltafuse done docs/changes/CHG-303"
         ],
         "errors": [],
+        "form": {
+          "choices": {
+            "slices": [
+              "system.core"
+            ]
+          },
+          "context": {},
+          "fields": {
+            "added": "requirements added: <spec file>#<anchor>",
+            "modified": "requirements modified: <spec file>#<anchor>",
+            "removed": "requirements removed: <spec file>#<anchor>"
+          },
+          "input": {
+            "body": "<prose>",
+            "fields": {
+              "added": [],
+              "modified": [],
+              "removed": []
+            }
+          },
+          "kind": "spec-delta"
+        },
         "gate": "specified",
         "halt": null,
         "instruction": "Specify system.core: write its requirements into docs/spec/core.md and list them in spec-delta.md",
@@ -290,7 +311,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -424,7 +444,6 @@
         "  missing analyzed.routing (worker): Route every claim of request.md to the capability that owns it (routing.yaml, from the request and docs/spec/_capabilities.yaml)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  errors  analyzed.coverage (core): Gate analyzed: coverage cannot be derived: routing.yaml is missing: coverage is derived from routing and the slices, so write routing first (`deltafuse artifact write --kind routing`), then the slices, and run coverage last",
         "  ok      analyzed.phase (worker)",
@@ -558,7 +577,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -684,7 +702,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -859,7 +876,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -987,7 +1003,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -1128,7 +1143,6 @@
         "  missing analyzed.routing (worker): Route every claim of request.md to the capability that owns it (routing.yaml, from the request and docs/spec/_capabilities.yaml)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  errors  analyzed.coverage (core): Gate analyzed: coverage cannot be derived: routing.yaml is missing: coverage is derived from routing and the slices, so write routing first (`deltafuse artifact write --kind routing`), then the slices, and run coverage last",
         "  ok      analyzed.phase (worker)",
@@ -1259,7 +1273,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -1393,7 +1406,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -1527,7 +1539,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",
@@ -1591,7 +1602,8 @@
         "write: docs/changes/CHG-306/change.yaml",
         "write: docs/changes/CHG-306/evidence/suite/**",
         "do: deltafuse artifact write --kind task --change docs/changes/CHG-306 --input .deltafuse/tmp/<file>.json",
-        "do: deltafuse done docs/changes/CHG-306"
+        "do: deltafuse done docs/changes/CHG-306",
+        "form: task - deltafuse next --json"
       ]
     },
     "json": {
@@ -1603,6 +1615,40 @@
           "deltafuse done docs/changes/CHG-306"
         ],
         "errors": [],
+        "form": {
+          "choices": {
+            "depends_on": [],
+            "requirement_delta": [
+              "none",
+              "changes"
+            ],
+            "slice": [
+              "system.core"
+            ]
+          },
+          "context": {},
+          "fields": {
+            "allowed_paths": "every file it may write: code and its tests",
+            "depends_on": "tasks that must be implemented first",
+            "requirement_delta": "changes: it delivers a requirement this Change adds or modifies; none: the requirement stands as it is",
+            "slice": "the slice (its capability) whose requirements this task delivers",
+            "spec_refs": "the requirements it delivers: <spec file>#<anchor>",
+            "title": "one line of the task's outcome"
+          },
+          "input": {
+            "body": "<prose>",
+            "fields": {
+              "allowed_paths": [],
+              "depends_on": [],
+              "requirement_delta": "<requirement_delta>",
+              "slice": "<slice>",
+              "spec_refs": [],
+              "title": "<title>"
+            },
+            "identity": "TASK-001"
+          },
+          "kind": "task"
+        },
         "gate": "decomposed",
         "halt": null,
         "instruction": "Decompose the slices into tasks, each one result with its tests",
@@ -1656,7 +1702,6 @@
         "  ok      analyzed.routing (worker)",
         "  ok      analyzed.gap (worker)",
         "  ok      analyzed.slices (worker)",
-        "  ok      analyzed.name_family (worker)",
         "  ok      analyzed.draft_code (worker)",
         "  ok      analyzed.coverage (core)",
         "  ok      analyzed.phase (worker)",

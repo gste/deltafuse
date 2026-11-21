@@ -138,3 +138,18 @@ def test_no_other_list_of_places_in_the_core(repo_root: Path):
         assert "_KIND_PLACE" not in text, path
         if path.name in ("leash.py", "writeset.py"):
             assert '"routing.yaml"' not in text and '"tasks/**"' not in text, path
+
+
+@pytest.mark.parametrize("name", ["artifact-writer.md", "artifact-writer.ru.md"])
+def test_the_contract_table_is_the_models(repo_root: Path, name: str):
+    """3.4 П10 step 10: the Writer contract's table of kinds and fields is generated from core/model.py."""
+    begin, end = "<!-- generated: kinds -->", "<!-- /generated -->"
+    path = repo_root / "docs" / "contracts" / name
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    head, rest = text.split(begin, 1)
+    body, tail = rest.split(end, 1)
+    want = "\n" + model.render_fields_markdown()
+    if os.environ.get("DELTAFUSE_UPDATE_DOCS") == "1" and body != want:
+        path.write_text(head + begin + want + end + tail, encoding="utf-8", newline="\n")
+        body = want
+    assert body == want, f"{name}: the table differs from core/model.py; regenerate with DELTAFUSE_UPDATE_DOCS=1"

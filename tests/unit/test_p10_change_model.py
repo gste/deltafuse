@@ -258,3 +258,21 @@ def test_a_task_that_changes_cites_a_requirement_the_change_adds(tmp_path: Path,
     delta.write_text(delta.read_text(encoding="utf-8").replace("modified: []", "modified: [docs/spec/core.md#REQ-01]"),
                      encoding="utf-8")
     write_artifact(builder.change_dir, "task", identity="TASK-002", fields={**task, "requirement_delta": "changes"})
+
+
+# --- step 10: the form in `next --json` -------------------------------------------------------------
+
+
+def test_next_hands_out_the_form_of_the_kind_the_requirement_writes(tmp_path: Path):
+    d = fresh(tmp_path)
+    code, data = d.next()
+    assert data["requirement"]["id"] == "intake.request" and data["form"]["kind"] == "request", data
+    assert "observation" in data["form"]["choices"]["kind"]
+    intake(d, "adds", "never negative")
+    code, data = d.next()
+    form = data["form"]
+    assert data["requirement"]["id"] == "analyzed.routing" and form["kind"] == "routing", data
+    assert sorted(form["input"]["fields"]["claims"]) == ["CR-001", "CR-002"]
+    assert "system.core" in form["choices"]["primary_capability"] and form["context"]["CR-001"] == "adds"
+    code, out = d.cli("next", d.root)
+    assert "form: routing - deltafuse next --json" in out and '"choices"' not in out  # JSON only (decision 8)

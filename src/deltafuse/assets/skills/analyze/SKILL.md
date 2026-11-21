@@ -35,46 +35,19 @@ Every artifact below is written with `deltafuse artifact write --kind <kind> --c
 
 1. Assign every `CR-001`-style claim (three digits, not `CR-01`) one `primary_capability` plus optional related capabilities, and write `routing.yaml` (kind `routing`). `claims` is a map, not a list; a claim takes only these keys. When a claim changes what another capability owns - adds to its specification or its code (`code_roots` in the catalog) - route the claim to that capability as primary and list the capability that only uses it in `related_capabilities`: a related capability gets no slice, so nothing it owns would change.
 
-   ```json
-   {
-     "identity": "routing",
-     "fields": {
-       "claims": {
-         "CR-001": {
-           "primary_capability": "<domain>.<capability>",
-           "related_capabilities": []
-         }
-       }
-     }
-   }
-   ```
+   The input's fields, their valid values and what the Core already knows are the `form` the Core hands out with the requirement; fill it in and pass it to `deltafuse artifact write`.
 
    Routing names capabilities the catalog already holds. When the request needs one it does not, propose it before routing - do not fold the work into a neighbouring capability:
    `deltafuse capability propose <domain>.<name> --summary "one line" --spec docs/spec/<domain>/<name>.md --change <change-dir>`.
    It is added as a `draft`, routing accepts a draft, Specify writes that spec file, and the human makes it active when accepting the specification. Cite that promised spec path in the slice's `spec_refs`: while the capability is a draft the Writer accepts it even though the file does not exist yet. Never edit the catalog by hand.
-2. A slice is the group of the claims routed to one primary capability, named by it (`slices/<domain>.<capability>.md`); the Core writes its claims from the routing. The Core names the next capability without a slice; write that slice only (kind `slice`, `identity` the capability), its prose in the body.
+2. A slice is the group of the claims routed to one primary capability, named by it (`slices/<domain>.<capability>.md`); the Core writes its claims from the routing. The Core names the next capability without a slice; write that slice only (kind `slice`, `identity` the capability), its prose in the body. Do not collapse a multi-capability Change into a single slice: each primary capability has its own.
 
-   ```json
-   {
-     "identity": "<domain>.<capability>",
-     "fields": {
-       "spec_refs": ["docs/spec/<domain>/<capability>.md"]
-     },
-     "body": "Scope, dependencies, unchanged behaviour, intent, risk and size, in prose."
-   }
-   ```
+   The input's fields, their valid values and what the Core already knows are the `form` the Core hands out with the requirement; fill it in and pass it to `deltafuse artifact write`.
 3. In each slice `body`, in prose and not as extra fields: in/out of scope, dependencies, exact spec references, unchanged behavior, risks, context budget, and the classification `intent`, `delta_kind`, `requirement_delta`, `design_impact`, `risk`, `size`.
 4. Compute an explicit delta projection for specification, catalog, Decisions, tasks, tests, implementation, and evidence; use `operation: none` where considered but unchanged.
 5. Create proposed Decision records (kind `decision`) only for material product, architecture, integration, policy or operational choices the request leaves open. Leave `identity` out: the Core allocates `DEC-NNNN` and keeps it `proposed`; only the human accepts it. Do not raise one for a choice the request already settles.
 
-   ```json
-   {
-     "fields": {
-       "title": "One line of the question"
-     },
-     "body": "## Question and context\n\n...\n\n## Options and trade-offs\n\n..."
-   }
-   ```
+   The input's fields, their valid values and what the Core already knows are the `form` the Core hands out with the requirement; fill it in and pass it to `deltafuse artifact write`.
 
    `kind`: product | architecture | integration | policy | operational.
 6. Re-run only affected slices after human clarification or a terminal Decision.
@@ -87,4 +60,4 @@ Exit only when all claims are routed, every routing primary capability has a sli
 
 Write `routing.yaml`, `slices/**` and any Decision or catalog proposal through the Writer. The Core writes `coverage.yaml` and the `change.yaml` index. `analysis.md` is optional.
 
-Do not skip Specify, on any route. Set `route` in `routing.yaml` to `code` (default), `docs`, or `ops`; if the Change was scaffolded with another route, correct it with `deltafuse artifact write --kind change` (`{"target": "change.yaml", "fields": {"route": "docs"}}`).
+Do not skip Specify, on any route. The route is change.yaml's `route`: `code` (default), `docs`, or `ops`; if the Change was scaffolded with another route, correct it in Analyze with `deltafuse artifact write --kind change` (`{"fields": {"route": "docs"}}`).

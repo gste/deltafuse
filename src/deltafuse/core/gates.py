@@ -781,10 +781,13 @@ def _analyzed_slices(ctx: Ctx) -> Outcome | None:
     )
 
 
-def _analyzed_name_family(ctx: Ctx) -> Outcome | None:
+def name_family_warnings(ctx: Ctx) -> list[str]:
+    """3.4 П10 (owner's decision on М2): the name-family heuristic warns the human at the spec gate, it no
+    longer holds `analyzed` - a claim that adds a name to a family another capability specifies may be
+    unrouted (bench case M04). Removed once a second product passes with the warning."""
     from deltafuse.core.analyze import unrouted_name_family_errors
 
-    return errors_of(unrouted_name_family_errors(ctx.path, ctx.root), do=[_write(ctx, "routing"), _done(ctx)])
+    return [e.replace("Gate analyzed: ", "", 1) for e in unrouted_name_family_errors(ctx.path, ctx.root)]
 
 
 def _analyzed_draft_code(ctx: Ctx) -> Outcome | None:
@@ -867,8 +870,9 @@ def _specified_verdict(ctx: Ctx) -> Outcome | None:
          _decide(ctx, f"--spec --status {status}"))
         for verb, status in (("accept", "accepted"), ("reject", "rejected"))
     ]
+    warned = name_family_warnings(ctx)
     return human("spec", f"The specification of {ctx.change_id} waits for the human's verdict (spec-delta.md "
-                 "and the sections it cites)", rows)
+                 "and the sections it cites)" + "".join(f". Possibly unrouted: {w}" for w in warned), rows)
 
 
 def _specified_drafts(ctx: Ctx) -> Outcome | None:
@@ -1362,7 +1366,6 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("analyzed.gap", "analyzed", "worker", None, "after a reopened gap, the gap pass's `done`", _analyzed_gap,
            bit=True),
         _r("analyzed.slices", "analyzed", "worker", "capability", "a slice per primary capability", _analyzed_slices),
-        _r("analyzed.name_family", "analyzed", "worker", None, "no unrouted name family", _analyzed_name_family),
         _r("analyzed.draft_code", "analyzed", "worker", None, "no draft capability over code", _analyzed_draft_code),
         _r("analyzed.coverage", "analyzed", "core", None, "coverage derives", _analyzed_coverage),
     ) + _leash_requirements("analyzed"),

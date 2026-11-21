@@ -46,23 +46,6 @@ def _concrete(example: dict) -> dict:
     return json.loads(text)
 
 
-def test_the_skills_writer_examples_are_accepted_by_the_writer(tmp_path: Path, repo_root: Path):
-    """Roadmap item 1: the skills teach Writer inputs, not frontmatter. Each
-    example, with its placeholders filled, must pass the Writer as taught - in
-    lifecycle order, on one Change."""
-    from deltafuse.core.writer import split_envelope, write_artifact
-
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-800", title="Examples").step_intake()
-    for skill, kinds in (("analyze", ["routing", "slice", "decision"]), ("specify", ["spec-delta"]), ("decompose", ["task"])):
-        examples = _json_examples(repo_root / "process" / "skills" / skill / "SKILL.md")
-        assert len(examples) == len(kinds), skill
-        for example, kind in zip(examples, kinds):
-            identity, fields, body = split_envelope(_concrete(example))
-            receipt = write_artifact(builder.change_dir, kind, identity=identity, fields=fields, body=body)
-            assert receipt["operation"] == "create", (skill, kind)
-
-
 def test_task_schema_error_names_the_whole_shape(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-801", title="Shape").step_through_decompose()
@@ -137,3 +120,12 @@ def test_per_task_skills_close_the_change_gate_only_when_next_says_so(repo_root:
     text = (repo_root / "process" / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
     assert f"The `{gate}` gate covers every task of the Change: {skill} the task the Core names, then the next." in text
     assert "deltafuse advance" not in text and "deltafuse done" not in text
+
+
+def test_the_step_skills_hold_no_writer_example(repo_root: Path):
+    """3.4 П10 step 10: the form of `next --json` names the fields and their values; the skills keep the
+    judgement and no JSON example that could drift from core/model.py."""
+    for skill in ("intake", "analyze", "specify", "decompose"):
+        text = (repo_root / "process" / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+        assert "```json" not in text, skill
+        assert "`form`" in text, skill

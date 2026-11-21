@@ -50,7 +50,6 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `analyzed.routing` | worker | - | routing.yaml |
 | `analyzed.gap` | worker | - | after a reopened gap, the gap pass's `done` (bit) |
 | `analyzed.slices` | worker | capability | a slice per primary capability |
-| `analyzed.name_family` | worker | - | no unrouted name family |
 | `analyzed.draft_code` | worker | - | no draft capability over code |
 | `analyzed.coverage` | core | - | coverage derives |
 | `analyzed.phase` | worker | - | the analyze step changed only what it writes |

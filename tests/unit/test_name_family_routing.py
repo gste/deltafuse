@@ -81,7 +81,9 @@ def test_a_new_name_whose_family_no_other_capability_lists_passes():
     assert new_name_family_errors(claims, claim_texts(request, claims), SPECS) == []
 
 
-def test_the_analyzed_gate_refuses_it(tmp_path: Path, repo_root: Path):
+def test_the_spec_halt_warns_the_human_and_analyzed_closes(tmp_path: Path, repo_root: Path):
+    """3.4 П10 (owner's decision on М2): a warning to the human at the spec gate, no longer a refusal of
+    `analyzed`."""
     import yaml
 
     from deltafuse.core.fsm import check_gate
@@ -106,7 +108,11 @@ def test_the_analyzed_gate_refuses_it(tmp_path: Path, repo_root: Path):
     (builder.change_dir / "request.md").write_text(request_text(builder.change_id, {
         "CR-001": "Operations see the event `ratelimit.penalty_started`."}), encoding="utf-8")
     errors = check_gate(builder.change_dir, "analyzed")
-    assert any("adds the name `ratelimit.penalty_started`" in e for e in errors), errors
+    assert not any("adds the name" in e for e in errors), errors
+    from deltafuse.core.gates import Ctx, name_family_warnings
+
+    warned = name_family_warnings(Ctx(builder.change_dir))
+    assert any("adds the name `ratelimit.penalty_started`" in w for w in warned), warned
 
 
 # --- Audit 2026-11-17 (FE-6), owner decision R7 ------------------------------------------------------

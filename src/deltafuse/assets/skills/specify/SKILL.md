@@ -21,17 +21,7 @@ Read the named slice, its typed delta, the spec files the step lists, accepted r
 
 1. If `requirement_delta` changes requirements, record this slice in `spec-delta.md` with `deltafuse artifact write --kind spec-delta --change <change-dir> --input <file.json>` (or the host's `artifact_write` tool with the same fields); put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). The Core writes `change` and the file itself. Never write this file by hand: the leash refuses it. A refused field comes back with its reason - fix that field and call again. Name only this slice's entries - every list present even when empty, each entry a spec path with the requirement anchor - the id a heading of that spec file starts with (`## REQ-01 Title` is cited as `#REQ-01`; any uppercase prefix works, `## US-001 ...` as `#US-001`, never a slug of the heading text); the Core merges them with earlier slices and appends your prose:
 
-   ```json
-   {
-     "identity": "spec-delta",
-     "fields": {
-       "added": ["docs/spec/<domain>/<capability>.md#REQ-ID"],
-       "modified": [],
-       "removed": []
-     },
-     "body": "## <domain>.<capability>\n\nWhat changes for the human reviewer, in prose."
-   }
-   ```
+   The input's fields, their valid values and what the Core already knows are the `form` the Core hands out with the requirement; fill it in and pass it to `deltafuse artifact write`.
 
    Use stable requirement/scenario IDs. Added/modified paths must stay inside this slice's `spec_refs`.
 2. Edit only declared specification files and requirements. Keep the live spec imperative and free of change-log prose.

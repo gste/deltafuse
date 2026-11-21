@@ -168,10 +168,10 @@ Analyze — итеративный шаг. Если возникают суще�
 ---
 id: TASK-001
 change: CHG-001-user-auth
-slice: SLICE-01
+slice: system.core
 kind: feature
 depends_on: []
-requirement_delta: added
+requirement_delta: changes
 spec_refs:
   - docs/spec/identity/authentication.md#REQ-AUTH-001
 design_ref: null

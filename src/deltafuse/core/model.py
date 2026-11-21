@@ -922,8 +922,11 @@ def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
         choices["slices"] = sorted(_metas(change_dir / "slices"))
     envelope: dict[str, Any] = {"fields": fields}
     if spec.ids.how != "single":
-        envelope = {"identity": ident or (spec.ids.template.format(n=1) if spec.ids.template else
-                                          f"<{spec.name} id>"), **envelope}
+        if not ident and spec.ids.template and spec.in_change:
+            taken = [int(m.group(1)) for m in (re.match(re.escape(spec.ids.prefix) + "([0-9]+)", p.name)
+                                               for p in change_dir.glob(spec.glob())) if m]
+            ident = spec.ids.template.format(n=max(taken + [0]) + 1)
+        envelope = {"identity": ident or (choices.get("identity") or [f"<{spec.name} id>"])[0], **envelope}
     if spec.body:
         envelope["body"] = "<prose>"
     out: dict[str, Any] = {"kind": kind, "input": envelope, "choices": choices, "context": context,
@@ -948,6 +951,27 @@ def claim_texts(change_dir: Path) -> dict[str, str]:
 
 SCHEMA_HEADER = ("# Generated from src/deltafuse/core/model.py (3.4 П10): the one definition of this kind.\n"
                  "# Do not edit; tests/unit/test_model_schemas.py regenerates it with DELTAFUSE_UPDATE_SCHEMAS=1.\n")
+
+
+def render_fields_markdown() -> str:
+    """The table of kinds and fields the Writer contract shows, generated from the model (one definition)."""
+    def names(fields: tuple[F, ...], owner: str) -> list[str]:
+        out: list[str] = []
+        for f in fields:
+            inner = f.type.value if isinstance(f.type, MapOf) else f.type
+            inner = inner.item if isinstance(inner, ListOf) else inner
+            if f.owner == owner:
+                out.append(f"`{f.name}`" + (f" (until `{f.until}`)" if f.until else ""))
+            if isinstance(inner, Obj) and f.owner == "worker":
+                out += [f"`{f.name}.{g.name}`" for g in inner.fields if g.owner == owner]
+        return out
+
+    rows = ["| kind | file | written until | Worker fields | Core fields |", "|---|---|---|---|---|"]
+    for spec in KINDS.values():
+        worker = names(spec.fields, "worker") + (["body"] if spec.body else [])
+        rows.append(f"| `{spec.name}` | `{spec.place}` | {f'`{spec.until}`' if spec.until else 'while proposed'} | "
+                    f"{', '.join(worker) or '-'} | {', '.join(names(spec.fields, 'core')) or '-'} |")
+    return "\n".join(rows) + "\n"
 
 
 def render_schema(kind: str) -> str:
