@@ -120,31 +120,35 @@ def test_routing_capability_synonym_names_primary(registry: SchemaRegistry):
     assert "primary_capability" in blob
 
 
-def test_short_claim_id_names_cr001(registry: SchemaRegistry):
-    errors = registry.validate(
-        "routing",
-        {
-            "change": "CHG-001",
-            "claims": {"CR-01": {"primary_capability": "system.core"}},
-        },
-    )
-    blob = "\n".join(errors)
-    assert "CR-01" in blob
-    assert "CR-001" in blob
+def _refusal(tmp_path: Path, repo_root: Path, kind: str, **envelope) -> str:
+    """3.4 П10 step 10: the synonym hints went from the schemas; the Writer's refusal is the kind's form -
+    its keys and the claims the request has - with the errors by field."""
+    import json
+
+    import pytest
+
+    from deltafuse.core.writer import Refused, write_artifact
+    from tests.fixtures.change_builder import MockChangeBuilder
+
+    install(target_dir=tmp_path, framework_root=repo_root)
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-001", title="First write").step_intake()
+    builder._core_advance("intake")
+    if kind == "slice":
+        write_artifact(builder.change_dir, "routing", fields={"claims": {
+            "CR-001": {"primary_capability": "system.core"}}})
+    with pytest.raises(Refused) as refused:
+        write_artifact(builder.change_dir, kind, **envelope)
+    return str(refused.value) + "\n" + json.dumps(refused.value.form)
 
 
-def test_slice_short_claim_names_cr001(registry: SchemaRegistry):
-    errors = registry.validate(
-        "slice",
-        {
-            "id": "system.core",
-            "change": "CHG-001",
-            "title": "T",
-            "status": "draft",
-            "primary_capability": "system.core",
-            "claims": ["CR-01"],
-        },
-    )
-    blob = "\n".join(errors)
+def test_short_claim_id_names_cr001(tmp_path: Path, repo_root: Path):
+    blob = _refusal(tmp_path, repo_root, "routing",
+                    fields={"claims": {"CR-01": {"primary_capability": "system.core"}}})
     assert "CR-01" in blob
-    assert "CR-001" in blob
+    assert "CR-001" in blob  # the form keys the routing by the request's claims
+
+
+def test_slice_short_claim_names_cr001(tmp_path: Path, repo_root: Path):
+    blob = _refusal(tmp_path, repo_root, "slice", identity="system.core", fields={"claims": ["CR-01"]})
+    assert "/claims" in blob and "the Core's" in blob  # a slice's claims are the routing's
+    assert "CR-001" in blob  # the form names the claims the routing gives the slice
