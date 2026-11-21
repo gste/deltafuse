@@ -23,8 +23,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from deltafuse.core import model, receipts
 from deltafuse.core.model import KINDS, Problem
 

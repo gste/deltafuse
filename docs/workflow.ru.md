@@ -42,8 +42,8 @@ Intake
 - **Reads**: только сообщение пользователя, явно переданные файлы из `docs/intake/**` и правила санитизации.
 - **Must NOT Read**: `docs/spec/**`, `docs/decisions/**`, задачи, тесты, исходный код продукта.
 - **Writes**:
-  - `docs/changes/<change-id>/change.yaml` по шаблону Change (без статуса: гейт `intake` записывает `done`; без ключа `provenance:`; `source.request` = `request.md`);
-  - `docs/changes/<change-id>/request.md` со стабильными идентификаторами `CR-001` (три цифры, не `CR-01`) и секцией Provenance в markdown.
+  - `change.yaml` и пустой `request.md` пишет `deltafuse new <product-root> <change-id> --intent <intent>` (без статуса: гейт `intake` записывает `done`);
+  - запрос пишется через Artifact Writer (`artifact write --kind request`): `claims` - каждое существенное утверждение источников, `{kind, text}`, `sources` - файлы из `docs/intake/`, и тело-проза (контекст, Provenance). Ядро нумерует claims `CR-001`, `CR-002`, … по порядку и пишет их во frontmatter `request.md`; claims из прозы регулярным выражением не извлекаются (3.4 П10).
 
 ### Правила
 1. Все высказывания пользователя классифицируются на:
@@ -55,51 +55,35 @@ Intake
 3. Любое последующее уточнение от пользователя оформляется как ревизия или суперсессия конкретного claim, а не перезаписывает историю запроса.
 
 ### Gate
-Каждое существенное утверждение входного документа представлено стабильным `CR-*` либо явно помечено как исключённое из скоупа.
+Каждое существенное утверждение входного документа представлено claim во frontmatter `request.md` (`intake.request`) либо явно помечено в прозе как исключённое из скоупа. После записи гейта `intake` claims и `intent` не меняются; запись гейта хранит и разделы `docs/spec/**`, против которых Ядро считает разность спецификации Change.
 
 ---
 
 ## 2. Analyze
 
 ### Цель
-Сопоставить требования (claims) с принятым состоянием продукта (`docs/spec/**`), сгруппировать их в изолированные слайсы (Slices), выявить развилки решений и сформировать типизированную дельту (Delta) по каждому затронутому слою.
+Сопоставить требования (claims) с принятым состоянием продукта (`docs/spec/**`), направить каждый claim в capability, которая им владеет, описать срез каждой primary capability и выявить развилки решений.
 
 ### Pass A: Routing
 1. Читаются `request.md`, каталог возможностей `docs/spec/_capabilities.yaml` и краткие сводки глобальных политик.
 2. Не загружается вся спецификация и кодовая база.
-3. Каждому claim (`CR-001`, три цифры) назначается:
-   - ровно одна `primary_capability` (поле так и называется, не `capability`);
-   - опциональные связанные capabilities и применимые политики (`policies`).
-4. Результат маршрутизации — карта в `routing.yaml`, не список.
+3. Каждому claim запроса ровно один раз назначается `primary_capability` - capability, которая владеет его поведением, - и `related_capabilities`, которые его только используют.
+4. `routing.yaml` пишется через `artifact write --kind routing`; форма из `next --json` перечисляет claims и capabilities каталога. Чужой claim, неизвестная capability, claim без маршрута отказываются при записи.
 
 Маршрутизация — первая запись Analyze. `deltafuse next` называет одно требование Analyze за раз: `analyzed.routing`, затем `analyzed.slices` для каждой непокрытой primary capability из routing. Две capability не попадают в одно требование. Гейт `analyzed` записывает `done`, когда выполнены все требования. Analyze не снимает Specify и не auto-accept Decisions.
 
 ### Pass B: Slice Analysis
-1. Связанные claims группируются в изолированные аналитические слайсы (`slices/SLICE-NN.md`). Один файл на primary capability: две capability дают `SLICE-01` и `SLICE-02`, не один `SLICE-01`.
+1. Срез - группа claims одной primary capability, названная ею: `slices/<capability>.md` (`artifact write --kind slice`, identity - capability). `id` и `claims` среза пишет Ядро из routing - срез не может разойтись с ним; Воркер пишет прозу (границы, неизменное поведение, риски) и при желании сужает `spec_refs` (по умолчанию - `spec` capability в каталоге). Две capability дают два среза.
 2. Для каждого слайса загружаются **только** закреплённые за ним модули спецификации, релевантные принятые решения (`docs/decisions/**`) и явно запрошенные диагностические данные.
-3. Формируются артефакты:
-   - `slices/SLICE-NN.md` (границы слайса, затронутые требования, контекстный бюджет);
-   - `coverage.yaml` пишет Ядро из routing и frontmatter срезов при записи гейта;
-   - типизированные проекции дельты в `change.yaml`;
-   - опционально `analysis.md` (общий аналитический отчёт; гейт `analyzed` его не требует).
+3. `coverage.yaml` пишет Ядро из routing и срезов при записи гейта; опционально `analysis.md` (общий аналитический отчёт; гейт `analyzed` его не требует).
 
-### Типизированная дельта (Typed Delta)
-Для каждого слайса вычисляется явная типизированная дельта (`DELTA-NN`) по 7 нормативным проекциям из `change.schema.yaml`:
-- `specification`: `none | add | modify | remove | mixed` (со ссылками `refs` на модули/требования спеки);
-- `catalog`: `none | add | modify | remove` (со ссылками `refs` на идентификаторы capabilities в `_capabilities.yaml`);
-- `decisions`: `none | propose | supersede` (со ссылками `refs` на `DEC-*`);
-- `tasks`: `none | derive | modify | remove` (со ссылками `refs` на атомарные задачи `TASK-*`);
-- `tests`: `none | add | modify | remove` (со ссылками `refs` на тест-файлы);
-- `implementation`: `none | add | modify | remove | mixed` (со ссылками `refs` на корни исходного кода);
-- `evidence`: `none | record` (со ссылками `refs` на файлы доказательств).
-Каждой дельте присваивается `kind`: `requirements | conformance | structural | operational | mixed`.
-Типизированная дельта — способ прочитать Change, а не артефакт: её не пишет ни одна команда, а `deltas` в `change.yaml` остаётся пустым. Её несут `spec-delta.md` (проекция спецификации, принятая человеком), `requirement_delta` и `allowed_paths` каждой задачи (задачи, тесты, реализация) и записи evidence; гейты читают их.
+То, что делает Change, читается из его артефактов, а не пишется отдельной дельтой: разность спецификации, которую считает Ядро (Specify), `requirement_delta` и `allowed_paths` каждой задачи, набор записи и записи evidence; гейты читают их.
 
-### Инварианты типизированной дельты (Typed Delta Invariants)
-- Если `specification.operation` равен `none`, Change не меняет нормативную спецификацию; он классифицируется как **дефект реализации (Implementation Bug)** или **рефакторинг**. Bugfix тогда пропускает **Specify**, пока `docs/spec/**` не изменилась с Intake; Change с другим intent фиксирует в `spec-delta.md`, что существующая спека уже предписывает требуемое поведение.
-- Если `specification.operation` равен `add`, `modify`, `remove` или `mixed`, Change обязан пройти этап **Specify** с обновлением требований в `docs/spec/**`.
-- Если `catalog.operation` равен `add`, `modify` или `remove`, требуется обновление каталога `_capabilities.yaml` через человеческий рубеж (Human Gate: Capability Boundary). Новую возможность воркер предлагает командой `deltafuse capability propose <domain>.<name> --summary "…" --spec docs/spec/<domain>/<name>.md --change <change-dir>`; Ядро записывает её как `status: draft`, а запись в журнале Change ручается за эту одну запись каталога. Routing принимает draft, и срез может сослаться в `spec_refs` на файл спецификации, который этот draft обещает, хотя Specify его ещё не написал, — Artifact Writer и гейт `analyzed` разрешают ровно этот путь, пока возможность в статусе draft. Человек переводит её в `active`, принимая спецификацию: `deltafuse decide <change-dir> --spec --status accepted` записывает `status: active` каждой draft-возможности из routing этого Change, в записи этого вердикта человека; гейты `specified` и `converged` не закрываются, пока возможность из routing остаётся draft.
-- Если `decisions.operation` равен `propose`, формируются черновики решений в `docs/decisions/DEC-*` в статусе `proposed`, а каждый гейт Change останавливается (`open.decisions`) до ответа человека.
+### Инварианты Change
+- Change с пустой разностью спецификации не меняет нормативную спецификацию (**дефект реализации** или **рефакторинг**). Bugfix тогда пропускает **Specify**; Change с другим intent цитирует существующие требования в `spec_refs` срезов.
+- Change, который добавляет, меняет или удаляет раздел `docs/spec/**`, проходит **Specify** и вердикт человека.
+- Новую возможность Воркер предлагает командой `deltafuse capability propose <domain>.<name> --summary "…" --spec docs/spec/<domain>/<name>.md --change <change-dir>`; Ядро записывает её как `status: draft`, а запись в журнале Change ручается за эту одну запись каталога. Routing принимает draft, и срез может сослаться в `spec_refs` на файл спецификации, который этот draft обещает, хотя Specify его ещё не написал. Человек переводит её в `active`, принимая спецификацию: `deltafuse decide <change-dir> --spec --status accepted` записывает `status: active` каждой draft-возможности из routing этого Change; гейты `specified` и `converged` не закрываются, пока возможность из routing остаётся draft (Human Gate: Capability Boundary).
+- Предложенное решение (`docs/decisions/DEC-*`, `status: proposed`) останавливает каждый гейт Change (`open.decisions`) до ответа человека.
 
 ### Аналитические исходы (Outcomes)
 | Исход | Значение | Следующее действие |
@@ -160,31 +144,26 @@ Analyze — итеративный шаг. Если возникают суще�
 ### Context Contract
 - **Reads**: слайс, точечные ссылки на требования спецификации (`REQ-*`), опциональный `design.md`, граф зависимостей capabilities, компактные интерфейсы затронутых модулей кода/тестов.
 - **Must NOT Read**: весь сырой интейк, несвязанные части кодовой базы или другие Changes.
-- **Writes**: задачи в директории `docs/changes/<change-id>/tasks/TASK-NNN.md` (имя `TASK-NNN-<slug>.md` допустимо; `id` в frontmatter — `TASK-001` без slug).
+- **Writes**: задачи `docs/changes/<change-id>/tasks/TASK-NNN.md` через `artifact write --kind task`.
 
 ### Контракт атомарной задачи
-Каждая задача оформляется в файле `tasks/TASK-NNN.md` (опционально `TASK-NNN-<slug>.md`) с YAML frontmatter, соответствующим `task.schema.yaml`. `id` — `TASK-001` (только цифры). В `change.yaml` поле `tasks` — список этих строк.
+Каждая задача - `tasks/TASK-NNN.md`, записанная `artifact write --kind task` (номер даёт Ядро, или Воркер называет `identity: TASK-NNN`). `id` и `change` пишет Ядро; поля Воркера - те, что перечисляет форма `decomposed.tasks`:
 ```yaml
 ---
 id: TASK-001
 change: CHG-001-user-auth
-slice: system.core
-kind: feature
+slice: identity.auth
+title: Проверка учётных данных и выдача токена доступа
 depends_on: []
 requirement_delta: changes
 spec_refs:
   - docs/spec/identity/authentication.md#REQ-AUTH-001
-design_ref: null
 allowed_paths:
-  - src/identity/auth/**
-  - tests/identity/auth/**
-forbidden_paths:
-  - src/identity/session/**
-context_budget:
-  max_tokens: 64000
-  max_files: 24
+  - src/identity/auth/login.py
+  - tests/identity/auth/test_login.py
 ---
 ```
+`slice` - capability, требования которой задача выполняет; `requirement_delta` - `changes`, когда задача выполняет требование, которое этот Change добавляет или меняет (один из её `spec_refs` - в разности Change; проверяется при записи), и `none`, когда требование стоит как есть. Бюджет контекста продукта (`context` в `.deltafuse/config.yaml`) ограничивает `spec_refs` и `allowed_paths` - тоже при записи. Задача пишется, пока гейт `decomposed` не записан; дальше Decompose открывает только человек.
 
 Тело Markdown определяет операционный контракт:
 ```markdown
@@ -209,7 +188,7 @@ context_budget:
 ```
 
 ### Gate
-Каждое требование слайса покрыто задачами; граф зависимостей между задачами ацикличен и разрешим; скоуп строго ограничен объявленной дельтой.
+У каждого слайса есть живая задача; каждая задача записана Writer (её форма, ссылки, граф зависимостей без цикла и бюджет проверены тогда); пути задач - в границах слайсов и в коде primary capabilities (`decomposed.bounds`, `decomposed.ownership`).
 
 ---
 
@@ -269,9 +248,9 @@ context_budget:
 Проверяется непрерывная цепочка артефактов:
 ```text
 Raw intent (docs/intake/...)
-  -> Claim (CR-* or stable O1/E1 IDs in request.md)
+  -> Claim (CR-* in request.md's frontmatter)
   -> Owning Capability (routing.yaml)
-  -> Slice Delta (slices/SLICE-NN.md, change.yaml)
+  -> Slice (slices/<capability>.md)
   -> Specification Requirement (docs/spec/... REQ-*)
   -> Atomic Task (tasks/TASK-NNN-*.md)
   -> Declare Test (evidence/red/...)

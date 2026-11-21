@@ -165,30 +165,30 @@ Core provides a schema-driven serialization and validation service for Change pa
 ### The Worker's path: `artifact write`
 
 The Worker writes structure only through the Writer; it writes prose (the body) and
-names fields, and the Core writes `id`, `change`, a task's
-`context_budget`, the file and the `change.yaml` index (roadmap item 1):
+the fields the kind's form names, and the Core writes `id`, `change`, a slice's
+`claims`, the file and one `write` record (3.4 П10):
 
 ```text
 deltafuse artifact write --kind task --change docs/changes/CHG-101 --input task.json
 ```
 
-`task.json` is `{"identity": "TASK-001", "fields": {...}, "body": "prose"}`. No file
-yet: it is created; a file: only the fields given change, and the Core reads the
-expected sha256 itself. `spec-delta` lists merge per slice and its prose is
-appended. A host with tool calling exposes the same input as a typed tool.
-Kinds: `task`, `slice`, `routing`, `spec-delta`, `change`, `decision` (a proposed Decision under `docs/decisions/`). The leash refuses a
-`routing.yaml`, `spec-delta.md`, slice or task file whose bytes neither the Writer
-nor the Core (`decide`) produced.
+`task.json` is `{"identity": "TASK-001", "fields": {...}, "body": "prose"}`; `next --json`
+hands it out as the requirement's `form` with what the Core knows filled in and the valid
+values listed. No file yet: it is created; a file: the fields given replace theirs. The
+same write twice is a no-op; a refusal (exit 1) is the same form with the errors by field.
+A `spec-delta` write names its slice and replaces that slice's section of prose. A host
+with tool calling exposes the same input as a typed tool.
+Kinds: `change`, `request`, `routing`, `slice`, `spec-delta`, `task`, `decision` (a proposed Decision under
+`docs/decisions/`) - each defined once in `src/deltafuse/core/model.py`, with the step it is written until
+(docs/contracts/artifact-writer.md). A file of a kind whose bytes are not the ones its last record names was
+written by hand: the leash refuses it, and the gates (`open.package`) name it.
 
 `artifact write` is the Writer's only command: the earlier `describe`, `create`, `update`,
-`validate` and `update-index` subcommands were removed in 3.3.9 - no skill used them, and
-`write` creates or updates and keeps the `change.yaml` index itself.
+`validate` and `update-index` subcommands were removed in 3.3.9 - no skill used them. Since 3.4
+`change.yaml` holds no index of the Change's files.
 
 ### Legacy Artifacts
 Existing artifacts are never automatically rewritten or bulk-migrated; the Writer reads manually authored ones. New writes of `routing.yaml`, `spec-delta.md`, slices and tasks go through the Writer: the leash judges only what changed since its base, so artifacts already committed are not affected.
-
-### Canonicalization Opt-in
-Noncanonical metadata of an existing artifact is not reformatted without explicit consent: the service API (`ArtifactService.update`) takes a `canonicalize_metadata` opt-in together with the expected target hash. The CLI exposes no such option.
 
 ### Transaction Recovery Procedure
 A Writer operation (`artifact write`) is one file and one `write` record in the Change's `receipts.jsonl` (3.4 П10). A write cut between the two is finished by running the same write again: the bytes are already there, so only the record is appended. A file whose bytes no record vouches for was edited by hand; the Writer then takes only a whole write of the kind.

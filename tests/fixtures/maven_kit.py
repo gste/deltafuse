@@ -139,15 +139,5 @@ class MavenDriver(Driver):
         self.methods[method_of(task)] = "7" if correctly else "8"
         write(self.root / self.calc, calc_source(self.methods))
 
-    def act(self, data):  # the tasks' paths are Java files
-        req = data.get("requirement") or {}
-        if req.get("id") == "decomposed.tasks":
-            ref = "docs/spec/core.md#REQ-02" if self.plan.spec_change else "docs/spec/core.md#REQ-01"
-            for task in self.plan.tasks:
-                test = self.test_path(task)
-                self.write("task", {"identity": task.tid, "fields": {
-                    "slice": "system.core", "title": f"Do {task.tid}", "depends_on": task.depends_on, "requirement_delta": task.delta, "spec_refs": [ref],
-                    "allowed_paths": [self.calc, test]},
-                    "body": f"{task.tid}. Oracle: {test}."})
-            return []
-        return super().act(data)
+    def paths(self, task: Task) -> list[str]:  # the tasks' paths are Java files
+        return [self.calc, self.test_path(task)]

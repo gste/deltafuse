@@ -1,24 +1,18 @@
-"""Deterministic Change scaffolding and derived child indexing (AW-14).
+"""Deterministic Change scaffolding (AW-14).
 
-``deltafuse new <change-id>`` creates a minimal, schema-valid Change package.
-``update_change_child_index`` updates change.yaml child lists (tasks, slices,
-decisions, deltas) from actual child artifacts on disk under ProductMutationLock.
+``deltafuse new <change-id>`` creates a minimal, schema-valid Change package. 3.4 П10: change.yaml holds
+no index of the Change's files any more.
 """
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from deltafuse.core.artifact_codec import strict_encode_yaml
-from deltafuse.core.artifact_lock import ProductMutationLock
-from deltafuse.core.artifact_reader import strict_read_artifact, strict_parse_yaml
 from deltafuse.core.artifact_registry import ArtifactRegistry
-from deltafuse.core.artifact_storage import atomic_replace
-from deltafuse.core.fsm import find_repo_root
 
 VALID_ROUTES = ("code", "docs", "ops")
 CHANGE_ID_PATTERN = r"^CHG-[0-9]{3,}(-[a-z0-9-]+)?$"

@@ -7,12 +7,11 @@ and pre-commit authority fingerprint recheck.
 
 from __future__ import annotations
 
-import hashlib
 import os
 from pathlib import Path
 import threading
 import time
-from typing import Any, Callable
+from typing import Any
 
 
 class ArtifactLockError(Exception):

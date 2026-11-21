@@ -27,8 +27,9 @@ written by Core commands, never through the Writer.
 ```
 
 - `identity` - only where the Worker names the artifact: a task (`TASK-NNN`; left out, the Core gives
-  the next number), a slice (`SLICE-NN`), a Decision to edit (`DEC-NNNN`; left out, the next number).
-  A kind that is one file (`change`, `routing`, `spec-delta`) takes none.
+  the next number), a slice (its capability, `billing.fees`), a section of `spec-delta.md` (the slice's
+  capability: the write replaces that section of prose alone), a Decision to edit (`DEC-NNNN`; left out,
+  the next number). Another kind that is one file (`change`, `request`, `routing`) takes none.
 - `fields` - the kind's fields the Worker writes. A field sent replaces the one on disk; a field left
   out stays as it is.
 - `body` - the prose of a kind with a body; left out, the prose on disk stays.
@@ -54,6 +55,14 @@ The Worker never names a path: `target` is refused, and so is `request_id` (ther
 {"kind": "write", "by": "worker", "act": {"artifact": "task", "id": "TASK-002", "operation": "create",
  "fields": ["allowed_paths", "title"]}, "paths": {"docs/changes/CHG-001/tasks/TASK-002.md": "<sha256>"}}
 ```
+
+`deltafuse next --json` hands out the input of the kind a requirement writes as its `form`: what the Core
+knows filled in, the rest a placeholder, the valid values in `choices`, the field instructions in
+`fields`, and for Decompose and Specify the Change's computed difference to the specification. A refusal
+(exit 1) prints the same form with `errors` by field path.
+
+The gates no longer read a Worker kind's schema: `open.package` asks only that each file's bytes are the
+ones its last record vouches for (or a human's allowance names); a hand-written file is named as such.
 
 A write cut between the file and its record is finished by running the same write again: the bytes are
 already there, so only the record is appended. There is no transaction journal, no request id and no

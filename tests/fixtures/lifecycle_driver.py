@@ -2,6 +2,8 @@
 
 The driver loops: `next --json` -> the kit's action for the requirement it names (writing content
 with `artifact write` and `evidence`) -> `done <change>`; on a halt it picks one of `halt.choices`
+(3.4 П10: an artifact is written only from the `form` the requirement hands out - its placeholders
+filled from the form's own choices and the scenario's preferred values; no field is named here)
 by the scenario's plan and runs that choice's command - the human's `decide`. It records every
 CLI command it ran, so a test can check that the lifecycle moved by `next`, `done` and the
 halt's own commands alone.
@@ -37,9 +39,12 @@ CONTENT = ("artifact", "capability", "evidence", "new")
 @dataclass
 class Task:
     tid: str
-    flag: str  # the line Implement adds to src/calc.py
+    flag: str  # the line Implement adds to its file
     delta: str = "changes"
     depends_on: list[str] = field(default_factory=list)
+    capability: str = "system.core"  # the slice it delivers
+    ref: str | None = None  # the requirement it delivers (default: what the Change specified, else REQ-01)
+    file: str = "src/calc.py"  # the product file Implement writes
 
 
 @dataclass
@@ -50,6 +55,10 @@ class Plan:
     intent: str = "feature"
     tasks: list[Task] = field(default_factory=lambda: [Task("TASK-001", "FEATURE_001 = True")])
     spec_change: bool = True
+    # the capability each claim is routed to, in claim order (one claim per task; default: the tasks')
+    routes: list[str] | None = None
+    # requirement id -> what the scenario does before the Worker's work for it (a human's edit)
+    before: dict[str, Callable[["Driver"], None]] = field(default_factory=dict)
     # halt kind or requirement id -> the choice ids to take, one per time the halt is met
     answers: dict[str, list[str]] = field(default_factory=dict)
     # the outcomes verification.md records, one per Verify pass (the last one repeats)
@@ -124,62 +133,124 @@ class Driver:
 
     # --- the kit -----------------------------------------------------------------------------------
 
+    def test_path(self, task: Task) -> str:
+        return f"tests/test_{task.tid.lower().replace('-', '_')}.py"
+
+    def paths(self, task: Task) -> list[str]:
+        """Every file the task may write: its product file and its oracle."""
+        return [task.file, self.test_path(task)]
+
     def oracle(self, task: Task) -> str:
-        rel = f"tests/test_{task.tid.lower().replace('-', '_')}.py"
+        rel = self.test_path(task)
         path = self.root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.is_file():
             path.write_text(
                 "from pathlib import Path\n\n\ndef test_flag():\n"
-                f"    assert {task.flag!r} in Path('src/calc.py').read_text(encoding='utf-8'), "
+                f"    assert {task.flag!r} in Path({task.file!r}).read_text(encoding='utf-8'), "
                 f"'{task.tid} not implemented'\n",
                 encoding="utf-8",
             )
         return rel
 
     def implement(self, task: Task, *, correctly: bool = True) -> None:
-        calc = self.root / "src" / "calc.py"
-        text = calc.read_text(encoding="utf-8")
+        target = self.root / task.file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        text = target.read_text(encoding="utf-8") if target.is_file() else ""
         line = task.flag if correctly else task.flag.replace("True", "False")
         if line not in text:
-            calc.write_text(text + line + "\n", encoding="utf-8")
+            target.write_text(text + line + "\n", encoding="utf-8")
 
     def task_of(self, tid: str | None) -> Task:
         return next(t for t in self.plan.tasks if t.tid == tid)
+
+    def ref_of(self, task: Task) -> str:
+        if task.ref:
+            return task.ref
+        return "docs/spec/core.md#REQ-02" if self.plan.spec_change else "docs/spec/core.md#REQ-01"
+
+    # --- the form (3.4 П10, section 2.7) ------------------------------------------------------------
+
+    def fill(self, form: dict[str, Any], prefer: list[Any], texts: list[str] = (), free: list[str] = (),
+             items: int = 1) -> dict[str, Any]:
+        """The form's input with every placeholder filled - no field is named here (3.4 П10 step 10).
+
+        A placeholder with valid choices takes the scenario's preferred values among them (`prefer`, in
+        turn; else the first valid one), a list of them every preferred one; a free text takes the next of
+        `texts`; a free list takes `free`; a list holding one item to fill is that item `items` times."""
+        choices = form.get("choices") or {}
+        texts = list(texts)
+        turns: dict[str, int] = {}
+
+        def placeholder(value: Any) -> bool:
+            return isinstance(value, str) and value.startswith("<") and value.endswith(">")
+
+        def pick(key: str, many: bool) -> Any:
+            valid = list(choices.get(key) or [])
+            chosen = [v for v in prefer if v in valid]
+            if many:
+                return list(dict.fromkeys(chosen))
+            if not chosen:
+                return valid[0] if valid else None
+            turn = turns.get(key, 0)
+            turns[key] = turn + 1
+            return chosen[turn % len(chosen)]
+
+        def walk(key: str, value: Any) -> Any:
+            if placeholder(value):
+                return pick(key, False) if key in choices else (texts.pop(0) if texts else "As the scenario needs.")
+            if isinstance(value, list) and len(value) == 1 and placeholder(value[0]):
+                return pick(key, True) if key in choices else list(free)
+            if isinstance(value, list) and len(value) == 1 and isinstance(value[0], dict):
+                return [walk(key, value[0]) for _ in range(items)]
+            if isinstance(value, dict):
+                return {k: walk(k, v) for k, v in value.items()}
+            return value
+
+        return {k: walk(k, v) for k, v in (form.get("input") or {}).items()}
+
+    def write_form(self, data: dict[str, Any], prefer: list[Any], texts: list[str] = (), free: list[str] = (),
+                   identity: str | None = None, items: int = 1) -> None:
+        form = data["form"]
+        envelope = self.fill(form, prefer, texts, free, items)
+        if identity is not None:
+            envelope["identity"] = identity  # the scenario's own numbering of its tasks
+        self.write(form["kind"], envelope)
 
     def act(self, data: dict[str, Any]) -> list[str]:
         """The Worker's work for the requirement `next` names; returns extra `done` arguments."""
         req = data.get("requirement") or {}
         rid, unit = req.get("id"), req.get("unit")
+        if rid in self.plan.before:
+            self.plan.before.pop(rid)(self)
         if rid == "intake.request":
             # 3.4 П10: claims are Intake's typed input; the Core numbers them CR-001, CR-002, ...
-            self.write("request", {"fields": {"claims": [
-                {"kind": "expectation", "text": f"{t.tid} works."} for t in self.plan.tasks]},
-                "body": "Calculator operations.\n\n## Provenance\n\nTest."})
-        elif rid == "analyzed.routing":
-            claims = {
-                f"CR-00{i}": {"primary_capability": "system.core", "related_capabilities": []}
-                for i, t in enumerate(self.plan.tasks, 1)
-            }
-            self.write("routing", {"identity": "routing", "fields": {"claims": claims}})
-            self.write("slice", {"identity": "system.core", "fields": {"spec_refs": ["docs/spec/core.md"]},
-                                 "body": "The calculator's operations."})
+            self.write_form(data, ["expectation"], [f"{t.tid} works." for t in self.plan.tasks]
+                            + ["Calculator operations.\n\n## Provenance\n\nTest."], items=len(self.plan.tasks))
+        elif rid in ("analyzed.routing", "analyzed.gap"):
+            routes = self.plan.routes or [t.capability for t in self.plan.tasks]
+            self.write_form(data, routes)
+            # The slices the routing makes, each from the form `next` hands out for it, before `done`.
+            while True:
+                _, data = self.next()
+                if (data.get("requirement") or {}).get("id") != "analyzed.slices":
+                    break
+                self.write_form(data, [], ["The calculator's operations."])
         elif rid == "specified.slice":
             self.spec_passes += 1
-            spec = self.root / "docs" / "spec" / "core.md"
-            anchor = f"REQ-0{1 + self.spec_passes}"
+            files = (data["form"].get("context") or {}).get("spec_files") or {"docs/spec/core.md": []}
+            rel, anchors = next(iter(files.items()))
+            anchor = f"REQ-{len(anchors) + 1:02d}"
+            spec = self.root / rel
             spec.write_text(spec.read_text(encoding="utf-8")
                             + f"\n## {anchor}\n\nTHE SYSTEM SHALL calculate (pass {self.spec_passes}).\n",
                             encoding="utf-8")
-            self.write("spec-delta", {"identity": unit, "body": f"Adds {anchor}."})
+            self.write_form(data, [], [f"Adds {anchor} to {rel}."])
         elif rid == "decomposed.tasks":
-            ref = "docs/spec/core.md#REQ-02" if self.plan.spec_change else "docs/spec/core.md#REQ-01"
             for task in self.plan.tasks:
-                tests = f"tests/test_{task.tid.lower().replace('-', '_')}.py"
-                self.write("task", {"identity": task.tid, "fields": {
-                    "slice": "system.core", "title": f"Do {task.tid}", "depends_on": task.depends_on, "requirement_delta": task.delta, "spec_refs": [ref],
-                    "allowed_paths": ["src/calc.py", tests]},
-                    "body": f"{task.tid}. Oracle: {tests}."})
+                prefer = [task.capability, task.delta, self.ref_of(task), *task.depends_on]
+                self.write_form(data, prefer, [f"Do {task.tid}", f"{task.tid}. Oracle: {self.test_path(task)}."],
+                                self.paths(task), identity=task.tid)
         elif rid == "declared.red":
             task = self.task_of(unit)
             self.oracle(task)

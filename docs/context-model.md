@@ -125,17 +125,17 @@ A `code_roots` entry is a directory prefix: `src/ratelimit`, `src/ratelimit/` an
 ### Two-Pass Analysis
 1. **Pass A: Routing**
    - Inputs: strictly `request.md` and `_capabilities.yaml`.
-   - Action: map claims (`CR-*`) to owning capabilities and evaluate confidence.
+   - Action: route every claim (`CR-*`) once to the capability that owns it.
    - Output: `routing.yaml`.
 2. **Pass B: Slice Analysis**
    - Inputs: claims belonging to **one** capability slice, targeted specification modules, accepted decisions.
-   - Action: compute typed deltas, detect contradictions, formulate questions.
-   - Output: `slices/SLICE-NN.md` and typed deltas. Two primary capabilities produce `SLICE-01` and `SLICE-02`, not a single `SLICE-01`.
+   - Action: bound the slice's scope, detect contradictions, formulate questions.
+   - Output: `slices/<capability>.md` - the group of the claims routed to that capability, which the Core computes; the Worker writes its prose. Two primary capabilities produce two slices.
 
 ### Slicing Invariants
-1. **One Slice = One Primary Capability**: a slice must not span multiple capabilities without explicit integration contracts. A two-capability Change writes `SLICE-01` and `SLICE-02`; do not collapse them into one file.
+1. **One Slice = One Primary Capability**: a slice is named by its capability (`slices/billing.fees.md`, a task's `slice: billing.fees`) and cannot span two; a capability is not split into several slices.
 2. **Independent Verifiability**: each slice can be specified, implemented, and tested independently of other non-dependent slices.
-3. **Claim Exhaustiveness**: every normalized claim `CR-*` must belong to exactly one primary slice.
+3. **Claim Exhaustiveness**: every claim `CR-*` is routed exactly once - the Writer refuses a routing that leaves one out - so it belongs to exactly one slice.
 
 ---
 
@@ -154,7 +154,7 @@ Each lifecycle step operates under a strict Context Contract defining what an ag
 | **Verify** | `change.yaml`, `request.md`, `routing.yaml`, `slices/**`, `tasks/**`, `coverage.yaml`, test suite results. | Arbitrary refactoring of code. | `verification.md` (the Core closes the Change and moves it to the archive) |
 
 ### Strict Enforcement
-- Each TASK declares `context_budget` (`max_tokens` / `max_files`, typically 64000/24). The `decomposed` gate fails when the budget is missing or when unique `spec_refs` plus `allowed_paths` exceed it. A `spec_ref` with an anchor (`docs/spec/cap.md#REQ-CAP-013`) counts what the task reads of that module: its preamble and the anchored requirement's section, up to the next heading of the same level. A `spec_ref` without an anchor, an anchor the module has no heading for, or a module the task also lists in `allowed_paths` counts the whole file. Tokens are counted by `POST /tokenize` when `DELTAFUSE_TOKENIZE_URL` is set, otherwise estimated as UTF-8 bytes / 3.75 (heuristic `a04-01`, calibrated against nine tokenizer families: median per-file error within ±10 % for each). The estimate is not an upper bound; the budget is an orientation for the size of a unit of work. Chat completions are not used to count tokens.
+- A task's budget is the product's `context` budget in `.deltafuse/config.yaml` (`max_tokens` / `max_files`, typically 64000/24), set by the human; a task holds none of its own. The Writer refuses a task whose unique `spec_refs` plus `allowed_paths` exceed it. A `spec_ref` with an anchor (`docs/spec/cap.md#REQ-CAP-013`) counts what the task reads of that module: its preamble and the anchored requirement's section, up to the next heading of the same level. A `spec_ref` without an anchor, an anchor the module has no heading for, or a module the task also lists in `allowed_paths` counts the whole file. Tokens are counted by `POST /tokenize` when `DELTAFUSE_TOKENIZE_URL` is set, otherwise estimated as UTF-8 bytes / 3.75 (heuristic `a04-01`, calibrated against nine tokenizer families: median per-file error within ±10 % for each). The estimate is not an upper bound; the budget is an orientation for the size of a unit of work. Chat completions are not used to count tokens.
 - **The counting mode is recorded, never assumed.** `count_tokens` returns the mode (`endpoint` / `heuristic`) alongside the number (`token_count_receipt` adds the tokenizer configuration; since 3.4 no lifecycle command journals it), and a run that counted nothing reports `unknown` rather than the configured mode. Setting `DELTAFUSE_TOKENIZER_REQUIRED` makes a measured count mandatory: an absent or unresponsive endpoint raises `TokenizerUnavailableError` instead of falling back to the heuristic. A qualification campaign sets it, because two machines that silently disagree on the counting mode produce budget verdicts that cannot be compared.
 - `PHASE_CONTRACTS` in `src/deltafuse/core/context.py` bound the tasks: `allowed_paths` must match Declare/Implement write globs. What each step changed is judged at its gate by the manifests (`<gate>.phase`, 3.4 П2): Declare its tests and the stubs its tasks declare (a compiled language cannot compile a test against a symbol that does not exist yet), Implement the Change's write set, Verify no product code. Runtime tool sandboxing of agent reads remains the host IDE/CLI; the FSM does not intercept live file opens.
 - **Where a `code`-route Change keeps code: `workflow.code_roots`.** Declare, Implement and Verify read and write `src/**` and `tests/**` unless `.deltafuse/config.yaml` sets `workflow.code_roots`; then those two globs are replaced by the configured ones everywhere they bound a Change: the phase contracts (`allowed_read`/`allowed_write` and `deltafuse next`'s envelope), task `allowed_paths` at the `decomposed` gate, the bound of a slice that names no target paths, the reachable-Green check, and the leash's orphan-product rule. A module keeps code and tests under one glob - Declare and Implement differ by tasks and `allowed_paths`, not by globs. `docs/spec/**`, the ops globs and the `docs`/`ops` routes do not change. A multi-module Maven product:

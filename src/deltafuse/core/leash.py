@@ -23,7 +23,6 @@ from deltafuse.core.context import (
     PHASE_CONTRACTS,
     load_change_route,
     matches_contract_globs,
-    path_is_listed,
     phase_allowed_paths,
     phase_write_globs,
     posix_relpath,

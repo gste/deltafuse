@@ -29,7 +29,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `open.change` | human | - | change.yaml reads, with a valid id |
 | `open.tests` | human | - | `workflow.tests` can build this route's runs |
 | `open.blocked` | human | - | no unanswered `done --blocked` |
-| `open.package` | worker | - | the Change's artifacts by their schemas |
+| `open.package` | worker | - | Worker files are their last record's bytes |
 | `open.decisions` | human | - | no proposed Decision of this Change |
 | `open.decisions_recorded` | human | - | every decided Decision has its `decide` record |
 

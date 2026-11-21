@@ -878,7 +878,7 @@ def _placeholder(f: F) -> Any:
     if isinstance(t, ListOf) and isinstance(t.item, Obj):
         return [{g.name: _placeholder(g) for g in t.item.fields if g.owner == "worker"}]
     if isinstance(t, ListOf):
-        return []
+        return [f"<{f.name}>"]  # a list to fill: its values (from `choices` where the form lists them)
     if isinstance(t, Obj):
         return {g.name: _placeholder(g) for g in t.fields if g.owner == "worker"}
     if isinstance(t, MapOf):
@@ -933,6 +933,7 @@ def form(kind: str, change_dir: Path, root: Path, *, ident: str | None = None,
         from deltafuse.core.ownership import capability_code_roots
 
         context.update(_difference_context(change_dir, root, None))
+        choices["spec_refs"] = _slice_anchors(change_dir, root)
         roots = capability_code_roots(root)
         context["code_roots"] = {cap: list(roots.get(cap) or []) for cap in choices["slice"]}
     elif kind == "spec-delta":
@@ -967,6 +968,17 @@ def _difference_context(change_dir: Path, root: Path, capability: str | None) ->
         files = list(dict.fromkeys(r.split("#", 1)[0] for r in refs))
         out["spec_files"] = {f: sorted(find_spec_anchors(root / f)) for f in files}
     return out
+
+
+def _slice_anchors(change_dir: Path, root: Path) -> list[str]:
+    """`<file>#<anchor>` of every requirement in the specification files the Change's slices cite."""
+    from deltafuse.core.integrity import find_spec_anchors
+
+    files: list[str] = []
+    for cap, meta in sorted(_metas(change_dir / "slices").items()):
+        refs = [r for r in meta.get("spec_refs") or [] if isinstance(r, str)] or _catalog_spec(root, cap)
+        files += [r.split("#", 1)[0] for r in refs if r.split("#", 1)[0] not in files]
+    return [f"{f}#{a}" for f in files for a in sorted(find_spec_anchors(root / f))]
 
 
 def _catalog_spec(root: Path, capability: str) -> list[str]:

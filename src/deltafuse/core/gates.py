@@ -1336,7 +1336,7 @@ PREFIX: tuple[Requirement, ...] = (
     _r("open.change", None, "human", None, "change.yaml reads, with a valid id", _open_change),
     _r("open.tests", None, "human", None, "`workflow.tests` can build this route's runs", _open_tests),
     _r("open.blocked", None, "human", None, "no unanswered `done --blocked`", _open_blocked),
-    _r("open.package", None, "worker", None, "the Change's artifacts by their schemas", _open_package),
+    _r("open.package", None, "worker", None, "Worker files are their last record's bytes", _open_package),
     _r("open.decisions", None, "human", None, "no proposed Decision of this Change", _open_decisions),
     _r("open.decisions_recorded", None, "human", None, "every decided Decision has its `decide` record",
        _open_decisions_recorded),

@@ -35,19 +35,13 @@ Normalize an incoming raw request (issue, chat transcript, bug report, review no
 
 ### Rules
 1. Allocate a unique Change ID matching `CHG-[0-9]{3,}(-[a-z0-9-]+)?` (e.g., `CHG-001-user-auth`).
-2. Create `docs/changes/<change-id>/request.md` with:
-   - Verbatim user request preserved intact;
-   - Normalized context;
-   - Extracted atomic claims numbered `CR-001`, `CR-002`, … (three digits, not `CR-01`);
-   - A Provenance section in markdown (not a `provenance:` key in `change.yaml`);
-   - Non-functional requirements, constraints, and known uncertainties.
-3. Initialize `docs/changes/<change-id>/change.yaml` with `deltafuse new <product-root> <change-id> --intent <intent>`. Required empty lists: `deltas`, `slices`, `decisions`, `tasks`. `source.request` is `request.md`. Intake file paths go in `source.intake_refs`.
+2. Open the Change with `deltafuse new <product-root> <change-id> --intent <intent>`: the Core writes `change.yaml` (`id`, `title`, `intent`, `route`) and an empty `request.md`.
+3. Write the request through the Artifact Writer (`artifact write --kind request`): its `claims` - every material statement of the sources, one `{kind, text}` each, `kind` one of `observation`, `expectation`, `constraint`, `hypothesis` - its `sources` (the files under `docs/intake/`), and the prose body (normalized context, provenance, non-functional requirements, uncertainties). The Core numbers the claims `CR-001`, `CR-002`, … in that order and writes them into the frontmatter of `request.md`; no expression reads claims out of prose (3.4 П10).
 4. The Intake step must never guess implementation details or propose architecture.
 
 ### Gate
-- `change.yaml` passes `change.schema.yaml`.
 - The Worker says Intake is done (`deltafuse done`): Intake is an open step, only the Worker knows the last claim is written.
-- `request.md` contains at least one atomic claim (`CR-001`).
+- `request.md` holds at least one claim in its frontmatter (`intake.request`). Once the `intake` gate is recorded the claims and `intent` are fixed; the gate record also keeps the sections of `docs/spec/**` the Change's specification difference is taken against.
 - Neither `docs/spec/**` nor product source code was read during this step.
 
 ---
@@ -55,43 +49,34 @@ Normalize an incoming raw request (issue, chat transcript, bug report, review no
 ## 2. Analyze
 
 ### Purpose
-Route normalized claims to capabilities from `docs/spec/_capabilities.yaml`, compute typed deltas, detect contradictions, and formulate architectural decisions.
+Route the claims to capabilities from `docs/spec/_capabilities.yaml`, bound each primary capability's slice, detect contradictions, and formulate architectural decisions.
 
 ### Pass A: Routing
 1. Read `request.md`, `docs/spec/_capabilities.yaml`, and compact global policy summaries.
-2. Map each claim (`CR-001`, three digits) to its owning `primary_capability` in a `routing.yaml` map (not a list, not a `capability:` field):
+2. Route every claim of the request exactly once to the capability that owns its behaviour (`primary_capability`), with the capabilities it only uses (`related_capabilities`):
    - **Matched**: claim maps cleanly to an existing capability;
-   - **Ambiguous**: claim spans or conflicts across multiple capabilities;
+   - **Ambiguous**: claim spans or conflicts across multiple capabilities (a Decision);
    - **Capability-Gap**: claim requires behavior not covered by any existing capability.
-3. Record mapping and confidence scores in `routing.yaml`.
+3. Write `routing.yaml` with `artifact write --kind routing`; the form `next --json` hands out lists the claims and the catalogue's capabilities. A claim the request lacks, a capability the catalogue lacks, a claim left unrouted are refused at the write.
 
 Routing is always the first Analyze write. `deltafuse next` names one Analyze requirement at a time: `analyzed.routing`, then `analyzed.slices` for each uncovered routing primary capability. Two capabilities never share one requirement. The `analyzed` gate is recorded by `done` once every requirement holds. Analyze does not skip Specify and does not auto-accept Decisions.
 
 ### Pass B: Slice Analysis
 For each capability slice:
 1. Load only the specification modules referenced by the capability.
-2. Formulate `slices/SLICE-NN.md` defining scope, primary capability, and dependencies. Write one slice file per primary capability; a two-capability Change produces `SLICE-01` and `SLICE-02`. Do not emit only `SLICE-01`.
-3. Compute an explicit typed delta (`DELTA-NN`) across the 7 normative projections defined in `change.schema.yaml`:
-   - `specification`: `none | add | modify | remove | mixed` (with `refs` to affected spec files/sections);
-   - `catalog`: `none | add | modify | remove` (with `refs` to capability IDs in `_capabilities.yaml`);
-   - `decisions`: `none | propose | supersede` (with `refs` to proposed/superseded `DEC-*` records);
-   - `tasks`: `none | derive | modify | remove` (with `refs` to derived tasks);
-   - `tests`: `none | add | modify | remove` (with `refs` to test files);
-   - `implementation`: `none | add | modify | remove | mixed` (with `refs` to production code roots);
-   - `evidence`: `none | record` (with `refs` to evidence files).
-   Assign delta `kind`: `requirements | conformance | structural | operational | mixed`.
-   The typed Delta is a way of reading the Change, not an artifact: no command writes it and `change.yaml` `deltas` stays empty. What carries it is `spec-delta.md` (the specification projection, accepted by the human), each task's `requirement_delta` and `allowed_paths` (tasks, tests, implementation) and the evidence records; the gates read those.
+2. A slice is the group of the claims routed to one primary capability, named by it: `slices/<capability>.md` (`artifact write --kind slice`, identity the capability). The Core writes its `id` and `claims` from the routing - a slice cannot drift from it; the Worker writes its prose (scope, the behaviour that stays, risks) and may narrow `spec_refs` (default: the capability's `spec` in the catalogue). A two-capability Change has two slices.
+3. What the Change does is read from its artifacts, not written as a separate delta: the specification difference the Core computes (Specify), each task's `requirement_delta` and `allowed_paths` (tasks, tests, implementation), the write set and the evidence records; the gates read those.
 4. Optionally record analysis narrative in `analysis.md`. The `analyzed` gate does not require it.
 5. The Core writes `coverage.yaml` from routing and slice frontmatter when it records the gate. Workers do not hand-write the matrix.
 
-### Typed Delta Invariants
-- If `specification.operation` is `none`, the Change does not alter accepted specification; it is classified as an **Implementation Bug** or **Refactoring**. A bugfix then skips **Specify** while `docs/spec/**` is unchanged since Intake; another intent records in `spec-delta.md` that the existing specification already requires the behavior.
-- If `specification.operation` is `add`, `modify`, `remove`, or `mixed`, the Change MUST pass through the **Specify** step to update `docs/spec/**`.
-- If `catalog.operation` is `add`, `modify`, or `remove`, a catalog delta for `_capabilities.yaml` is required (Human Gate: Capability Boundary).
-- If `decisions.operation` is `propose`, new decision records are drafted in `docs/decisions/DEC-*` with `status: proposed`, and every gate of the Change halts (`open.decisions`) until the human answers.
+### Change Invariants
+- A Change whose specification difference is empty does not alter the accepted specification (an **Implementation Bug** or **Refactoring**). A bugfix then skips **Specify**; another intent cites the existing requirements in its slices' `spec_refs`.
+- A Change that adds, modifies or removes a section of `docs/spec/**` passes through **Specify** and the human's verdict.
+- A new capability goes into `_capabilities.yaml` as a draft (`deltafuse capability propose`) that the human makes active with the specification (Human Gate: Capability Boundary).
+- A proposed Decision (`docs/decisions/DEC-*`, `status: proposed`) halts every gate of the Change (`open.decisions`) until the human answers.
 
 ### Analytical Outcomes
-- **Feasible**: all claims mapped, deltas computed, ready for specification or Declare.
+- **Feasible**: all claims routed, every primary capability has its slice, ready for specification or Declare.
 - **Decision Required**: architectural or product uncertainty identified; create `docs/decisions/DEC-NNNN-*.md` in `status: proposed`; the Change halts until the human answers.
 - **Capability Gap**: new capability required; propose it with `deltafuse capability propose <domain>.<name> --summary "…" --spec docs/spec/<domain>/<name>.md --change <change-dir>`, which the Core records in `_capabilities.yaml` as `status: draft`, with a record in the Change's journal that vouches for that one catalog entry. Routing accepts a draft, and the slice may cite the spec file the draft promises in `spec_refs` even though Specify has not written it yet - both the Artifact Writer and the `analyzed` gate allow exactly that path while the capability is a draft. The human makes it `active` when accepting the specification: `deltafuse decide <change-dir> --spec --status accepted` writes `status: active` for every draft the Change routes into, in the human's record of that verdict; `specified` and `converged` refuse to close while a capability the Change routes into is still a draft.
 - **Duplicate**: Change duplicates an existing active or archived Change; stop and report: the human closes it with `deltafuse decide <change-dir> --close --status duplicate --note "<the other CHG-NNN>"`.
@@ -155,28 +140,23 @@ Decompose each specified slice into atomic, dependency-ordered task files inside
 - **Forbidden Read Scope**: Full codebase exploration.
 
 ### Atomic Task Contract
-Each task is authored in `tasks/TASK-NNN.md` (optional `TASK-NNN-<slug>.md` filename) with YAML frontmatter conforming to `task.schema.yaml`. Frontmatter `id` is `TASK-001` (digits only). `change.yaml` `tasks` is a list of those id strings.
+Each task is `tasks/TASK-NNN.md`, written with `artifact write --kind task` (the Core numbers it, or the Worker names `identity: TASK-NNN`). The Core writes `id` and `change`; the Worker's fields are the ones the form of `decomposed.tasks` lists:
 ```yaml
 ---
 id: TASK-001
 change: CHG-001-user-auth
-slice: system.core
-kind: feature
+slice: identity.auth
+title: Validate credentials and issue an access token
 depends_on: []
 requirement_delta: changes
 spec_refs:
   - docs/spec/identity/authentication.md#REQ-AUTH-001
-design_ref: null
 allowed_paths:
-  - src/identity/auth/**
-  - tests/identity/auth/**
-forbidden_paths:
-  - src/identity/session/**
-context_budget:
-  max_tokens: 64000
-  max_files: 24
+  - src/identity/auth/login.py
+  - tests/identity/auth/test_login.py
 ---
 ```
+`slice` is the capability whose requirements the task delivers; `requirement_delta` is `changes` when the task delivers a requirement this Change adds or modifies (one of its `spec_refs` is in the Change's difference - checked at the write) and `none` when the requirement stands as it is. The product's context budget (`context` in `.deltafuse/config.yaml`) bounds `spec_refs` plus `allowed_paths`, also at the write. A task is written until the `decomposed` gate is recorded; then only the human reopens Decompose.
 
 The Markdown body defines the operational contract:
 ```markdown
@@ -201,10 +181,8 @@ Validate credentials and issue an initial access token.
 ```
 
 ### Gate
-- All tasks validate against `task.schema.yaml` and declare `context_budget`.
+- Every task was written by the Writer (its shape, links, dependency graph and budget were checked then).
 - Declared `allowed_paths` stay inside the slices' bounds (`decomposed.bounds`) and the primary capabilities' code (`decomposed.ownership`). When the gate is recorded the Core computes the Change's **write set** from them and keeps it in the record; with `plan` in `workflow.human_gates` the human accepts it first (`decomposed.plan`).
-- Task dependencies form an acyclic directed graph (DAG).
-- All claims in `coverage.yaml` mapped to at least one task.
 - The Worker says Decompose is done (`deltafuse done`) and the `decomposed` gate is recorded; every slice has a task.
 
 ---
@@ -286,7 +264,7 @@ Verify cross-artifact consistency across all layers of the Change package, verif
 
 ### Traceability Verification
 The Verifier checks that:
-1. Every normalized claim in `request.md` (`CR-*` or stable labels such as `O1`/`E1`) traces to a slice in `routing.yaml`.
+1. Every claim of `request.md` (`CR-*`) traces to its slice through `routing.yaml`.
 2. Every claim traces to an accepted requirement in `docs/spec/**` (or proven `unchanged` for bugfixes).
 3. Every claim traces to at least one completed task in `coverage.yaml`.
 4. Every task has verified `red` and `green` evidence artifacts, and the whole suite on the Change's final tree passed (`evidence/suite/`). The Core checks these records at the `implemented` gate and again at `converged`, and names any record at fault; the Verifier reads the trace from `coverage.yaml` - including `task_evidence`, the Core's per-task summary of those records, refreshed at the `implemented` gate - and opens a record only when that summary or a gate error names it, so this step's context does not grow with the number of tasks.

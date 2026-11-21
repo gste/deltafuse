@@ -1614,6 +1614,9 @@
             ],
             "slice": [
               "system.core"
+            ],
+            "spec_refs": [
+              "docs/spec/core.md#REQ-01"
             ]
           },
           "context": {
@@ -1633,11 +1636,17 @@
           "input": {
             "body": "<prose>",
             "fields": {
-              "allowed_paths": [],
-              "depends_on": [],
+              "allowed_paths": [
+                "<allowed_paths>"
+              ],
+              "depends_on": [
+                "<depends_on>"
+              ],
               "requirement_delta": "<requirement_delta>",
               "slice": "<slice>",
-              "spec_refs": [],
+              "spec_refs": [
+                "<spec_refs>"
+              ],
               "title": "<title>"
             },
             "identity": "TASK-001"

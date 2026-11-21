@@ -29,7 +29,7 @@ After routing, read only the spec modules in `spec_refs` for the named capabilit
 
 ## Writing artifacts
 
-Every artifact below is written with `deltafuse artifact write --kind <kind> --change <change-dir> --input <file.json>`, or the host's `artifact_write` tool with the same fields; put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). You write fields and prose; the Core writes `id`, `change`, the file and the `change.yaml` index. Never write these files by hand - the leash refuses them. A refused field comes back with its reason: fix that field and call again.
+Every artifact below is written with `deltafuse artifact write --kind <kind> --change <change-dir> --input <file.json>`, or the host's `artifact_write` tool with the same fields; put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). You write fields and prose; the Core writes `id`, `change`, a slice's `claims`, the file and its `write` record. Never write these files by hand - the leash refuses them. A refused field comes back with its reason: fix that field and call again.
 
 ## Procedure
 
@@ -58,6 +58,6 @@ If context exceeds budget, split by connected capability components and outcomes
 
 Exit only when all claims are routed, every routing primary capability has a slice, every slice has a typed delta (a reading, not a file: no command writes one - the slice, later `spec-delta.md` and each task's `requirement_delta` carry it), blocking Decisions are terminal, accepted choices are represented in deltas, and reconciliation creates no new blocking question.
 
-Write `routing.yaml`, `slices/**` and any Decision or catalog proposal through the Writer. The Core writes `coverage.yaml` and the `change.yaml` index. `analysis.md` is optional.
+Write `routing.yaml`, `slices/**` and any Decision or catalog proposal through the Writer. The Core writes `coverage.yaml`; `change.yaml` holds no index of the Change's files. `analysis.md` is optional.
 
 Do not skip Specify, on any route. The route is change.yaml's `route`: `code` (default), `docs`, or `ops`; if the Change was scaffolded with another route, correct it in Analyze with `deltafuse artifact write --kind change` (`{"fields": {"route": "docs"}}`).

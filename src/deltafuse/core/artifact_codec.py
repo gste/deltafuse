@@ -6,12 +6,11 @@ pre-serialization round-trip equality validation, and metadata canonicalization 
 
 from __future__ import annotations
 
-import hashlib
 import re
 from typing import Any
 import yaml
 
-from deltafuse.core.artifact_reader import strict_parse_yaml, strict_read_artifact, ArtifactReaderError
+from deltafuse.core.artifact_reader import strict_parse_yaml, ArtifactReaderError
 
 
 class ArtifactCodecError(Exception):

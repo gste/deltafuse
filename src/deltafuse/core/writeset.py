@@ -39,7 +39,6 @@ from deltafuse.core.context import (
     configured_code_roots,
     load_change_route,
     matches_contract_globs,
-    path_is_listed,
     phase_write_globs,
     posix_relpath,
     product_root_of,
@@ -143,19 +142,6 @@ def standing(held: dict[str, dict[str, Any]]) -> dict[str, Any]:
     record = held.get("decomposed")
     found = (record or {}).get("act", {}).get("write_set") if record is not None else None
     return dict(found) if isinstance(found, dict) else initial()
-
-
-def decompose_closed(product_root: Path | str, change_id: str) -> str | None:
-    """The last gate of a Change whose Decompose is closed (its `decomposed` record stands, so its write
-    set does), by its records; None while Decompose is open. The Writer asks it (FW-3, df-leash #9)."""
-    from deltafuse.core import receipts
-    from deltafuse.core.gates import GATES, fold
-
-    change_dir = receipts.find_change_dir(product_root, change_id)
-    if change_dir is None:
-        return None
-    last = fold(change_dir).last_gate
-    return last if last is not None and GATES.index(last) >= GATES.index("decomposed") else None
 
 
 def standing_of(change_dir: Path | str) -> dict[str, Any]:

@@ -276,3 +276,34 @@ def test_next_hands_out_the_form_of_the_kind_the_requirement_writes(tmp_path: Pa
     assert "system.core" in form["choices"]["primary_capability"] and form["context"]["CR-001"] == "adds"
     code, out = d.cli("next", d.root)
     assert "form: routing - deltafuse next --json" in out and '"choices"' not in out  # JSON only (decision 8)
+
+
+def test_the_lifecycle_driver_writes_from_the_form_and_names_no_field():
+    """Step 10: the driver fills the form `next --json` hands out; no field of a Worker kind is named in its
+    code (nor in the Maven kit's). `kind` is left out: it is also the form's and the halt's own key."""
+    import ast
+
+    from deltafuse.core.model import KINDS, ListOf, MapOf, Obj
+    from tests.fixtures import lifecycle_driver, maven_kit
+
+    names: set[str] = set()
+
+    def collect(fields) -> None:
+        for f in fields:
+            if f.owner != "worker":
+                continue
+            names.add(f.name)
+            for t in (f.type, f.input):
+                t = t.value if isinstance(t, MapOf) else t
+                t = t.item if isinstance(t, ListOf) else t
+                if isinstance(t, Obj):
+                    collect(t.fields)
+
+    for spec in KINDS.values():
+        collect(spec.fields)
+    names.discard("kind")
+    assert {"primary_capability", "requirement_delta", "allowed_paths", "spec_refs", "claims"} <= names
+    for module in (lifecycle_driver, maven_kit):
+        source = Path(module.__file__).read_text(encoding="utf-8")
+        strings = {n.value for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        assert not strings & names, (module.__name__, sorted(strings & names))
