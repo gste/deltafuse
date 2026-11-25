@@ -40,7 +40,7 @@ CONTENT = ("artifact", "capability", "evidence", "new")
 class Task:
     tid: str
     flag: str  # the line Implement adds to its file
-    delta: str = "changes"
+    delta: str = "changes"  # changes | none | preserves (3.4 П4: no test, the whole suite before and after)
     depends_on: list[str] = field(default_factory=list)
     capability: str = "system.core"  # the slice it delivers
     ref: str | None = None  # the requirement it delivers (default: what the Change specified, else REQ-01)
@@ -140,7 +140,10 @@ class Driver:
         return f"tests/test_{task.tid.lower().replace('-', '_')}.py"
 
     def paths(self, task: Task) -> list[str]:
-        """Every file the task may write: its product file and its oracle."""
+        """Every file the task may write: its product file and its oracle - a `preserves` task (3.4 П4) its
+        product file alone, it writes no test."""
+        if task.delta == "preserves":
+            return [task.file]
         return [task.file, self.test_path(task)]
 
     def oracle(self, task: Task) -> str:
@@ -269,6 +272,9 @@ class Driver:
                 return ["--blocked", f"{task.tid}: the declared oracle cannot pass"]
             self.implement(task)
             self.evidence("green", task.tid)
+        elif rid == "implemented.preserves":
+            # 3.4 П4: no Red, no Green - the product changes, every test stays; `done` runs the whole suite.
+            self.implement(self.task_of(unit))
         elif rid == "converged.outcome":
             outcomes = self.plan.outcomes
             outcome = outcomes[min(self.verify_passes, len(outcomes) - 1)]
