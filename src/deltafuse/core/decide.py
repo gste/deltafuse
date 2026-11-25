@@ -817,14 +817,16 @@ def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], st
     _require_change_dir(change_dir, "--spec")
     product_root = find_repo_root(change_dir)
     state = _fold(change_dir)
+    # 3.4 П4: a Change whose requirements stand may have no spec-delta.md; the verdict records it absent.
     delta = change_dir / "spec-delta.md"
-    if not delta.is_file():
-        raise DecideError(f"spec-delta.md is missing in {change_dir.as_posix()}")
     ctx = gates.Ctx(change_dir, state=state)
     if status == "accepted":
         answer = gates.first_unmet(ctx)
         if state.current != "specified" or answer is None or answer.id != "specified.verdict":
-            if answer is None or state.current != "specified":
+            if state.current == "specified" and not gates.spec_verdict_needed(ctx):
+                why = ("nothing to accept: the Change's difference to the specification is empty and no claim of "
+                       "its request expects a new behaviour, so Specify closes without the human")
+            elif answer is None or state.current != "specified":
                 why = f"the Change is not at its specification (current gate {state.current!r})"
             else:
                 why = f"{answer.id} comes first: " + "; ".join(answer.outcome.errors or [answer.outcome.instruction])
@@ -834,7 +836,7 @@ def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], st
     human_check = _check_password(product_root, password_prompt)
     change_id = state.change_id
     rel = _rel(product_root, delta)
-    written = [rel]
+    written = [rel] if delta.is_file() else []
     act: dict[str, Any] = {"verdict": "spec", "status": status, "id": change_id}
     paths = {rel: receipts.file_digest(delta)}
     gate_errors: list[str] = []

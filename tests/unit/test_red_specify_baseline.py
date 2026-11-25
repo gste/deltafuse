@@ -31,6 +31,12 @@ def _specified_with_uncommitted_spec(tmp_path: Path, repo_root: Path) -> MockCha
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-m", "base")
     builder = MockChangeBuilder(tmp_path, change_id="CHG-210", title="Blank").step_intake().step_analyze()
+    # The slice cites the file Specify changes, so the human's acceptance covers the change (3.4 П4: with no
+    # verdict the difference must be empty).
+    slice_file = builder.change_dir / "slices" / "system.core.md"
+    slice_file.write_text(slice_file.read_text(encoding="utf-8").replace(
+        "- docs/spec/core.md#REQ-01", f"- docs/spec/core.md#REQ-01\n- {SPEC}#REQ-U-01"), encoding="utf-8")
+    builder.vouch_written()
     (tmp_path / SPEC).write_text("# utilities\n\n## REQ-U-01\n\nNew: is_blank.\n", encoding="utf-8")
     return builder.step_specify()
 

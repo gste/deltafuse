@@ -256,8 +256,9 @@ def test_specified_rejects_spec_delta_outside_slice_refs(tmp_path: Path, repo_ro
     assert any("outside the specification files the slices cite" in e and "ratelimit.md" in e for e in errs)
 
 
-def test_specified_none_requires_existing_anchors(tmp_path: Path, repo_root: Path):
-    """S03: requirement_delta none is only valid with exact live spec_refs."""
+def test_a_slice_whose_requirements_stand_needs_no_anchor_of_its_own(tmp_path: Path, repo_root: Path):
+    """S03 asked a Change with an empty difference to cite anchors in its slices; that was a dead end with no
+    halt for a refactoring (3.4 П4 run 1). Each task names the requirement it keeps at write instead."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-012", title="Unchanged spec")
@@ -271,7 +272,7 @@ def test_specified_none_requires_existing_anchors(tmp_path: Path, repo_root: Pat
 
     _set_slice_capability(builder.change_dir, "system.core", spec_refs=["docs/spec/core.md"])
     errs = check_gate(builder.change_dir, "specified")
-    assert any("must include an existing anchor" in e for e in errs)
+    assert not any("anchor" in e for e in errs), errs
 
 
 def test_specified_rejects_normalized_status(tmp_path: Path, repo_root: Path):
@@ -341,7 +342,7 @@ def test_targeting_from_analyzed_skips_specify(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-015", title="Bugfix no specify")
-        .step_intake(intent="bugfix")  # only a bugfix skips Specify (audit 2026-11, FL-1)
+        .step_intake(intent="bugfix")  # 3.4 П4: no verdict is needed - the specification stands
         .step_analyze()
         .step_decompose()
         .step_declare()
@@ -549,9 +550,7 @@ def test_converged_without_spec_delta_skips_disk_check(tmp_path: Path, repo_root
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-021", title="Bugfix no specify")
-        # The test is about the bugfix path, which the builder's default intent (feature) is
-        # not: a feature without spec-delta.md no longer converges (df-gates #1). Intent is
-        # Intake's - the gates read it from the intake receipt (audit 2026-11, FL-1).
+        # 3.4 П4: with no verdict, the gates ask only that the specification stands - whatever the label.
         .step_intake(intent="bugfix")
         .step_analyze()
     )
@@ -628,7 +627,8 @@ def test_analyze_one_step_closes_analyzed(tmp_path: Path, repo_root: Path):
 
 
 def test_feature_analyzed_does_not_skip_specify(tmp_path: Path, repo_root: Path):
-    """RM-020 / BM-01: Analyze does not skip Specify for a feature Change."""
+    """RM-020 / BM-01: Analyze does not skip Specify for a feature Change. 3.4 П4: its specification is
+    unchanged and its claim expects a new behaviour - the human is asked."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-030", title="Tiny feature")
@@ -636,7 +636,7 @@ def test_feature_analyzed_does_not_skip_specify(tmp_path: Path, repo_root: Path)
         .step_analyze()
     )
     errs = check_gate(builder.change_dir, "specified")
-    assert any("spec-delta.md is missing" in e for e in errs)
+    assert any("specified.verdict" in e and "CR-001" in e for e in errs), errs
 
 
 def test_auto_accept_decisions_does_not_bypass_human_gate(tmp_path: Path, repo_root: Path):

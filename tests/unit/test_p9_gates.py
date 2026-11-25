@@ -243,14 +243,17 @@ def test_a_verify_gap_is_the_humans(tmp_path: Path, repo_root: Path):
     assert any("--gap spec-gap --status reopened" in (c[2] or "") for c in answer.outcome.choices)
 
 
-def test_a_bugfix_on_an_unchanged_specification_skips_specify(tmp_path: Path, repo_root: Path):
+def test_a_change_on_an_unchanged_specification_says_done_to_specify(tmp_path: Path, repo_root: Path):
+    """3.4 П4: Specify is a step of every Change; with nothing changed and no expectation, no human."""
     root = _product(tmp_path, repo_root)
     builder = MockChangeBuilder(root)
-    builder.step_intake(intent="bugfix").step_analyze()
+    builder.step_intake(intent="bugfix", claim_kind="constraint").step_analyze()
     builder._core_advance("analyzed")
     ctx = gates.Ctx(builder.change_dir)
-    assert ctx.state.current == "specified" and ctx.specify_skipped
-    assert gates.first_unmet(ctx) is None  # nothing to specify: the gate is recorded `skipped`
+    answer = gates.first_unmet(ctx)
+    assert ctx.state.current == "specified" and answer.id == "specified.slice" and answer.requirement.bit
+    builder.done_bit("specify", "system.core")
+    assert gates.first_unmet(gates.Ctx(builder.change_dir)) is None
 
 
 def test_analyze_names_routing_then_each_capability_slice(tmp_path: Path, repo_root: Path):
@@ -313,10 +316,11 @@ def test_gate_errors_names_the_gate(tmp_path: Path, repo_root: Path, name: str):
         assert any("TASK-001" in e for e in found)
 
 
-def test_intent_is_read_from_the_intake_record(tmp_path: Path, repo_root: Path):
-    root = _product(tmp_path, repo_root)
-    builder = MockChangeBuilder(root).step_intake(intent="feature").step_analyze()
-    data = yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))
-    data["intent"] = "bugfix"
-    (builder.change_dir / "change.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
-    assert gates.Ctx(builder.change_dir).intent == "feature"
+def test_no_gate_reads_intent(repo_root: Path):
+    """3.4 П4 (section 2.5): `intent` is a label for people - the gates, the protocol and fsm do not read it."""
+    import re
+
+    for module in ("gates.py", "protocol.py", "fsm.py"):
+        source = (repo_root / "src" / "deltafuse" / "core" / module).read_text(encoding="utf-8")
+        code = [line for line in source.splitlines() if not line.lstrip().startswith("#")]
+        assert not [line for line in code if re.search(r"""\.intent\b|["']intent["']""", line)], module

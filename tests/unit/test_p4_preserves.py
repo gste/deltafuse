@@ -111,7 +111,6 @@ def journal(driver: Driver) -> list[dict[str, Any]]:
 # --- step 3: Specify without the label ------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П4 step 3: a slice whose requirements stand needs no anchor of its own")
 def test_a_change_that_specifies_nothing_is_not_stuck_at_specified_delta(tmp_path: Path):
     """Run 1: the slice cites its file (the default spec_refs), Specify writes nothing - `done` at
     `specified.delta` refused with an error its `do` cannot fix, and no halt."""
@@ -120,8 +119,6 @@ def test_a_change_that_specifies_nothing_is_not_stuck_at_specified_delta(tmp_pat
     assert held(driver, "specified")
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П4 step 3: the human is asked on Specify only about a difference "
-                                       "or an expectation")
 def test_an_empty_difference_without_an_expectation_passes_specify_without_the_human(tmp_path: Path):
     """Run 2 and 3: the human accepted `delta: {}` - nothing for them to read."""
     driver, final = walk(tmp_path, "constraint", claim_kind="constraint", stop_at="specified")
@@ -130,8 +127,6 @@ def test_an_empty_difference_without_an_expectation_passes_specify_without_the_h
     assert not [r for r in journal(driver) if (r.get("act") or {}).get("verdict") == "spec"]
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П4 step 3 (the lead's amendment): the `spec` halt names the claims "
-                                       "that expect a new behaviour")
 def test_an_empty_difference_with_an_expectation_names_it_at_the_spec_halt(tmp_path: Path):
     root = product(tmp_path / "expectation")
     plan = Plan(CHANGE, intent="refactor", spec_change=False, tasks=[Task("TASK-001", "X = 1", delta="none")])
@@ -142,7 +137,6 @@ def test_an_empty_difference_with_an_expectation_names_it_at_the_spec_halt(tmp_p
     assert {c["id"] for c in final["halt"]["choices"]} >= {f"accept-spec:{CHANGE}", f"reject-spec:{CHANGE}"}
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П4 step 3: `intent` is a label no gate reads")
 def test_the_label_does_not_decide_whether_the_human_is_asked(tmp_path: Path):
     """Runs 3 and 4: the same Change as `refactor` stops for the human, as `bugfix` it does not."""
     refactor, _ = walk(tmp_path, "refactor", intent="refactor", stop_at="specified")

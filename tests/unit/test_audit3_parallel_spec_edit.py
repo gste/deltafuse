@@ -1,9 +1,11 @@
-"""A bugfix stopped by another Change's specification edit is offered an exit that works (O4).
+"""A Change stopped by a specification edit it has no verdict for is offered an exit that works (O4).
 
 Round 2 (open item 4): a bugfix that skipped Specify, running beside a Change whose accepted
 specification moved `docs/spec/**`, was stopped at its next gate and told the human sends it back
 with `decide --spec --status rejected`; that exited 1 with "spec-delta.md is missing", and only
-`decide --close` got out.
+`decide --close` got out. 3.4 П10 leaves another Change's accepted specification out of the difference;
+3.4 П4: the rejection runs without a spec-delta.md (a Change whose requirements stood wrote none), so
+the "close and open again" branch is gone.
 """
 
 from __future__ import annotations
@@ -31,14 +33,14 @@ def _offered(errors: list[str]) -> list[str]:
     return [m for e in errors for m in re.findall(r"`(deltafuse decide [^`]+)`", e)]
 
 
-def test_a_bugfix_with_no_spec_delta_is_offered_the_close(tmp_path: Path, repo_root: Path, capsys):
+def test_a_change_with_no_spec_delta_is_offered_the_rejection_and_it_works(tmp_path: Path, repo_root: Path,
+                                                                           capsys):
     builder = _bugfix_past_decompose(tmp_path, repo_root)
+    assert not (builder.change_dir / "spec-delta.md").exists()
     errors = check_gate(builder.change_dir, "declared")
     offered = _offered(errors)
-    assert offered and all("--spec" not in cmd for cmd in offered), errors
-    (command,) = {cmd for cmd in offered}
-    argv = command.replace("<change-dir>", str(builder.change_dir)).replace('"<why>"', "why").split()[1:]
-    assert main(argv) == 0, capsys.readouterr()
+    assert any("--spec --status rejected" in cmd for cmd in offered), errors
+    assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0, capsys.readouterr()
 
 
 def test_a_bugfix_with_a_spec_delta_is_offered_the_rejection_and_it_works(tmp_path: Path, repo_root: Path, capsys):

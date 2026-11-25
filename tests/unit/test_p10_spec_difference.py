@@ -186,11 +186,17 @@ def test_the_verdict_records_the_difference_and_a_moved_section_stops_the_later_
     assert any("changed after the human accepted it" in e for e in check_gate(builder.change_dir, "decomposed"))
 
 
-def test_a_bugfix_skips_specify_on_an_empty_difference_only(tmp_path: Path, repo_root: Path):
-    builder = _analyzed(tmp_path, repo_root, intent="bugfix")
-    assert gates.Ctx(builder.change_dir).specify_skipped
+def test_the_human_is_asked_on_specify_by_the_difference_and_the_claims(tmp_path: Path, repo_root: Path):
+    """3.4 П4 (question 1 with the lead's amendment): not by the label - a non-empty difference, or an
+    empty one while a claim expects a new behaviour."""
+    builder = _analyzed(tmp_path, repo_root, intent="bugfix")  # the builder's claim is an expectation
+    assert gates.spec_verdict_needed(gates.Ctx(builder.change_dir))
+    request = builder.change_dir / "request.md"
+    request.write_text(request.read_text(encoding="utf-8").replace("kind: expectation", "kind: constraint"),
+                       encoding="utf-8")
+    assert not gates.spec_verdict_needed(gates.Ctx(builder.change_dir))
     spec = _spec(tmp_path)
     spec.write_text(SPEC.replace("a banner.", "a banner, in red."), encoding="utf-8")
-    assert not gates.Ctx(builder.change_dir).specify_skipped
+    assert gates.spec_verdict_needed(gates.Ctx(builder.change_dir))
     spec.write_text(SPEC, encoding="utf-8")
-    assert gates.Ctx(builder.change_dir).specify_skipped
+    assert not gates.spec_verdict_needed(gates.Ctx(builder.change_dir))

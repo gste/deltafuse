@@ -69,9 +69,12 @@ def test_next_specify_pass_second_slice_then_close(tmp_path: Path, repo_root: Pa
     answer = _specify_answer(builder.change_dir)
     assert (answer.id, answer.outcome.unit) == ("specified.slice", "system.extra")
 
+    spec = tmp_path / "docs" / "spec" / "core.md"
+    spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nNew.\n", encoding="utf-8")
     _specified(builder, "system.extra")
     answer = _specify_answer(builder.change_dir)
-    # Every slice specified: what is left is the delta's own checks (no spec-delta.md yet here).
+    # Every slice specified, a requirement changed: what is left is the delta's own checks (no spec-delta.md
+    # yet here; 3.4 П4).
     assert answer.id == "specified.delta" and answer.outcome.unit is None
     assert "docs/spec/**" not in (answer.outcome.read or [])
     assert "docs/spec/**" not in (answer.outcome.write or [])
@@ -129,6 +132,9 @@ def test_next_specify_close_when_slices_specified(tmp_path: Path, repo_root: Pat
     slice_file.write_bytes(written)  # the human restores the file the Writer wrote
     data, _ = next_payload(tmp_path)
     assert data["requirement"]["id"] == "specified.slice"
+    # 3.4 П4: a slice that changed a requirement says what and why in spec-delta.md.
+    spec = tmp_path / "docs" / "spec" / "core.md"
+    spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nNew.\n", encoding="utf-8")
     builder.done_bit("specify", "system.core")
     data, _ = next_payload(tmp_path)
     assert data["skill"] == "specify"

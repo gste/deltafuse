@@ -24,9 +24,11 @@ from tests.fixtures.change_builder import MockChangeBuilder
 NEW_REQUIREMENT = "\n## REQ-02\n\nWHEN the system starts THE SYSTEM SHALL print a banner.\n"
 
 
-def _analyzed(tmp_path: Path, repo_root: Path, *, intent: str, cid: str = "CHG-701") -> MockChangeBuilder:
+def _analyzed(tmp_path: Path, repo_root: Path, *, intent: str, cid: str = "CHG-701",
+              claim_kind: str = "expectation") -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id=cid, title="Walk").step_intake(intent=intent).step_analyze()
+    builder = MockChangeBuilder(tmp_path, change_id=cid, title="Walk").step_intake(
+        intent=intent, claim_kind=claim_kind).step_analyze()
     builder._core_advance("analyzed")
     return builder
 
@@ -59,20 +61,17 @@ def test_the_writer_takes_intent_until_intake_closes(tmp_path: Path, repo_root: 
     assert yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))["intent"] == "bugfix"
 
 
-def test_intent_edited_after_intake_is_refused_and_the_recorded_one_decides(tmp_path: Path, repo_root: Path):
-    """The same relabel by hand: the gates go by the intake record (3.4 П9: the edit of change.yaml
-    is not read at all, so it has nothing to be refused for), and a feature still needs its verdict."""
-    from deltafuse.core.gates import Ctx
-
+def test_a_relabel_changes_nothing_the_difference_decides(tmp_path: Path, repo_root: Path):
+    """The same relabel by hand: 3.4 П4 - no gate reads `intent`, so it has nothing to be refused for; the
+    Change's difference to the specification still needs the human's verdict."""
     builder = _analyzed(tmp_path, repo_root, intent="feature")
     builder._update_change_yaml({"intent": "bugfix"})
     spec = tmp_path / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + NEW_REQUIREMENT, encoding="utf-8")
     _tasks_without_advance(builder)
 
-    assert Ctx(builder.change_dir).intent == "feature"
     errors = check_gate(builder.change_dir, "decomposed")
-    assert any("not accepted by the human" in e for e in errors), errors
+    assert any("docs/spec/core.md#REQ-02 (added)" in e and "no human accepted it" in e for e in errors), errors
     done(builder.change_dir)
     assert fold(builder.change_dir).held.get("decomposed") is None
     # `next` does not offer the bugfix shortcut either.
@@ -82,10 +81,11 @@ def test_intent_edited_after_intake_is_refused_and_the_recorded_one_decides(tmp_
 def test_a_bugfix_that_adds_a_requirement_does_not_skip_specify(tmp_path: Path, repo_root: Path):
     """The reproduction with an honest label: `bugfix` from Intake on, no spec-delta.md, and the
     requirement written straight into docs/spec."""
-    builder = _analyzed(tmp_path, repo_root, intent="bugfix")
-    # 3.4 П9: Specify is not needed - its gate holds as it stands (`done` records it skipped).
+    builder = _analyzed(tmp_path, repo_root, intent="bugfix", claim_kind="constraint")
+    # 3.4 П4: Specify is a step of every Change - a slice whose requirements stand says `done`.
     first = next_payload(tmp_path)[0]
-    assert first["gate"] == "specified" and first["requirement"] is None and "holds" in first["instruction"]
+    assert first["gate"] == "specified" and first["requirement"]["id"] == "specified.slice"
+    assert "write nothing and say `done`" in first["instruction"]
     spec = tmp_path / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8") + NEW_REQUIREMENT, encoding="utf-8")
     _tasks_without_advance(builder)
@@ -111,12 +111,14 @@ def test_a_specification_edit_in_analyze_is_still_seen(tmp_path: Path, repo_root
 
 
 def test_a_specification_edit_after_decompose_stops_every_later_gate(tmp_path: Path, repo_root: Path):
-    """The other bypass: skip Specify honestly, then write the requirement during Implement."""
-    builder = _analyzed(tmp_path, repo_root, intent="bugfix", cid="CHG-703")
+    """The other bypass: pass Specify honestly without the human, then write the requirement during
+    Implement."""
+    builder = _analyzed(tmp_path, repo_root, intent="bugfix", cid="CHG-703", claim_kind="constraint")
     _tasks_without_advance(builder)
-    data, _ = done(builder.change_dir)  # `specified` recorded skipped, the baseline suite, then `decomposed`
-    assert data["recorded"] == ["gate specified", "run decomposed.baseline", "gate decomposed"], data
-    assert (fold(builder.change_dir).held["specified"]["act"] or {}).get("skipped") is True
+    data, _ = done(builder.change_dir)  # Specify's `done`, `specified` with no verdict, the baseline, `decomposed`
+    assert data["recorded"] == ["done specify system.core", "gate specified", "run decomposed.baseline",
+                                "gate decomposed"], data
+    assert fold(builder.change_dir).spec_verdict() is None
     builder.step_declare()
     assert not any("docs/spec" in e for e in check_gate(builder.change_dir, "declared"))
 
@@ -132,11 +134,11 @@ def test_a_specification_edit_after_decompose_stops_every_later_gate(tmp_path: P
     assert not any("docs/spec/** changed" in e for e in check_gate(builder.change_dir, "declared"))
 
 
-def test_intent_is_set_when_the_change_is_opened_and_recorded_when_intake_closes(
+def test_intent_is_set_when_the_change_is_opened_and_no_gate_records_it(
     tmp_path: Path, repo_root: Path, capsys
 ):
-    """3.4 П9 (decision 6): `new --intent`; `state --intent` is gone. The intake gate records it, and
-    every later gate reads it from there."""
+    """3.4 П9 (decision 6): `new --intent`; `state --intent` is gone. 3.4 П4: it is a label for people - the
+    intake gate no longer copies it, and the board's card shows it."""
     install(target_dir=tmp_path, framework_root=repo_root)
     assert main(["new", str(tmp_path), "CHG-704", "--title", "Bug", "--intent", "bugfix"]) == 0
     change = tmp_path / "docs" / "changes" / "CHG-704"
@@ -153,13 +155,9 @@ def test_intent_is_set_when_the_change_is_opened_and_recorded_when_intake_closes
     record = fold(change).held["intake"]
     from deltafuse.core.manifest import load
 
-    assert record["act"]["intent"] == "bugfix"
+    assert "intent" not in record["act"]
     assert "docs/spec/_capabilities.yaml" in load(change, record["tree"]["spec"])
+    from deltafuse.core.board import build_board_snapshot
 
-    # Edited afterwards, change.yaml is not what the gates read.
-    data = yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))
-    data["intent"] = "feature"
-    (change / "change.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    from deltafuse.core.gates import Ctx
-
-    assert Ctx(change).intent == "bugfix"
+    card = next(c for c in build_board_snapshot(tmp_path)["changes"] if c["id"] == "CHG-704")
+    assert card["intent"] == "bugfix"

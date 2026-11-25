@@ -76,10 +76,9 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 
 | id | owner | unit | fact |
 |---|---|---|---|
-| `specified.needed` | core | - | Specify is needed |
 | `specified.slice` | worker | slice | `done` of each slice's Specify (bit) |
 | `specified.delta` | worker | - | the spec delta passes the machine checks |
-| `specified.verdict` | human | - | the human accepted this specification |
+| `specified.verdict` | human | - | with a difference, or an expectation and none: the human accepted this specification |
 | `specified.drafts` | human | - | the routed capabilities are active |
 | `specified.phase` | worker | - | the specify step changed only what it writes |
 | `specified.scope` | worker | - | every changed path is in a write set of this diff, or allowed |

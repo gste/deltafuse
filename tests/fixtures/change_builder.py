@@ -113,7 +113,7 @@ class MockChangeBuilder:
 
         write_stamped_evidence(dest, payload, self.root_dir)
 
-    def _core_advance(self, gate: str, *, skipped: bool = False) -> None:
+    def _core_advance(self, gate: str) -> None:
         """Record a gate as `deltafuse done` does (3.4 П9): a `gate` record with the manifest tree,
         and at `declared` the copies of the tasks' product files. The fixture skips the requirements
         (its artifacts are minimal), never the order: the gate must be the Change's current one."""
@@ -126,11 +126,6 @@ class MockChangeBuilder:
             raise AssertionError(f"fixture bug: the Core records {current!r} next, not {gate!r}")
         self.vouch_written()  # the fixture's files, as the Writer would have recorded them
         act: dict[str, Any] = {"gate": gate, "held": [r.id for r in gates.TABLE[gate]]}
-        if gate == "intake":
-            data = yaml.safe_load((self.change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
-            act["intent"] = data.get("intent")
-        if skipped:
-            act["skipped"] = True
         copies: dict[str, str] = {}
         if gate == "decomposed":
             from deltafuse.core import writeset
@@ -152,13 +147,15 @@ class MockChangeBuilder:
         record(self.change_dir, self.change_id, "done", {"step": step, "unit": unit})
         return self
 
-    def step_intake(self, claims: list[str] | None = None, intent: str = "feature") -> MockChangeBuilder:
+    def step_intake(self, claims: list[str] | None = None, intent: str = "feature",
+                    claim_kind: str = "expectation") -> MockChangeBuilder:
         if claims is None:
             claims = ["CR-001"]
         self.claims = list(claims)
-        # 3.4 П10: the request kind's frontmatter, as the Writer writes it from Intake's typed claims.
+        # 3.4 П10: the request kind's frontmatter, as the Writer writes it from Intake's typed claims. 3.4 П4:
+        # an `expectation` with no specification change asks the human at Specify, a `constraint` does not.
         request = {"change": self.change_id, "claims": {
-            c: {"kind": "expectation", "text": f"Description for {c}"} for c in self.claims}}
+            c: {"kind": claim_kind, "text": f"Description for {c}"} for c in self.claims}}
         (self.change_dir / "request.md").write_text(
             f"---\n{yaml.safe_dump(request, sort_keys=False)}---\n\n# Request\n", encoding="utf-8")
         change_yaml = {
@@ -305,12 +302,11 @@ class MockChangeBuilder:
         self.vouch_written()  # as the Writer records them (3.4 П10)
 
         # Walk the gates the Core records on the way: analyzed first if Analyze is still open, then
-        # specified - for a bugfix with the specification unchanged, recorded `skipped` - and Decompose.
-        change = yaml.safe_load((self.change_dir / "change.yaml").read_text(encoding="utf-8")) or {}
+        # specified (3.4 П4: a step of every Change) and Decompose.
         if not self._held("analyzed"):
             self._core_advance("analyzed")
         if not self._held("specified"):
-            self._core_advance("specified", skipped=change.get("intent") == "bugfix")
+            self._core_advance("specified")
         self.done_bit("decompose")
         self._core_advance("decomposed")
         return self

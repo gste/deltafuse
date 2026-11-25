@@ -157,6 +157,7 @@ def _card_from_package(
     route = data.get("route")
     if route not in {"code", "docs", "ops"}:
         route = "code"
+    intent = data.get("intent")  # 3.4 П4: a label for people; no gate reads it
     state = fold(change_path)
     if state.chain_errors:
         return None, f"Skipped package {change_id}: its journal is damaged"
@@ -167,6 +168,7 @@ def _card_from_package(
         "column": gate or OPENED,
         "gate": gate,
         "route": route,
+        "intent": intent if isinstance(intent, str) else None,
         "path": _rel(product_root, change_path),
         "blocked_decisions": _proposed_decision_ids(change_id, decisions_dir),
         "slice_count": _count_files(change_path / "slices", "*.md"),

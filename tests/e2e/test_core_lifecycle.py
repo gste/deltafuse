@@ -158,14 +158,16 @@ def test_bugfix_goes_from_analyzed_to_decomposed_through_the_core(tmp_path: Path
     """The queue sends a bugfix from analyzed to decompose, but the transition
     table had no analyzed -> decomposed, and the specified gate needs a
     spec-delta a bugfix does not write: every bugfix Change stopped at
-    `advance --gate decomposed`."""
+    `advance --gate decomposed`. 3.4 П4: Specify is a step of every Change - a slice whose requirements
+    stand says `done`, writes no spec-delta.md, and with no claim that expects a new behaviour the
+    `specified` gate needs no human."""
     install(target_dir=tmp_path, framework_root=repo_root)
-    # Intent is Intake's: the gates read it from the intake receipt (audit 2026-11, FL-1).
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-991", title="Bug").step_intake(intent="bugfix").step_analyze()
-    # Specify is not needed (a bugfix on an unchanged specification): `done` records it `skipped`
-    # right after `analyzed`, on the way to Decompose.
-    assert _done(builder.change_dir) == ["gate analyzed", "gate specified"]
-    assert gates.fold(builder.change_dir).held["specified"]["act"]["skipped"] is True
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-991", title="Bug").step_intake(
+        intent="bugfix", claim_kind="constraint").step_analyze()
+    assert _done(builder.change_dir) == ["gate analyzed"]
+    assert _done(builder.change_dir) == ["done specify system.core", "gate specified"]
+    assert not (builder.change_dir / "spec-delta.md").exists()
+    assert gates.fold(builder.change_dir).spec_verdict() is None
     builder._core_advance = lambda gate, **kw: None  # the Worker writes tasks; `done` records
     builder.step_decompose()
     assert check_gate(builder.change_dir, "decomposed") == []
@@ -232,10 +234,8 @@ def test_a_feature_cannot_skip_the_spec_human_gate_to_decompose(tmp_path: Path, 
     builder._core_advance = lambda gate, **kw: None  # the Worker writes tasks; `done` records
     builder.step_decompose()
 
-    # 3.4 П9: `decomposed.spec` - only the specification the human accepted lets Decompose close.
-    errors = check_gate(builder.change_dir, "decomposed")
-    assert any("not accepted by the human" in e for e in errors), errors
-    # `done` cannot step over the human: it records the slice's Specify and halts at the verdict.
+    # `done` cannot step over the human: it records the slice's Specify and halts at the verdict (3.4 П4: the
+    # difference is empty, and the request's claim expects a new behaviour).
     data, code = protocol_done(builder.change_dir)
     assert code == 0 and "gate decomposed" not in data["recorded"]
     assert data["requirement"]["id"] == "specified.verdict" and data["halt"]["kind"] == "spec"
@@ -251,32 +251,33 @@ def test_a_bugfix_that_changes_the_spec_goes_through_specify(tmp_path: Path, rep
     spec.write_text(spec.read_text(encoding="utf-8").replace("Core requirement.", "Core requirement, fixed."),
                     encoding="utf-8")
     builder.vouch_written()  # the spec delta as the Writer records it
-    # 3.4 П10: the Change's difference to the specification is not empty: Specify is not skipped
-    # (`specified.needed`).
+    # 3.4 П10: the Change's difference to the specification is not empty: the human answers it.
     assert _done(builder.change_dir) == ["gate analyzed"]
     assert gates.fold(builder.change_dir).current == "specified"
     builder._core_advance = lambda gate, **kw: None
     builder.step_decompose()
-    assert any("spec-delta.md" in e for e in check_gate(builder.change_dir, "decomposed"))
+    assert any("no human accepted it" in e for e in check_gate(builder.change_dir, "decomposed"))
 
 
-def test_converged_and_archive_need_the_accepted_spec_delta(tmp_path: Path, repo_root: Path):
+def test_converged_needs_the_human_for_a_specification_change(tmp_path: Path, repo_root: Path):
+    """3.4 П4: one rule after `specified` - no verdict, the difference is empty. Receipts forged past Specify
+    are the documented limitation of unkeyed records (docs/contracts/leash.md); the specification the
+    Change wrote is the Core's fact, and no verdict covers it."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-994", title="Feature").step_intake().step_analyze()
     builder.step_decompose().step_declare().step_implement().step_verify()  # receipts forged past Specify
-    assert any("spec-delta.md" in e for e in check_gate(builder.change_dir, "converged"))
+    assert not any("docs/spec" in e for e in check_gate(builder.change_dir, "converged"))
 
-    delta = builder.change_dir / "spec-delta.md"
-    delta.write_text(_DELTA.format(cid="CHG-994"), encoding="utf-8")
+    spec = tmp_path / "docs" / "spec" / "core.md"
+    spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nNew.\n", encoding="utf-8")
     errors = check_gate(builder.change_dir, "converged")
-    assert any("spec-delta.md" in e and "accepted" in e for e in errors), errors
-    # 3.4 П9: a recorded gate is not checked again on the way to the archive - the converged gate
-    # is where the accepted specification is asked; receipts forged past Specify are the
-    # documented limitation of unkeyed records (docs/contracts/leash.md), not the archive's to catch.
+    assert any("REQ-02 (added)" in e and "no human accepted it" in e for e in errors), errors
 
     # Accepted by hand, with no receipt from deltafuse decide: still not the human's.
-    delta.write_text(delta.read_text(encoding="utf-8").replace("status: proposed", "status: accepted"), encoding="utf-8")
-    assert any("spec-delta.md" in e for e in check_gate(builder.change_dir, "converged"))
+    delta = builder.change_dir / "spec-delta.md"
+    delta.write_text(_DELTA.format(cid="CHG-994").replace("change: CHG-994", "change: CHG-994\nstatus: accepted"),
+                     encoding="utf-8")
+    assert any("no human accepted it" in e for e in check_gate(builder.change_dir, "converged"))
 
 
 def test_the_golden_walk_through_specify_still_converges(tmp_path: Path, repo_root: Path):

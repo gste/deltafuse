@@ -8,7 +8,6 @@ import yaml
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.context import load_change_route
 from deltafuse.core.integrity import (
-    validate_spec_ref,
     load_capability_catalog,
     validate_catalog_capability_specs,
 )
@@ -333,8 +332,9 @@ def _validate_specified_live_spec(
 ) -> list[str]:
     """RM-010 on the computed difference (3.4 П10, section 2.4): the catalogue is valid and its routed
     capabilities have their specification; every section the Change adds, modifies or removes lies in
-    the specification files its slices cite; spec-delta.md holds each slice's prose; a Change whose
-    difference is empty cites existing anchors."""
+    the specification files its slices cite; with a difference, spec-delta.md holds each slice's prose
+    (3.4 П4: a Change whose requirements stand writes no prose and names no anchor here - each task names
+    the requirement it keeps)."""
     from deltafuse.core.spec_acceptance import described
     from deltafuse.core.specify import allowed_live_spec_files
     from deltafuse.core.writer import sections_of
@@ -359,7 +359,7 @@ def _validate_specified_live_spec(
         )
 
     delta = change_path / "spec-delta.md"
-    if delta.is_file():
+    if diff and delta.is_file():
         try:
             _, body = parse_frontmatter(delta.read_text(encoding="utf-8"))
         except Exception as ex:  # noqa: BLE001 - open.package names the file's shape
@@ -389,30 +389,6 @@ def _validate_specified_live_spec(
                 f"({', '.join(sorted(allowed - {'docs/spec/_capabilities.yaml'})) or 'none'}); restore it, or "
                 "cite that file in the slice that specifies it"
             )
-    if not diff:
-        if not slices:
-            errors.append(
-                "Gate specified: requirement_delta none requires slices with exact existing spec_refs"
-            )
-        for slice_name, meta in slices:
-            srefs = meta.get("spec_refs") or []
-            if not isinstance(srefs, list) or not srefs:
-                errors.append(
-                    f"Gate specified: {slice_name} has no spec_refs; "
-                    "unchanged specification must cite existing anchors"
-                )
-                continue
-            for sref in srefs:
-                if not isinstance(sref, str) or "#" not in sref:
-                    errors.append(
-                        f"Gate specified: {slice_name} spec_ref {sref!r} must include "
-                        "an existing anchor"
-                    )
-                    continue
-                s_err = validate_spec_ref(sref, repo_root)
-                if s_err:
-                    errors.append(f"Gate specified: {slice_name}: {s_err}")
-
     return errors
 
 
@@ -769,15 +745,14 @@ _PROPOSE = (
 )
 
 
-def _unaccepted_spec_tree_errors(
-    gate: str, diff: dict[str, str] | None, repo_root: Path, change_path: Path, *, has_delta: bool = True
-) -> list[str]:
+def _unaccepted_spec_tree_errors(gate: str, diff: dict[str, str] | None, repo_root: Path, change_path: Path) -> list[str]:
     """A Change with no accepted specification may not have changed the specification (FL-1).
 
     "The specification is unchanged" was the Worker's own label - `intent: bugfix` and no
     spec-delta.md - so a feature relabelled through the Artifact Writer added its requirement to
     the live specification and converged with no Human Gate. The Core computes the Change's
-    difference against the sections its intake record holds (3.4 П10).
+    difference against the sections `deltafuse new` recorded (3.4 П10, П4); another Change's accepted
+    specification is not in it, and the human's allowance moves a file's base.
     """
     from deltafuse.core.spec_acceptance import described
 
@@ -793,18 +768,9 @@ def _unaccepted_spec_tree_errors(
     more = f" and {len(changed) - 5} more" if len(changed) > 5 else ""
     head = (
         f"Gate {gate}: docs/spec/** changed since this Change was opened - {', '.join(changed[:5])}{more} - "
-        "and no human accepted it. A Change skips Specify only with the specification untouched: "
+        "and no human accepted it. A Change passes Specify without the human only with the specification "
+        "untouched: "
     )
-    if not has_delta and gate != "decomposed":
-        # O4 (round 2): past `analyzed` a Change with no spec-delta.md cannot propose one, and
-        # `decide --spec --status rejected` has nothing to answer ("spec-delta.md is missing").
-        # Typically another Change's accepted specification moved the tree under this bugfix.
-        return [
-            head + "restore those files if this Change wrote them; if they are another Change's "
-            "accepted specification, this Change was opened on a specification that has since "
-            "moved: the human closes it (`deltafuse decide <change-dir> --close --status rejected "
-            '--note "<why>"`) and it is opened again on the specification as it now reads'
-        ]
     return [
         head + f"restore those files, or {_PROPOSE} (from a later status the human sends it back with "
         "`deltafuse decide <change-dir> --spec --status rejected`)"

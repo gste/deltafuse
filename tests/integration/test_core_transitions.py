@@ -32,8 +32,8 @@ def _analyze_ready(
 ) -> MockChangeBuilder:
     """Change with all Analyze artifacts, Intake recorded, `analyzed` not yet.
 
-    `intent="bugfix"` for a walk that skips Specify: every gate from `decomposed` on asks for
-    the accepted specification otherwise (audit 2026-11, FL-1)."""
+    The builder records `specified` with no verdict; with the specification unchanged every later gate
+    holds whatever `intent` says (3.4 П4: a label no gate reads)."""
     builder = _builder(tmp_path, repo_root, change_id)
     builder.step_intake(intent=intent).step_analyze()
     return builder

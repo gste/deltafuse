@@ -55,6 +55,9 @@ class Plan:
     intent: str = "feature"
     tasks: list[Task] = field(default_factory=lambda: [Task("TASK-001", "FEATURE_001 = True")])
     spec_change: bool = True
+    # the kind of every claim Intake writes; with no specification change, an `expectation` asks the human at
+    # the `spec` halt whether the requirements stand (3.4 П4), a `constraint` passes Specify without them
+    claim_kind: str = "expectation"
     # the capability each claim is routed to, in claim order (one claim per task; default: the tasks')
     routes: list[str] | None = None
     # requirement id -> what the scenario does before the Worker's work for it (a human's edit)
@@ -225,7 +228,7 @@ class Driver:
             self.plan.before.pop(rid)(self)
         if rid == "intake.request":
             # 3.4 П10: claims are Intake's typed input; the Core numbers them CR-001, CR-002, ...
-            self.write_form(data, ["expectation"], [f"{t.tid} works." for t in self.plan.tasks]
+            self.write_form(data, [self.plan.claim_kind], [f"{t.tid} works." for t in self.plan.tasks]
                             + ["Calculator operations.\n\n## Provenance\n\nTest."], items=len(self.plan.tasks))
         elif rid in ("analyzed.routing", "analyzed.gap"):
             routes = self.plan.routes or [t.capability for t in self.plan.tasks]
@@ -238,6 +241,8 @@ class Driver:
                 self.write_form(data, [], ["The calculator's operations."])
         elif rid == "specified.slice":
             self.spec_passes += 1
+            if not self.plan.spec_change:
+                return []  # the requirements stand: Specify writes nothing and says `done` (3.4 П4)
             files = (data["form"].get("context") or {}).get("spec_files") or {"docs/spec/core.md": []}
             rel, anchors = next(iter(files.items()))
             anchor = f"REQ-{len(anchors) + 1:02d}"

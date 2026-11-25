@@ -137,6 +137,7 @@ Values under `layout` are producer-owned. The consumer treats them as data.
       "column": "intake",
       "gate": "intake",
       "route": "code",
+      "intent": "feature",
       "path": "docs/changes/CHG-001-example",
       "blocked_decisions": [],
       "slice_count": 1,

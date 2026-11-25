@@ -14,7 +14,7 @@ Now the Core computes the set once, at the `decomposed` gate, and keeps it in th
 * ``tests`` - the code roots: a path under one of them is in the set when it is on the test side
   (`product_layout.is_test`);
 * ``spec`` - the specification files that differ between the `tree.spec` of the `intake` and the
-  `specified` records (empty when Specify was skipped);
+  `specified` records, and those of the Change's difference;
 * ``unowned`` - the entries of ``paths`` no capability of the catalog owns by its `code_roots`,
   shown to the human.
 
@@ -103,7 +103,7 @@ def _spec_files(change_dir: Path, held: dict[str, dict[str, Any]]) -> list[str]:
     from deltafuse.core.spec_acceptance import difference
 
     specified = held.get("specified")
-    if specified is None or (specified.get("act") or {}).get("skipped"):
+    if specified is None:
         return []
     out = {ref.split("#", 1)[0] for ref in difference(change_dir) or {}}
     then = ((held.get("intake") or {}).get("tree") or {}).get("spec")

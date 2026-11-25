@@ -24,6 +24,8 @@ def _all_slices_specified(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-301", title="Close").step_intake().step_analyze()
     builder._core_advance("analyzed")
+    spec = tmp_path / "docs" / "spec" / "core.md"  # the slice changes a requirement (3.4 П4: else no prose is due)
+    spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nNew.\n", encoding="utf-8")
     builder.done_bit("specify", "system.core")  # the slice's Specify done
     return builder
 

@@ -296,16 +296,6 @@ class Ctx:
         return self.cached("route", lambda: load_change_route(self.path)[0] or "code")
 
     @property
-    def intent(self) -> str | None:
-        """Intent as the intake gate recorded it (FL-1); change.yaml's while Intake is open."""
-        record = self.state.held.get("intake")
-        if record is not None:
-            recorded = (record.get("act") or {}).get("intent")
-            return recorded if isinstance(recorded, str) else None
-        raw = (self.change_data or {}).get("intent")
-        return raw if isinstance(raw, str) else None
-
-    @property
     def difference(self) -> dict[str, str] | None:
         """The Change's difference to the specification (3.4 П10, core/spec_acceptance.py); None when no
         record of the Change holds the sections to take it against (`deltafuse new` writes them, 3.4 П4)."""
@@ -348,10 +338,6 @@ class Ctx:
     def task_rel(self, task: str) -> str | None:
         found = self.tasks.get(task)
         return receipts.rel_to(self.root, found[0]) if found else None
-
-    @property
-    def specify_skipped(self) -> bool:
-        return self.cached("skip", lambda: _specify_skipped(self))
 
     @property
     def current_revision(self) -> str:
@@ -463,12 +449,6 @@ def task_states(change_dir: Path | str) -> dict[str, str]:
     """Every task's computed state (section 3.3), in the order a Worker takes them."""
     ctx = Ctx(change_dir)
     return {tid: ctx.task_state(tid) for tid in ctx.tasks}
-
-
-def _specify_skipped(ctx: Ctx) -> bool:
-    """`specified.needed`: a bugfix whose difference to the specification is empty skips Specify (FL-1;
-    3.4 П10: the difference the Core computes, not a list the Worker writes)."""
-    return ctx.intent == "bugfix" and ctx.difference == {}
 
 
 # --- commands a requirement hands out --------------------------------------------------------------
@@ -799,25 +779,45 @@ def _analyzed_coverage(ctx: Ctx) -> Outcome | None:
 # --- specified ---------------------------------------------------------------------------------
 
 
-def _specified_needed(ctx: Ctx) -> Outcome | None:
-    return None  # the Core's: when Specify is not needed the gate is recorded `skipped`
+def expectation_claims(ctx: Ctx) -> dict[str, str]:
+    """Claim id -> text of every claim of the request whose kind is `expectation`: what must become true."""
+    from deltafuse.core.model import request_claim_rows
+
+    return ctx.cached("expectations", lambda: {
+        cid: str(row.get("text") or "").strip() for cid, row in request_claim_rows(ctx.path).items()
+        if row.get("kind") == "expectation"})
+
+
+def spec_verdict_needed(ctx: Ctx) -> bool:
+    """Whether Specify asks the human (3.4 П4, question 1 with the lead's amendment): the Change's difference to
+    the specification is not empty - or is not known - or it is empty while a claim of the request expects a new
+    behaviour (a feature whose specification nobody wrote). The label `intent` is not read. П5 adds a standing
+    `return --to specify` here."""
+    diff = ctx.difference
+    return diff is None or bool(diff) or bool(expectation_claims(ctx))
 
 
 def _specified_slice(ctx: Ctx) -> Outcome | None:
+    """Specify is a step of every Change (3.4 П4): only the Worker knows whether a slice changes its
+    requirements; one that changes none writes nothing and says `done`."""
     from deltafuse.core.analyze import load_slice_records
+    from deltafuse.core.model import request_claim_rows, slice_claims
     from deltafuse.core.specify import _SLICE_READ, _SLICE_WRITE, _unique_files, slice_spec_refs
 
-    if ctx.specify_skipped:
-        return None
+    rows = request_claim_rows(ctx.path)
     for record in load_slice_records(ctx.path):
         if ctx.state.bit("specify", record.slice_id) is not None:
             continue
         refs = slice_spec_refs(record, ctx.root)
         files = _unique_files(refs)
+        claims = "; ".join(f"{cid} ({(rows.get(cid) or {}).get('kind') or '?'}: {(rows.get(cid) or {}).get('text') or ''})"
+                           for cid in slice_claims(ctx.path, record.slice_id))
         return missing(
-            f"Specify {record.slice_id}: write its requirements into "
+            f"Specify {record.slice_id}: write the requirements its claims change into "
             f"{', '.join(files) or 'the specification files it cites'}, then its prose in spec-delta.md "
-            f"(identity {record.slice_id}): what changes and why. The Core computes the difference itself",
+            f"(identity {record.slice_id}): what changes and why. If its requirements stand as they are, write "
+            "nothing and say `done`. The Core computes the difference itself"
+            + (f". Its claims: {claims}" if claims else ""),
             unit=record.slice_id,
             do=[_write(ctx, "spec-delta"), _done(ctx)],
             read=[*_SLICE_READ, *files], write=[*_SLICE_WRITE, *files],
@@ -826,36 +826,55 @@ def _specified_slice(ctx: Ctx) -> Outcome | None:
 
 
 def _specified_delta(ctx: Ctx) -> Outcome | None:
+    """The machine checks of Specify: the catalogue; with a difference, its sections in the slices' files and
+    each slice's prose in spec-delta.md (3.4 П4: a Change whose requirements stand cites nothing more)."""
     from deltafuse.core.fsm import _validate_specified_live_spec
     from deltafuse.core.schemas import SchemaRegistry
     from deltafuse.core.specify import _CLOSE_READ, _CLOSE_WRITE
 
-    if ctx.specify_skipped:
-        return None
     found: list[str] = []
-    if not ctx.delta.is_file():
-        found.append("Gate specified: spec-delta.md is missing")
+    if ctx.difference and not ctx.delta.is_file():
+        found.append("Gate specified: spec-delta.md is missing: the Change changes the specification, so each "
+                     "slice says in its prose what changes and why")
     found += _validate_specified_live_spec(ctx.path, ctx.root, ctx.difference, SchemaRegistry())
     return errors_of(found, "fix the specification delta", do=[_write(ctx, "spec-delta"), _done(ctx)],
                      read=list(_CLOSE_READ), write=list(_CLOSE_WRITE))
 
 
-def accepted_verdict(ctx: Ctx) -> dict[str, Any] | None:
-    """The standing `--spec accepted` verdict on spec-delta.md as it is on disk, or None."""
+def standing_acceptance(ctx: Ctx) -> dict[str, Any] | None:
+    """The human's standing `--spec accepted` verdict, whatever spec-delta.md holds now, or None."""
     row = ctx.state.spec_verdict()
-    if row is None:
+    if row is None or (row.get("act") or {}).get("status") != "accepted" or not receipts.intact(row):
         return None
-    act = row.get("act") or {}
-    if act.get("status") != "accepted" or not receipts.intact(row):
-        return None
-    if not ctx.delta.is_file() or (row.get("paths") or {}).get(ctx.delta_rel) != receipts.file_digest(ctx.delta):
+    return row
+
+
+def accepted_verdict(ctx: Ctx) -> dict[str, Any] | None:
+    """The standing `--spec accepted` verdict on spec-delta.md as it is on disk (absent, when the verdict was
+    given on none), or None."""
+    row = standing_acceptance(ctx)
+    if row is None or (row.get("paths") or {}).get(ctx.delta_rel) != receipts.file_digest(ctx.delta):
         return None
     return row
 
 
 def _specified_verdict(ctx: Ctx) -> Outcome | None:
-    if ctx.specify_skipped or accepted_verdict(ctx) is not None:
+    if not spec_verdict_needed(ctx) or accepted_verdict(ctx) is not None:
         return None
+    if ctx.difference == {}:
+        # The lead's amendment to П4 question 1: nothing to read in the specification, yet the request
+        # expects a new behaviour - the human says the requirements stand, or sends the Change back.
+        expected = "; ".join(f"{cid} ({text})" if text else cid for cid, text in expectation_claims(ctx).items())
+        return human(
+            "spec",
+            f"The specification of {ctx.change_id} waits for the human's verdict: it is unchanged, yet its request "
+            f"expects a new behaviour - claims of kind expectation: {expected}. The human accepts that the "
+            "requirements do not change, or returns the Change to Specify to write them",
+            [(f"accept-spec:{ctx.change_id}", f"Accept: the requirements of {ctx.change_id} do not change",
+              _decide(ctx, "--spec --status accepted")),
+             (f"reject-spec:{ctx.change_id}", f"Return {ctx.change_id} to Specify",
+              _decide(ctx, "--spec --status rejected"))],
+        )
     rows = [
         (f"{verb}-spec:{ctx.change_id}", f"{verb.capitalize()} specification for {ctx.change_id}",
          _decide(ctx, f"--spec --status {status}"))
@@ -869,8 +888,6 @@ def _specified_verdict(ctx: Ctx) -> Outcome | None:
 def _specified_drafts(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.fsm import _draft_capability_errors
 
-    if ctx.specify_skipped:
-        return None
     found = _draft_capability_errors("specified", ctx.path, ctx.root)
     if not found:
         return None
@@ -881,22 +898,20 @@ def _specified_drafts(ctx: Ctx) -> Outcome | None:
 
 
 def specification_errors(ctx: Ctx, gate: str) -> list[str]:
-    """The specification the human accepted is still the one on disk; a bugfix that skipped
-    Specify left `docs/spec/**` as Intake recorded it (df-gates #1, FL-1, R3)."""
+    """One rule after `specified`, with no label (3.4 П4): a standing verdict - the text the human accepted
+    is the disk's (R3); no verdict - the Change's difference to the specification is empty (df-gates #1,
+    FL-1)."""
     from deltafuse.core.fsm import _accepted_text_errors, _unaccepted_spec_tree_errors
 
-    verdict = accepted_verdict(ctx)
-    if verdict is not None:
-        return _accepted_text_errors(gate, ctx.root, verdict, ctx.path, ctx.difference)
-    skipped = bool(((ctx.state.held.get("specified") or {}).get("act") or {}).get("skipped"))
-    if ctx.intent == "bugfix" and (skipped or not ctx.delta.is_file()):
-        # A bugfix that proposed no specification: its difference must be empty (FL-1).
-        return _unaccepted_spec_tree_errors(gate, ctx.difference, ctx.root, ctx.path, has_delta=ctx.delta.is_file())
-    return [
-        f"Gate {gate}: the specification is not accepted by the human, or spec-delta.md was edited since "
-        "`deltafuse decide <change-dir> --spec --status accepted`, or a later verdict replaced it; a Change "
-        "goes on only with the specification the human accepted"
-    ]
+    verdict = standing_acceptance(ctx)
+    if verdict is None:
+        return _unaccepted_spec_tree_errors(gate, ctx.difference, ctx.root, ctx.path)
+    found = _accepted_text_errors(gate, ctx.root, verdict, ctx.path, ctx.difference)
+    if accepted_verdict(ctx) is None:
+        found.insert(0, f"Gate {gate}: spec-delta.md was edited after the human accepted the specification "
+                        "(`deltafuse decide <change-dir> --spec --status accepted`); a Change goes on only with "
+                        "the specification the human accepted: restore it")
+    return found
 
 
 def _spec_requirement(gate: str) -> Callable[[Ctx], Outcome | None]:
@@ -1347,11 +1362,11 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("analyzed.coverage", "analyzed", "core", None, "coverage derives", _analyzed_coverage),
     ) + _leash_requirements("analyzed"),
     "specified": (
-        _r("specified.needed", "specified", "core", None, "Specify is needed", _specified_needed),
         _r("specified.slice", "specified", "worker", "slice", "`done` of each slice's Specify", _specified_slice,
            bit=True),
         _r("specified.delta", "specified", "worker", None, "the spec delta passes the machine checks", _specified_delta),
-        _r("specified.verdict", "specified", "human", None, "the human accepted this specification", _specified_verdict),
+        _r("specified.verdict", "specified", "human", None, "with a difference, or an expectation and none: the "
+           "human accepted this specification", _specified_verdict),
         _r("specified.drafts", "specified", "human", None, "the routed capabilities are active", _specified_drafts),
     ) + _leash_requirements("specified"),
     "decomposed": (

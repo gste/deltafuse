@@ -147,15 +147,32 @@ def test_a_feature_goes_from_intake_to_the_archive_in_nine_dones(tmp_path: Path)
     assert decides == [["decide", f"docs/changes/CHG-960", "--spec", "--status", "accepted"]]
 
 
-def test_a_bugfix_on_an_unchanged_specification_records_specify_skipped(tmp_path: Path):
+def test_a_bugfix_on_an_unchanged_specification_passes_specify_without_the_human(tmp_path: Path):
+    """3.4 П4: Specify is a step of every Change - one `done` per slice, nothing written; with an empty
+    difference and no claim that expects a new behaviour the `specified` gate needs no human."""
     root = product(tmp_path / "p")
-    plan = Plan("CHG-961", intent="bugfix", spec_change=False, tasks=[Task("TASK-001", "FIX = True", delta="none")])
+    plan = Plan("CHG-961", intent="bugfix", spec_change=False, claim_kind="constraint",
+                tasks=[Task("TASK-001", "FIX = True", delta="none")])
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
-    specified = [a for a in _gates(archived) if a["gate"] == "specified"]
-    assert specified and specified[0].get("skipped") is True
+    assert driver.spec_passes == 1 and not (archived / "spec-delta.md").exists()
+    assert [a for a in _gates(archived) if a["gate"] == "specified"]
     assert not [argv for argv in driver.commands if argv[0] == "decide"]  # no Human Gate to pass
     assert set(driver.done_exits) == {0}
+
+
+def test_an_expectation_with_an_unchanged_specification_asks_the_human_once(tmp_path: Path):
+    """The lead's amendment to П4 question 1: the same Change whose claim expects a new behaviour stops at
+    the `spec` halt, which names the claim; the human accepts that the requirements do not change."""
+    root = product(tmp_path / "p")
+    plan = Plan("CHG-967", intent="refactor", spec_change=False, tasks=[Task("TASK-001", "FIX = True", delta="none")],
+                answers={"spec": ["accept-spec:CHG-967"]})
+    driver = Driver(root, plan)
+    archived = _ends_archived(driver, driver.run())
+    assert driver.halts == [{"kind": "spec", "requirement": "specified.verdict"}]
+    verdicts = [r["act"] for r in records(archived) if r["kind"] == "decide"]
+    assert [(v["verdict"], v["status"], v["delta"]) for v in verdicts] == [("spec", "accepted", {})]
+    assert not (archived / "spec-delta.md").exists()
 
 
 def test_a_rejected_specification_is_specified_again_and_then_accepted(tmp_path: Path):
@@ -200,8 +217,8 @@ def test_every_task_closed_halts_and_the_human_closes_the_change_e6(tmp_path: Pa
     """E6: the declaring gate passed while the queue said the Change could not converge. Now
     `declared.live` halts, and the human's `--close` takes the Change to the archive."""
     root = product(tmp_path / "p", already_met=["DONE = True"])
-    plan = Plan("CHG-965", intent="bugfix", spec_change=False, tasks=[Task("TASK-001", "DONE = True", delta="none")],
-                answers={"declared.live": ["close-not-reproduced"]})
+    plan = Plan("CHG-965", intent="bugfix", spec_change=False, claim_kind="constraint",
+                tasks=[Task("TASK-001", "DONE = True", delta="none")], answers={"declared.live": ["close-not-reproduced"]})
     driver = Driver(root, plan)
     final = driver.run()
     assert any(h["requirement"] == "declared.live" for h in driver.halts)

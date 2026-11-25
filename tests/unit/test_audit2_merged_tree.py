@@ -52,13 +52,10 @@ def test_intent_set_at_intake_passes_the_leash_under_enforce(product_at):
     assert code == 0, out
     _hooked(root, "intake of a bugfix")
     assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["intent"] == "bugfix"
-    # The bypass: the same field written by hand afterwards; the gates go by the receipt.
-    text = (change / "change.yaml").read_text(encoding="utf-8").replace("intent: bugfix", "intent: feature")
-    (change / "change.yaml").write_text(text, encoding="utf-8")
-    # 3.4 П9: the gates read the intent the intake gate recorded; the hand-written field is not read.
-    from deltafuse.core.gates import Ctx
+    # 3.4 П4: a label for people - the intake gate does not copy it, and no gate reads it.
+    from deltafuse.core.gates import fold
 
-    assert Ctx(change).intent == "bugfix"
+    assert "intent" not in (fold(change).held["intake"].get("act") or {})
 
 
 @pytest.mark.parametrize("stage", ["analyzed", "specified", "decomposed", "declared", "implemented"])

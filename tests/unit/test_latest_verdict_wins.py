@@ -72,10 +72,13 @@ def test_a_rejection_is_not_undone_by_restoring_the_accepted_bytes(tmp_path: Pat
     apply_decision(change, status="rejected", spec=True)
     delta.write_bytes(accepted_bytes)
     assert not _accepted(tmp_path, delta, "CHG-711")
-    builder.step_declare()
-    for gate in ("declared", "converged"):
-        errors = check_gate(change, gate)
-        assert any("the specification is not accepted by the human" in e for e in errors), (gate, errors)
+    # 3.4 П4: the rejection returned the Change to Specify; the restored bytes bring no acceptance back, and
+    # the human is asked again (the request's claim expects a new behaviour).
+    from deltafuse.core import gates
+
+    assert gates.fold(change).current == "specified"
+    assert gates.accepted_verdict(gates.Ctx(change)) is None
+    assert any("specified.verdict" in e for e in check_gate(change, "specified"))
 
 
 def test_a_crlf_checkout_of_the_accepted_delta_still_counts(tmp_path: Path, repo_root: Path):

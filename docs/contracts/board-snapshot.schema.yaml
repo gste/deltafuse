@@ -133,6 +133,9 @@ $defs:
       route:
         enum: [code, docs, ops]
         description: Missing change.yaml route MUST be emitted as code.
+      intent:
+        type: [string, "null"]
+        description: change.yaml intent (feature, bugfix, refactor, ...) - a label for people; no gate reads it.
       path:
         type: string
         description: POSIX-relative directory of the Change package from product root.

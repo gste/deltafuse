@@ -64,8 +64,8 @@ def _analyze_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Pa
     data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
     data["analysis"] = {"routing": "routing.yaml", "summary": None}
     data["slices"] = [{"id": "system.core", "file": "slices/system.core.md"}]
-    # These packages go from analyzed straight to Decompose, which only a bugfix does: every
-    # gate from `decomposed` on asks any other intent for its accepted specification (FL-1).
+    # These packages go from analyzed to Decompose with no verdict: with the specification unchanged that
+    # holds for any intent (3.4 П4).
     data["intent"] = "bugfix"
     _write_yaml(dest / "change.yaml", data)
     _rewrite_ids(dest)
@@ -75,19 +75,14 @@ def _analyze_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Pa
 
 
 def _core_advance(root: Path, dest: Path, gate: str) -> None:
-    """Record a gate as `deltafuse done` does (3.4 П9): a `gate` record with the manifest tree; the
-    bugfix's Specify is recorded `skipped` on the way to `decomposed`."""
+    """Record a gate as `deltafuse done` does (3.4 П9): a `gate` record with the manifest tree; `specified`
+    on the way to `decomposed`."""
     from deltafuse.core import gates, manifest
     from deltafuse.core.receipts import append
 
     data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
     for name in (["specified"] if gate == "decomposed" and gates.fold(dest).held.get("specified") is None else []) + [gate]:
         act = {"gate": name, "held": [r.id for r in gates.TABLE[name]]}
-        if name == "intake":
-            # Intake's own facts: the intent every later gate reads (audit 2026-11, FL-1).
-            act["intent"] = data.get("intent")
-        if name == "specified":
-            act["skipped"] = True
         append(dest, change=str(data["id"]), kind="gate", act=act, tree=manifest.record_tree(root, dest))
 
 

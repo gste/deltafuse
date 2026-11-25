@@ -61,8 +61,7 @@ def test_the_spec_part_is_what_specify_changed(tmp_path: Path):
     assert ws["spec"] == ["docs/spec/calc.md"]
     assert writeset.covers(ws, "docs/spec/calc.md", product_root=tmp_path)
     assert not writeset.covers(ws, "docs/spec/other.md", product_root=tmp_path)
-    held["specified"]["act"] = {"skipped": True}
-    assert writeset.compute(change, held=held)["spec"] == []
+    assert writeset.compute(change, held={"intake": held["intake"]})["spec"] == []  # before `specified`: none
 
 
 def test_the_initial_set_is_the_change_and_the_specification(tmp_path: Path):

@@ -489,13 +489,6 @@ class Refused(Exception):
 
 def _gate_act(ctx: gates.Ctx, gate: str) -> dict[str, Any]:
     act: dict[str, Any] = {"gate": gate, "held": [r.id for r in gates.TABLE[gate]]}
-    if gate == "intake":
-        # Intake's own facts, read by every later gate instead of change.yaml (FL-1); the
-        # specification as Intake left it is the record's `tree.spec`.
-        intent = (ctx.change_data or {}).get("intent")
-        act["intent"] = intent if isinstance(intent, str) else None
-    if gate == "specified" and ctx.specify_skipped:
-        act["skipped"] = True
     if gate == "decomposed":
         # 3.4 П2: what the Change may change from now on, computed by the Core (core/writeset.py).
         from deltafuse.core.writeset import overlaps
