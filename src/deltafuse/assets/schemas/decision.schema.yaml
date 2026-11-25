@@ -24,6 +24,9 @@ properties:
     - accepted
     - rejected
     - superseded
+  answer:
+    type: string
+    minLength: 1
   change:
     anyOf:
     - type: string

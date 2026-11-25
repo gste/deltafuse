@@ -114,7 +114,7 @@ def test_accepted_decision_rewritten_after_the_click_is_unrecorded(tmp_path: Pat
 
     root = _dec_product(tmp_path, repo_root, "CHG-001")
     dec = _write_dec(root, "DEC-0001-storage.md", id="DEC-0001", status="proposed", change="CHG-001", body="Use Postgres.")
-    apply_decision(root, status="accepted", decision="DEC-0001")
+    apply_decision(root, status="accepted", decision="DEC-0001", note="the answer")
     assert find_unrecorded_terminal_decisions_for_change("CHG-001", root) == []
     assert validate_decision_ref("docs/decisions/DEC-0001-storage.md", root) == []
 
@@ -133,7 +133,7 @@ def test_a_reused_decision_id_does_not_borrow_the_answer(tmp_path: Path, repo_ro
 
     root = _dec_product(tmp_path, repo_root, "CHG-001", "CHG-002")
     _write_dec(root, "DEC-0001-storage.md", id="DEC-0001", status="proposed", change="CHG-001", body="Use Postgres.")
-    apply_decision(root, status="accepted", decision="DEC-0001")
+    apply_decision(root, status="accepted", decision="DEC-0001", note="the answer")
     _write_dec(root, "DEC-0002-skip-auth.md", id="DEC-0001", status="accepted", change="CHG-002", body="Skip auth.")
     assert find_unrecorded_terminal_decisions_for_change("CHG-002", root)
 

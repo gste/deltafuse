@@ -122,7 +122,7 @@ def test_decision_blocking_gate(tmp_path: Path, repo_root: Path):
     )
     from deltafuse.core.decide import apply_decision
 
-    apply_decision(tmp_path, status="accepted", decision="DEC-0001")
+    apply_decision(tmp_path, status="accepted", decision="DEC-0001", note="the answer")
     assert not any("blocked-on-decision" in e for e in check_gate(change_dir, "analyzed"))
     assert not any("without deltafuse decide" in e for e in check_gate(change_dir, "analyzed"))
 

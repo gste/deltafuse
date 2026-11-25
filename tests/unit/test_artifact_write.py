@@ -174,7 +174,7 @@ def test_a_decided_decision_is_the_humans(tmp_path: Path, repo_root: Path):
     builder = _specified(tmp_path, repo_root, "CHG-611")
     write_artifact(builder.change_dir, "decision", fields=dict(DECISION))
     write_artifact(builder.change_dir, "decision", identity="DEC-0001", fields={"title": "Sharper question"})
-    apply_decision(tmp_path, status="accepted", decision="DEC-0001")
+    apply_decision(tmp_path, status="accepted", decision="DEC-0001", note="the answer")
     with pytest.raises(Refused, match="the human's"):
         write_artifact(builder.change_dir, "decision", identity="DEC-0001", fields={"title": "Rewrite history"})
 
@@ -187,7 +187,7 @@ def test_the_leash_vouches_writer_and_decide_and_refuses_a_hand_written_decision
     write_artifact(builder.change_dir, "decision", fields=dict(DECISION))
     assert structural_kind(rel) == "decision"
     assert hand_written_errors(tmp_path, rel, head=None, vouched=vouched_digests(tmp_path)) == []
-    apply_decision(tmp_path, status="accepted", decision="DEC-0001")
+    apply_decision(tmp_path, status="accepted", decision="DEC-0001", note="the answer")
     assert hand_written_errors(tmp_path, rel, head=None, vouched=vouched_digests(tmp_path)) == []
 
     hand = tmp_path / "docs" / "decisions" / "DEC-0002.md"

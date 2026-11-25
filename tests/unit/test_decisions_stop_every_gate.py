@@ -104,6 +104,6 @@ def test_the_queue_halts_on_a_hand_accepted_decision_and_names_the_way_out(tmp_p
     # The way out it names: the record goes back to `proposed`, and the human answers it.
     decision.write_text(DEC.format(status="proposed", change="CHG-742"), encoding="utf-8")
     assert build_work_queue(tmp_path).blocked[0].halt_kind == "decision"
-    apply_decision(tmp_path, status="accepted", decision="DEC-0001")
+    apply_decision(tmp_path, status="accepted", decision="DEC-0001", note="the answer")
     assert build_work_queue(tmp_path).ready
     assert check_gate(builder.change_dir, "implemented") == []

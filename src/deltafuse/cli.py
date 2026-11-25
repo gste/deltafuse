@@ -463,7 +463,8 @@ def _main(argv: list[str] | None = None) -> int:
     )
     decide_parser.add_argument(
         "--note", default=None,
-        help="The human's reason: required with --task and --close, optional with --spec and --plan",
+        help="The human's reason: required with --task and --close; with --decision the answer (required); "
+        "optional with --spec and --plan",
     )
     decide_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
 

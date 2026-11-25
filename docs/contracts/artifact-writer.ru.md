@@ -81,7 +81,7 @@ Writer.
 | `slice` | `slices/{id}.md` | `analyzed` | `spec_refs`, body | `id`, `change`, `claims` |
 | `spec-delta` | `spec-delta.md` | `specified` | body | `change` |
 | `task` | `tasks/{id}.md` | `decomposed` | `slice`, `title`, `depends_on`, `requirement_delta`, `spec_refs`, `allowed_paths`, body | `id`, `change` |
-| `decision` | `docs/decisions/{id}.md` | while proposed | `title`, body | `id`, `status`, `change` |
+| `decision` | `docs/decisions/{id}.md` | while proposed | `title`, body | `id`, `status`, `answer`, `change` |
 <!-- /generated -->
 
 ## 5. Отказ

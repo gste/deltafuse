@@ -802,7 +802,7 @@ def _open_decisions(ctx: Ctx) -> Outcome | None:
     for row in list_proposed_decisions_for_change(ctx.change_id, ctx.root):
         for verb, status in (("accept", "accepted"), ("reject", "rejected")):
             choices.append((f"{verb}:{row['id']}", f"{verb.capitalize()} {row['id']}: {row['title']}",
-                            _decide(ctx, f"--decision {row['id']} --status {status}")))
+                            _decide(ctx, f'--decision {row["id"]} --status {status} --note "<the answer>"')))
     return human("decision", f"Change '{ctx.change_id}' waits for the human's answer to a Decision: "
                  + "; ".join(unresolved), choices, errors=unresolved)
 

@@ -340,6 +340,8 @@ DECISION = Kind(
         F("title", Text(min_length=1), "one line naming what is decided",
           readers=("core/integrity.py:list_proposed_decisions_for_change",)),
         F("status", Enum(("proposed", "accepted", "rejected", "superseded")), "the human's verdict", owner="core"),
+        F("answer", Text(min_length=1), "the human's answer (3.4 П5: `decide --decision ... --note`)", owner="core",
+          required=False),
         F("change", Raw({"anyOf": [{"type": "string", "pattern": CHANGE_ID_PATTERN}, {"type": "null"}]}),
           "the Change that proposed it", owner="core", required=False),
     ),

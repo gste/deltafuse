@@ -72,7 +72,7 @@ def test_a_decision_without_a_change_is_a_product_level_record(tmp_path: Path, r
     install(target_dir=tmp_path, framework_root=repo_root)
     dec = tmp_path / "docs" / "decisions" / "DEC-0007.md"
     dec.write_text("---\nid: DEC-0007\nstatus: proposed\nchange: null\n---\n\n# Use X\n", encoding="utf-8")
-    apply_decision(tmp_path, status="accepted", decision="DEC-0007")
+    apply_decision(tmp_path, status="accepted", decision="DEC-0007", note="the answer")
     [record] = [r for r in receipts.product_records(tmp_path) if r["kind"] == "decide"]
     assert record["change"] is None and record["act"]["subject"] == "decision:DEC-0007"
     assert record["paths"] == {"docs/decisions/DEC-0007.md": receipts.file_digest(dec)}

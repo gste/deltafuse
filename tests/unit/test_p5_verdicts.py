@@ -187,7 +187,6 @@ def test_the_same_specification_again_is_refused(tmp_path: Path):
 # --- step 5: the answer of a Decision -------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 5: the answer of a Decision is recorded")
 def test_an_accepted_decision_keeps_the_answer(tmp_path: Path):
     """A-2: `--note` was refused with `--decision`, and the frontmatter kept only the status."""
     root = product(tmp_path / "a2")

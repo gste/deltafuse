@@ -513,8 +513,8 @@
         "instruction: Change 'CHG-305' waits for the human's answer to a Decision: Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status",
         "halt: decision",
         "prompt: A Decision is a Human Gate. Present these choices and wait. Do not pick. Change 'CHG-305' waits for the human's answer to a Decision: Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status Show them as buttons in the chat; a click runs the command.",
-        "choice: Accept DEC-0001: Pick a store: deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status accepted",
-        "choice: Reject DEC-0001: Pick a store: deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status rejected",
+        "choice: Accept DEC-0001: Pick a store: deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status accepted --note \"<the answer>\"",
+        "choice: Reject DEC-0001: Pick a store: deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status rejected --note \"<the answer>\"",
         "choice: Stop and inspect"
       ]
     },
@@ -528,12 +528,12 @@
         "halt": {
           "choices": [
             {
-              "command": "deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status accepted",
+              "command": "deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status accepted --note \"<the answer>\"",
               "id": "accept:DEC-0001",
               "label": "Accept DEC-0001: Pick a store"
             },
             {
-              "command": "deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status rejected",
+              "command": "deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status rejected --note \"<the answer>\"",
               "id": "reject:DEC-0001",
               "label": "Reject DEC-0001: Pick a store"
             },

@@ -113,7 +113,7 @@ def _to_archive(root: Path, change: Path, part: str, *, label=None) -> Path:
 def _decision(root: Path, number: str) -> None:
     put(root, f"docs/decisions/DEC-{number}-choice.md",
         f"---\nid: DEC-{number}\nstatus: proposed\nchange: null\ntitle: Choice {number}\n---\n\n# Choice {number}\n\nUse X.\n")
-    cli("decide", root, "--decision", f"DEC-{number}", "--status", "accepted")
+    cli("decide", root, "--decision", f"DEC-{number}", "--status", "accepted", "--note", "the answer")
 
 
 def _archived(root: Path) -> dict[str, Path]:

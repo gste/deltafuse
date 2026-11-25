@@ -5,7 +5,7 @@
     "schemas/capability.schema.yaml": "c2cb8ccb69e108b9e59f1795e78ac1f7150e594143d0a04e2eb298e5327a68be",
     "schemas/change.schema.yaml": "4be5344a9f551722e400a08f61d5cbca58dceff8d5ebea0ae72f105cefef1847",
     "schemas/coverage.schema.yaml": "cb31b1ee61380be9576748e4fd0c10eab58f1066f28d74c4163e0fa2d66c088c",
-    "schemas/decision.schema.yaml": "f5b6bd8643af296a817cfaf8a419475904d6dedd64b01a12753849ed8f7f986c",
+    "schemas/decision.schema.yaml": "fdaacb32755c1471d62e3fc69d84184e48373d385001a88746185c510661429d",
     "schemas/evidence.schema.yaml": "5a8d9026e1dc341200a3adb35625a62d66edf296de17352b5483346e90303453",
     "schemas/lock.schema.yaml": "fc37ddd6190a4ebeace1ece6f13b3616bd4969d0f36836e64f624a4bc3db5fa1",
     "schemas/request.schema.yaml": "2efc7e0606bc04728c73c5658eb6ebb8bc600afbd1445c68e113a5023ceb116f",

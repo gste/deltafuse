@@ -48,10 +48,10 @@ def test_duplicated_human_gate_action_fails(tmp_path: Path, repo_root: Path):
     dec_file.write_text(dec_content, encoding="utf-8")
 
     # First decide application: accepted
-    res = apply_decision(b.change_dir, decision="DEC-0133", status="accepted")
+    res = apply_decision(b.change_dir, decision="DEC-0133", status="accepted", note="the answer")
     assert res["ok"] is True
 
     # Second decide application on already accepted decision: must fail
     with pytest.raises(DecideError) as exc_info:
-        apply_decision(b.change_dir, decision="DEC-0133", status="accepted")
+        apply_decision(b.change_dir, decision="DEC-0133", status="accepted", note="the answer")
     assert "proposed" in str(exc_info.value).lower()

@@ -589,10 +589,13 @@ def apply_decision(
             raise DecideError(f"--spec takes --status accepted; the human returns a specification with `deltafuse "
                               f"return <change> --to specify --note \"<why>\"`, got {status!r}")
         return _decide_spec(start_path, status, password_prompt, note=note)
-    if note is not None:
-        raise DecideError("--note goes with --task, --plan, --spec or --close")
     if status not in DECIDE_STATUSES:
         raise DecideError(f"status must be accepted or rejected, got {status!r}")
+    _check_note(note)
+    if not (note or "").strip():
+        # 3.4 П5 (section 2.6, owner's decision 11): the reason of a Decision is its answer, accepted or not.
+        raise DecideError('a Decision is answered with the answer: --note "<the answer>"; nothing was written')
+    answer = str(note).strip()
     product_root = load_product_root(start_path)
     human_check = _check_password(product_root, password_prompt)
     with ProductMutationLock(product_root):
@@ -606,14 +609,14 @@ def apply_decision(
                 f"{dec_path.name} status is '{meta.get('status')}', expected proposed"
             )
         change_id = _optional_change_id(meta.get("change"))
-        new_text = replace_frontmatter(dec_path.read_text(encoding="utf-8"), {"status": status})
+        new_text = replace_frontmatter(dec_path.read_text(encoding="utf-8"), {"status": status, "answer": answer})
 
         written = [_rel(product_root, dec_path)]
         dec_id = meta.get("id") if isinstance(meta.get("id"), str) else dec_path.stem
         before = dec_path.read_bytes()
         atomic_replace(dec_path, new_text.encode("utf-8"))
         paths = {written[0]: receipts.content_digest(new_text.encode("utf-8"))}
-        act = {"subject": f"decision:{dec_id}", "decision": status}
+        act = {"subject": f"decision:{dec_id}", "decision": status, "note": answer}
         change_dir = None
         if change_id and (start_path / "change.yaml").is_file():
             change_dir = start_path

@@ -19,7 +19,7 @@ def test_decide_accepts_decision_and_unblocks(tmp_path: Path, repo_root: Path, c
     builder._core_advance("intake")
     dec = _write_proposed_dec(tmp_path, "CHG-071")
     rel = str(builder.change_dir)
-    ret = main(["decide", rel, "--decision", "DEC-0001", "--status", "accepted"])
+    ret = main(["decide", rel, "--decision", "DEC-0001", "--status", "accepted", "--note", "the answer"])
     out, _ = capsys.readouterr()
     assert ret == 0
     assert "accepted" in out
@@ -56,11 +56,24 @@ def test_hand_written_accepted_does_not_close_analyzed(tmp_path: Path, repo_root
 
     errs = check_gate(builder.change_dir, "analyzed")
     assert any("without deltafuse decide" in e for e in errs)
-    ret = main(["decide", str(builder.change_dir), "--decision", "DEC-0001", "--status", "accepted"])
+    ret = main(["decide", str(builder.change_dir), "--decision", "DEC-0001", "--status", "accepted", "--note", "the answer"])
     assert ret == 1
     dec.write_text(text.replace("status: accepted", "status: proposed"), encoding="utf-8")
-    assert main(["decide", str(builder.change_dir), "--decision", "DEC-0001", "--status", "accepted"]) == 0
+    assert main(["decide", str(builder.change_dir), "--decision", "DEC-0001", "--status", "accepted", "--note", "the answer"]) == 0
     assert check_gate(builder.change_dir, "analyzed") == []
+
+
+def test_a_decision_is_answered_with_the_answer(tmp_path: Path, repo_root: Path, capsys):
+    """3.4 П5 (A-2, owner's decision 11): `--note` is the answer, required when accepted and when rejected."""
+    install(target_dir=tmp_path, framework_root=repo_root)
+    dec = _write_proposed_dec(tmp_path, "CHG-074")
+    for status in ("accepted", "rejected"):
+        assert main(["decide", str(tmp_path), "--decision", "DEC-0001", "--status", status]) == 1
+        assert "--note" in capsys.readouterr().err
+    assert parse_frontmatter(dec.read_text(encoding="utf-8"))[0]["status"] == "proposed"  # nothing was written
+    assert main(["decide", str(tmp_path), "--decision", "DEC-0001", "--status", "rejected", "--note", "500"]) == 0
+    meta, _ = parse_frontmatter(dec.read_text(encoding="utf-8"))
+    assert (meta["status"], meta["answer"]) == ("rejected", "500")
 
 
 def test_bootstrap_decision_with_null_change(tmp_path: Path, repo_root: Path):
@@ -68,14 +81,15 @@ def test_bootstrap_decision_with_null_change(tmp_path: Path, repo_root: Path):
     dec = _write_proposed_dec(tmp_path, "CHG-074")
     text = dec.read_text(encoding="utf-8").replace("change: CHG-074", "change: null")
     dec.write_text(text, encoding="utf-8")
-    assert main(["decide", str(tmp_path), "--decision", "DEC-0001", "--status", "accepted"]) == 0
+    assert main(["decide", str(tmp_path), "--decision", "DEC-0001", "--status", "accepted", "--note", "the answer"]) == 0
     meta, _ = parse_frontmatter(dec.read_text(encoding="utf-8"))
     assert meta["status"] == "accepted"
     from deltafuse.core.receipts import product_records
 
     [record] = [r for r in product_records(tmp_path) if r["kind"] == "decide"]
     assert record["kind"] == "decide" and record["change"] is None
-    assert record["act"] == {"subject": "decision:DEC-0001", "decision": "accepted"}
+    assert record["act"] == {"subject": "decision:DEC-0001", "decision": "accepted", "note": "the answer"}
+    assert meta["answer"] == "the answer"  # 3.4 П5: the answer is where the Worker reads
     assert record["who"]  # 3.4 П5: who decided
 
 
