@@ -30,6 +30,12 @@ properties:
       Optional. On a decision or spec halt: `password` when the product guards the
       Human Gate with a password (`decide` then answers only in an interactive
       terminal), `none` when a click in the chat is enough.
+  covers:
+    type: object
+    description: >
+      Optional (3.4), on a spec halt: what the human accepts - `difference`, each section of the
+      Change's difference to the specification with `added`, `modified` or `removed`, and `cited`, each
+      section the delta and the slices cite with its digest. The acceptance records the same data.
   terminal_required:
     type: boolean
     description: >

@@ -210,8 +210,12 @@ def build_halt(sel: Selection, product_root: Path) -> dict[str, Any]:
                                     and outcome.errors[0] not in outcome.instruction else "")
     prompt = f"{_PROMPTS.get(kind, _PROMPTS['blocked'])} {reason}".strip()
     if kind in ("decision", "spec", "plan") or any(c["command"] for c in choices):
-        return _human_gate_halt(kind, prompt, choices, product_root)
-    return {"kind": kind, "prompt": prompt, "choices": choices}
+        halt = _human_gate_halt(kind, prompt, choices, product_root)
+    else:
+        halt = {"kind": kind, "prompt": prompt, "choices": choices}
+    if outcome.covers is not None:
+        halt["covers"] = outcome.covers  # 3.4 П5 (E7): an optional property of contract v1
+    return halt
 
 
 def done_halt(*, pending: bool) -> dict[str, Any]:

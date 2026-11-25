@@ -79,6 +79,8 @@ class Outcome:
     do: list[str] = field(default_factory=list)
     halt: str | None = None  # halt kind for a human requirement
     choices: list[tuple[str, str, str | None]] = field(default_factory=list)  # (id, label, command)
+    # 3.4 П5 (section 2.8, E7): what the human accepts at the `spec` halt - the difference and the cited sections.
+    covers: dict[str, Any] | None = None
     read: list[str] | None = None
     write: list[str] | None = None
     task_path: str | None = None
@@ -988,10 +990,25 @@ def expectation_claims(ctx: Ctx) -> dict[str, str]:
 def spec_verdict_needed(ctx: Ctx) -> bool:
     """Whether Specify asks the human (3.4 П4, question 1 with the lead's amendment): the Change's difference to
     the specification is not empty - or is not known - or it is empty while a claim of the request expects a new
-    behaviour (a feature whose specification nobody wrote). The label `intent` is not read. П5 adds a standing
-    `return --to specify` here."""
+    behaviour (a feature whose specification nobody wrote), or (3.4 П5, A-10) the human's return to Specify
+    stands: the human's lever on a Change whose behaviour no requirement describes. The label `intent` is not
+    read."""
     diff = ctx.difference
-    return diff is None or bool(diff) or bool(expectation_claims(ctx))
+    return (diff is None or bool(diff) or bool(expectation_claims(ctx))
+            or standing_return(ctx, "specified") is not None)
+
+
+def spec_covers(ctx: Ctx) -> dict[str, Any]:
+    """What the human accepts at the `spec` halt (3.4 П5, section 2.8, E7): each section of the difference with
+    `added`, `modified` or `removed`, and each section the delta and the slices cite with its digest - the data
+    the acceptance records (`delta`, `spec_sections`)."""
+    from deltafuse.core.spec_acceptance import base_sections, cited_spec_refs, section_digests
+
+    diff = ctx.difference or {}
+    base = base_sections(ctx.path, ctx.root) or {}
+    kinds = {ref: "removed" if digest == "removed" else ("modified" if ref in base else "added")
+             for ref, digest in sorted(diff.items())}
+    return {"difference": kinds, "cited": section_digests(ctx.root, cited_spec_refs(ctx.path, diff))}
 
 
 def _specified_slice(ctx: Ctx) -> Outcome | None:
@@ -1060,18 +1077,22 @@ def _specified_verdict(ctx: Ctx) -> Outcome | None:
         return None
     if ctx.difference == {}:
         # The lead's amendment to П4 question 1: nothing to read in the specification, yet the request
-        # expects a new behaviour - the human says the requirements stand, or sends the Change back.
+        # expects a new behaviour (or the human returned the Change to Specify) - the human says the requirements
+        # stand, or sends the Change back.
         expected = "; ".join(f"{cid} ({text})" if text else cid for cid, text in expectation_claims(ctx).items())
-        return human(
+        why = (f"its request expects a new behaviour - claims of kind expectation: {expected}" if expected
+               else "the human returned it to Specify")
+        outcome = human(
             "spec",
-            f"The specification of {ctx.change_id} waits for the human's verdict: it is unchanged, yet its request "
-            f"expects a new behaviour - claims of kind expectation: {expected}. The human accepts that the "
-            "requirements do not change, or returns the Change to Specify to write them",
+            f"The specification of {ctx.change_id} waits for the human's verdict: it is unchanged, yet {why}. The "
+            "human accepts that the requirements do not change, or returns the Change to Specify to write them",
             [(f"accept-spec:{ctx.change_id}", f"Accept: the requirements of {ctx.change_id} do not change",
               _decide(ctx, "--spec --status accepted")),
              ("return-specify", f"Return {ctx.change_id} to Specify",
               _return(ctx, '--to specify --note "<the requirements to write>"'))],
         )
+        outcome.covers = spec_covers(ctx)
+        return outcome
     rows: list[tuple[str, str, str | None]] = [
         (f"accept-spec:{ctx.change_id}", f"Accept specification for {ctx.change_id}",
          _decide(ctx, "--spec --status accepted")),
@@ -1079,8 +1100,13 @@ def _specified_verdict(ctx: Ctx) -> Outcome | None:
          _return(ctx, '--to specify --note "<what to change>"')),
     ]
     warned = name_family_warnings(ctx)
-    return human("spec", f"The specification of {ctx.change_id} waits for the human's verdict (spec-delta.md "
-                 "and the sections it cites)" + "".join(f". Possibly unrouted: {w}" for w in warned), rows)
+    covers = spec_covers(ctx)
+    named = ", ".join(f"{ref} ({kind})" for ref, kind in covers["difference"].items())
+    outcome = human("spec", f"The specification of {ctx.change_id} waits for the human's verdict: spec-delta.md "
+                    f"and the sections it changes - {named or 'none'}" + "".join(f". Possibly unrouted: {w}"
+                                                                                for w in warned), rows)
+    outcome.covers = covers
+    return outcome
 
 
 def _specified_drafts(ctx: Ctx) -> Outcome | None:
@@ -1178,6 +1204,12 @@ def _plan_lines(ws: dict[str, Any]) -> str:
             f"{named('tests')}; specification: {named('spec')}")
 
 
+def _plan_tasks(ctx: Ctx) -> str:
+    rows = [f"{tid} ({meta.get('requirement_delta') or '?'}: {', '.join(str(r) for r in meta.get('spec_refs') or [])})"
+            for tid, (_, meta) in ctx.tasks.items() if ctx.task_state(tid) != "cancelled"]
+    return "; tasks: " + "; ".join(rows) if rows else ""
+
+
 def _decomposed_plan(ctx: Ctx) -> Outcome | None:
     """`decomposed.plan` (М7): with `plan` in `workflow.human_gates`, the human accepted this very set."""
     from deltafuse.core.config import load_human_gates
@@ -1193,7 +1225,7 @@ def _decomposed_plan(ctx: Ctx) -> Outcome | None:
     return human(
         "plan",
         f"The plan of {ctx.change_id} waits for the human's verdict{again}: what the Change may change - "
-        + _plan_lines(ws),
+        + _plan_lines(ws) + _plan_tasks(ctx),
         [
             (f"accept-plan:{ctx.change_id}", f"Accept the plan of {ctx.change_id}",
              _decide(ctx, '--plan --status accepted --note "<why>"')),

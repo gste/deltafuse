@@ -59,7 +59,10 @@ class Walker(Driver):
         self.last = data
         rid = (data.get("requirement") or {}).get("id")
         hook = self.at.pop(rid, None)
-        if hook is not None and hook(self, data):
+        said = hook(self, data) if hook is not None else None
+        if said == "again":  # the hook changed the Change (a return of the human): ask `next` again
+            return self.next()
+        if said:
             raise Stop
         return code, data
 
@@ -283,7 +286,6 @@ def test_a_feature_section_written_during_intake_is_in_the_accepted_delta(tmp_pa
     assert "docs/spec/core.md#REQ-77" in accepted["act"]["delta"], accepted["act"]
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 8: a return to Specify makes the human's verdict needed")
 def test_a_bugfix_returned_to_specify_passes_the_spec_gate(tmp_path: Path):
     """A-10: a bugfix whose task brings a new behaviour under an unrelated requirement converged without the
     human; the human's lever is `return --to specify`, after which Specify needs the human's verdict."""
@@ -293,7 +295,7 @@ def test_a_bugfix_returned_to_specify_passes_the_spec_gate(tmp_path: Path):
         w.commit("human: return to specify")
         w.spec_text = [["## REQ-02\n\nThe system SHALL show NEW_BEHAVIOUR."]]
         w.spec_passes = 0
-        return False
+        return "again"
 
     walker = Walker(product(tmp_path / "a10"),
                     Plan(CHANGE, intent="bugfix", spec_change=False, claim_kind="constraint",
@@ -433,3 +435,21 @@ def test_no_module_of_the_core_reads_verification_md(repo_root: Path):
     found = [p.name for p in (repo_root / "src" / "deltafuse").rglob("*.py")
              if "verification.md" in p.read_text(encoding="utf-8")]
     assert found == [], found
+
+
+def test_the_spec_halt_names_what_the_human_accepts(tmp_path: Path):
+    """E7 (section 2.8): the halt `spec` carries `covers` - the difference, each section added, modified or removed,
+    and the sections cited with their digests: the data the acceptance records."""
+    seen: dict[str, Any] = {}
+    walker = Walker(product(tmp_path / "covers"), Plan(CHANGE, answers={}),
+                    spec_text=[["## REQ-02\n\nThe system SHALL add."]])
+
+    def answer(data: dict[str, Any]) -> bool:
+        seen.update(data)
+        return False
+
+    walker.answer = answer  # type: ignore[method-assign]
+    walk(walker)
+    covers = seen["halt"]["covers"]
+    assert covers["difference"] == {"docs/spec/core.md#REQ-02": "added"}, covers
+    assert "docs/spec/core.md#REQ-02" in covers["cited"] and "REQ-02 (added)" in seen["instruction"]
