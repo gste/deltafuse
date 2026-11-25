@@ -46,6 +46,7 @@ class Task:
     ref: str | None = None  # the requirement it delivers (default: what the Change specified, else REQ-01)
     file: str = "src/calc.py"  # the product file Implement writes
     extra: list[str] = field(default_factory=list)  # more paths the task lists (a plan changed after a return)
+    refs: list[str] = field(default_factory=list)  # more sections it delivers (`decomposed.delta` named them)
 
 
 @dataclass
@@ -272,12 +273,18 @@ class Driver:
                             + f"\n## {anchor}\n\nTHE SYSTEM SHALL calculate (pass {self.spec_passes}).\n",
                             encoding="utf-8")
             self.write_form(data, [], [f"Adds {anchor} to {rel}."])
-        elif rid in ("decomposed.tasks", "decomposed.changed"):
+        elif rid in ("decomposed.tasks", "decomposed.changed", "decomposed.delta"):
             # 3.4 П5: a plan the human returned is changed (`decomposed.changed`): each task gains a file.
             for task in self.plan.tasks:
                 if rid == "decomposed.changed" and task.delta != "preserves":
                     task.extra = [*task.extra, f"src/{task.tid.lower().replace('-', '_')}_more.py"]
-                prefer = [task.capability, task.delta, self.ref_of(task), *task.depends_on]
+                if rid == "decomposed.delta" and task.delta == "changes":
+                    # 3.4 П5: each section the Change adds or modifies is cited by a task that delivers it
+                    import re
+
+                    for error in data.get("errors") or []:
+                        task.refs += [r for r in re.findall(r"adds or modifies (\S+?),", error) if r not in task.refs]
+                prefer = [task.capability, task.delta, self.ref_of(task), *task.refs, *task.depends_on]
                 self.write_form(data, prefer, [f"Do {task.tid}", f"{task.tid}. Oracle: {self.test_path(task)}."],
                                 [*self.paths(task), *task.extra], identity=task.tid)
         elif rid == "declared.red":
@@ -350,7 +357,8 @@ class Driver:
             if not extra:
                 # A refusal is planned only where the human answers next (a halt), or where the Worker proposed again
                 # what the human returned (3.4 П5, `<gate>.changed`): it changes it next.
-                changed = str((ddata.get("requirement") or {}).get("id") or "").endswith(".changed")
+                rid_next = str((ddata.get("requirement") or {}).get("id") or "")
+                changed = rid_next.endswith(".changed") or rid_next == "decomposed.delta"  # the Worker answers it next
                 assert dcode == 0 or ddata.get("halt") is not None or changed, ddata
         raise AssertionError(f"the lifecycle did not end in {limit} steps; last: {data}")
 

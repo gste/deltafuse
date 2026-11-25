@@ -250,7 +250,7 @@ def _waiting_row(sel: Selection) -> dict[str, Any]:
 # The requirements a Worker answers by writing a kind, and that kind (its form goes into `next --json`).
 FORM_KINDS = {"intake.request": "request", "analyzed.routing": "routing", "analyzed.changed": "routing",
               "analyzed.slices": "slice", "specified.slice": "spec-delta", "decomposed.tasks": "task",
-              "intake.changed": "request", "decomposed.changed": "task"}
+              "intake.changed": "request", "decomposed.changed": "task", "decomposed.delta": "task"}
 
 
 def payload(product_root: Path, sel: Selection | None, others: list[Selection], *,

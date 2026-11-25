@@ -333,6 +333,9 @@ def build_coverage_document(change_path: Path | str) -> dict[str, Any]:
     if unmapped:
         raise CoverageError("no slice for claims: " + ", ".join(unmapped))
     document: dict[str, Any] = {"change": _change_id(path), "claims": claims_out}
+    sections = _section_coverage(path)
+    if sections:
+        document["sections"] = sections
     if (path / "evidence").is_dir():
         from deltafuse.core.fsm import task_evidence_summary
 
@@ -343,6 +346,37 @@ def build_coverage_document(change_path: Path | str) -> dict[str, Any]:
         except Exception:  # noqa: BLE001
             pass
     return document
+
+
+def _section_coverage(change_path: Path) -> dict[str, Any]:
+    """3.4 П5 (section 2.9, A-12): each section of the Change's difference (but a removed one) -> the live tasks
+    that deliver it (`changes`, citing it) and the tests their Red froze. The unit of coverage is the Core's fact,
+    not a claim."""
+    import yaml
+
+    from deltafuse.core.gates import Ctx, delivering_tasks
+
+    try:
+        ctx = Ctx(change_path)
+        diff = ctx.difference or {}
+        cited = delivering_tasks(ctx)
+    except Exception:  # noqa: BLE001 - a summary, never a reason for coverage to fail
+        return {}
+    out: dict[str, Any] = {}
+    for ref, digest in sorted(diff.items()):
+        if digest == "removed":
+            continue
+        tasks = cited.get(ref, [])
+        tests: list[str] = []
+        for tid in tasks:
+            try:
+                red = yaml.safe_load((change_path / "evidence" / "red" / f"{tid}.yaml").read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError):
+                continue
+            failed = ((red or {}).get("tests") or {}).get("failed") if isinstance(red, dict) else None
+            tests += [str(t) for t in failed or [] if str(t) not in tests]
+        out[ref] = {"tasks": tasks, "tests": tests}
+    return out
 
 
 # A claim names a method/parameter and the class it belongs to, in either order:

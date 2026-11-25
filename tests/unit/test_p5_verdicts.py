@@ -311,7 +311,6 @@ def test_a_bugfix_returned_to_specify_passes_the_spec_gate(tmp_path: Path):
 # --- step 9: coverage by the section of the difference ---------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 9: every section of the difference has a task")
 def test_a_section_of_the_difference_without_a_task_stops_decompose(tmp_path: Path):
     """A-12: Specify added REQ-02 and REQ-03, both tasks cite REQ-02; the human accepted REQ-03 and no task
     carried it - the Change converged."""
@@ -453,3 +452,14 @@ def test_the_spec_halt_names_what_the_human_accepts(tmp_path: Path):
     covers = seen["halt"]["covers"]
     assert covers["difference"] == {"docs/spec/core.md#REQ-02": "added"}, covers
     assert "docs/spec/core.md#REQ-02" in covers["cited"] and "REQ-02 (added)" in seen["instruction"]
+
+
+def test_coverage_names_each_section_of_the_difference_with_its_tasks_and_tests(tmp_path: Path):
+    """A-12 (section 2.9): coverage.yaml's `sections` - the unit of coverage is the Core's fact, not a claim."""
+    walker = Walker(product(tmp_path / "sections"), Plan(CHANGE, answers={"spec": [f"accept-spec:{CHANGE}"]}))
+    final = walk(walker)
+    assert final is not None and final["halt"]["kind"] == "done", final
+    [archive] = (walker.root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")
+    coverage = yaml.safe_load((archive / "coverage.yaml").read_text(encoding="utf-8"))
+    section = coverage["sections"]["docs/spec/core.md#REQ-02"]
+    assert section["tasks"] == ["TASK-001"] and section["tests"], coverage["sections"]

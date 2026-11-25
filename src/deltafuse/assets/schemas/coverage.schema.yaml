@@ -9,6 +9,16 @@ properties:
   change:
     type: string
     pattern: '^CHG-[0-9]{3,}(-[a-z0-9-]+)?$'
+  sections:
+    description: "3.4 П5 (A-12): each section the Change's difference adds or modifies -> the live tasks that deliver it (`requirement_delta: changes`, citing it) and the tests their Red froze. The unit of coverage is the section, a fact of the Core."
+    type: object
+    additionalProperties:
+      type: object
+      additionalProperties: false
+      required: [tasks, tests]
+      properties:
+        tasks: {type: array, items: {type: string}}
+        tests: {type: array, items: {type: string}}
   task_evidence:
     description: "Per task, what its Red and Green records say as the Core judges them, and what the whole suite on the current tree says (`suite`), refreshed at the analyzed, implemented and converged gates. Verify reads this instead of opening every record; a record is opened only when `problems` or a gate error names it."
     type: object

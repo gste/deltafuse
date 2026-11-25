@@ -72,6 +72,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | id | owner | unit | fact |
 |---|---|---|---|
 | `decomposed.tasks` | worker | - | a task for every slice |
+| `decomposed.delta` | worker | - | every section the Change adds or modifies has a live `changes` task |
 | `decomposed.spec` | worker | - | the accepted specification stands |
 | `decomposed.bounds` | worker | - | the tasks' paths inside their slices' bounds |
 | `decomposed.ownership` | worker | - | the tasks' paths in the primary capabilities' code |

@@ -184,7 +184,9 @@ def test_a_rejected_specification_is_specified_again_and_then_accepted(tmp_path:
     assert driver.spec_passes == 2  # decision 4: the rejection voided the slice's Specify
     verdicts = [r["act"] for r in records(archived) if r["kind"] == "decide"]
     assert [v["decision"] for v in verdicts] == ["returned", "accepted"] and verdicts[0]["void_from"] == "specified"
-    assert set(driver.done_exits) == {0}
+    # 3.4 П5: the second pass adds REQ-03, which no task carries yet - `decomposed.delta` refuses once, the Worker
+    # gives the task the section
+    assert driver.done_exits.count(1) == 1 and set(driver.done_exits) == {0, 1}
 
 
 def test_a_blocked_task_is_reopened_declared_and_implemented_again(tmp_path: Path):

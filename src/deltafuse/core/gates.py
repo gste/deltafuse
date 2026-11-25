@@ -1161,6 +1161,37 @@ def _decomposed_tasks(ctx: Ctx) -> Outcome | None:
     return None
 
 
+def delivering_tasks(ctx: Ctx) -> dict[str, list[str]]:
+    """Section -> the live tasks with `requirement_delta: changes` that cite it (3.4 П5, section 2.9)."""
+    out: dict[str, list[str]] = {}
+    for tid, (_, meta) in ctx.tasks.items():
+        if ctx.task_state(tid) in ("cancelled", "superseded"):
+            continue
+        if str(meta.get("requirement_delta") or "").strip().lower() != "changes":
+            continue
+        for ref in meta.get("spec_refs") or []:
+            out.setdefault(str(ref), []).append(tid)
+    return out
+
+
+def _decomposed_delta(ctx: Ctx) -> Outcome | None:
+    """`decomposed.delta` (3.4 П5, section 2.9, A-12): the unit of coverage is a section of the Change's difference,
+    a fact of the Core - each section the Change adds or modifies is cited by a live task that delivers it
+    (`requirement_delta: changes`); a removed section needs no task. Not a claim: claims are the Worker's prose."""
+    diff = ctx.difference or {}
+    cited = delivering_tasks(ctx)
+    uncovered = [ref for ref, digest in sorted(diff.items()) if digest != "removed" and ref not in cited]
+    if not uncovered:
+        return None
+    return errors_of(
+        [f"Gate decomposed: the Change adds or modifies {ref}, and no live task with `requirement_delta: changes` "
+         "cites it" for ref in uncovered],
+        "give each section the Change adds or modifies a task that delivers it: its `spec_refs` name the section, "
+        "`requirement_delta: changes`",
+        do=[_write(ctx, "task"), _done(ctx)],
+    )
+
+
 def write_set_now(ctx: Ctx) -> dict[str, Any]:
     """The write set the tasks and records give now (core/writeset.py): what `decomposed` records."""
     from deltafuse.core import writeset
@@ -1587,6 +1618,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
     ) + _leash_requirements("specified"),
     "decomposed": (
         _r("decomposed.tasks", "decomposed", "worker", None, "a task for every slice", _decomposed_tasks),
+        _r("decomposed.delta", "decomposed", "worker", None, "every section the Change adds or modifies has a live "
+           "`changes` task", _decomposed_delta),
         _r("decomposed.spec", "decomposed", "worker", None, "the accepted specification stands",
            _spec_requirement("decomposed")),
         _r("decomposed.bounds", "decomposed", "worker", None, "the tasks' paths inside their slices' bounds",
