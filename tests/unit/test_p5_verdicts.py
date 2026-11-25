@@ -122,7 +122,6 @@ def test_every_record_of_the_human_names_who_decided(tmp_path: Path):
 # --- step 3: `deltafuse return` ------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 3: `deltafuse return --to analyze` from Implement")
 def test_the_human_returns_a_change_from_implement_to_analyze(tmp_path: Path):
     """E4: from Implement the human had no way back to Analyze (or Intake): only a gap after `implemented`."""
     def back(w: Walker, data: dict[str, Any]) -> bool:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.gates import Ctx, fold
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import done, next_payload
@@ -39,10 +39,10 @@ def _next(tmp_path: Path) -> dict:
 def test_reopening_after_the_implemented_gate_returns_the_change_to_declared(tmp_path: Path, repo_root: Path):
     change = _blocked_after_the_gate(tmp_path, repo_root, "CHG-800")
 
-    result = apply_decision(change, status="reopened", task="TASK-001", note="the oracle was wrong")
+    result = return_change(change, to="declare", task="TASK-001", note="the oracle was wrong")
     assert result["ok"]
     # The verdict voids from `declared`: the Change is back at Declare by its records, and the task is
-    # pending again (its Red went to reopened/).
+    # pending again (its Red was taken before the return).
     state = fold(change)
     assert state.current == "declared" and state.last_gate == "decomposed" and "TASK-001" not in state.blocked
     assert Ctx(change).task_state("TASK-001") == "pending"
@@ -61,7 +61,7 @@ def test_reopening_after_the_implemented_gate_returns_the_change_to_declared(tmp
 def test_the_gate_already_passed_is_not_resumed_but_asked_again(tmp_path: Path, repo_root: Path):
     """The nearest bypass: the voided gates are not put back - `done` asks every requirement again."""
     change = _blocked_after_the_gate(tmp_path, repo_root, "CHG-801")
-    apply_decision(change, status="reopened", task="TASK-001")
+    return_change(change, to="declare", task="TASK-001", note="the oracle is wrong")
     data, code = done(change)
     assert data["recorded"] == [] and data["requirement"]["id"] == "declared.red"
     assert fold(change).held.get("implemented") is None and fold(change).held.get("converged") is None
@@ -74,6 +74,6 @@ def test_reopening_before_the_gate_leaves_the_change_where_it_is(tmp_path: Path,
     change = builder.change_dir
     builder._core_advance("declared")
     _block(change, "CHG-802")
-    result = apply_decision(change, status="reopened", task="TASK-001")
+    result = return_change(change, to="declare", task="TASK-001", note="the oracle is wrong")
     # Every reopen voids `declared` (3.5); the Change is in Declare again by its records.
     assert result["ok"] and fold(change).current == "declared" and not fold(change).chain_errors

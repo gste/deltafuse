@@ -430,7 +430,33 @@ class Ctx:
         return self.cached("rev", lambda: base_revision(self.root, self.path))
 
     def record(self, phase: str, task: str | None = None) -> dict[str, Any] | None:
-        return self.cached(f"ev:{phase}:{task}", lambda: _load_mapping(self.path / "evidence" / phase / f"{task}.yaml"))
+        """A task's Red or Green record - None when there is none, or a return of the human that names the task
+        came after it was taken (3.4 П5, section 2.3: `after`)."""
+        def load() -> dict[str, Any] | None:
+            found = _load_mapping(self.path / "evidence" / phase / f"{task}.yaml")
+            if found is not None and task is not None and returned_after(self.state, found, phase, task) is not None:
+                return None
+            return found
+
+        return self.cached(f"ev:{phase}:{task}", load)
+
+
+def returned_after(state: Fold, record: dict[str, Any], phase: str, task: str) -> dict[str, Any] | None:
+    """The return of the human that names *task* and came after its *phase* record was taken, or None (3.4 П5,
+    section 2.3). The record's `after` is the digest of the last journal record when it was taken: the journal
+    orders it, no clock. A record without `after` is taken before any return. A Red counts until a return to
+    Declare names the task (or every task); a Green until any return names it or every task."""
+    seq_of = {row.get("digest"): int(row.get("seq") or 0) for row in state.rows}
+    taken = seq_of.get(record.get("after"), 0)
+    for row in reversed(state.voids):
+        act = row.get("act") or {}
+        if act.get("decision") != "returned" or int(row.get("seq") or 0) <= taken:
+            continue
+        if act.get("task") not in (None, task):
+            continue
+        if phase == "green" or act.get("to") == "declare":
+            return row
+    return None
 
 
 def _load_mapping(path: Path) -> dict[str, Any] | None:
@@ -597,6 +623,11 @@ def _decide(ctx: Ctx, args: str) -> str:
     return f"deltafuse decide {ctx.rel} {args}"
 
 
+def _return(ctx: Ctx, args: str) -> str:
+    """The human's way back to a step (3.4 П5): `deltafuse return <change> --to <step> ...`."""
+    return f"deltafuse return {ctx.rel} {args}"
+
+
 # --- the common prefix ---------------------------------------------------------------------------
 
 
@@ -745,11 +776,11 @@ def _open_blocked(ctx: Ctx) -> Outcome | None:
             "blocked",
             f"Task {task} is blocked: it waits for the human"
             + (f" (the Worker said: {why})" if why else "")
-            + f". The human cancels it, or reopens it for Declare with a note",
+            + f". The human cancels it, or returns it to Declare with a note",
             [
                 (f"cancel:{task}", f"Cancel {task}", _decide(ctx, f'--task {task} --status cancelled --note "<why>"')),
-                (f"reopen:{task}", f"Reopen {task} for Declare",
-                 _decide(ctx, f'--task {task} --status reopened --note "<why>"')),
+                (f"return-declare:{task}", f"Return {task} to Declare",
+                 _return(ctx, f'--to declare --task {task} --note "<why>"')),
             ],
             unit=task,
         )
@@ -797,7 +828,7 @@ def _analyzed_routing(ctx: Ctx) -> Outcome | None:
 
 
 def gap_reopen(ctx: Ctx) -> dict[str, Any] | None:
-    """The `act` of the standing gap reopen the Change is back in Analyze for, or None."""
+    """The `act` of the standing return the Change is back in Analyze for, or None."""
     last = ctx.state.last_void()
     if last is None or void_from_of(last) != "analyzed":
         return None
@@ -806,28 +837,16 @@ def gap_reopen(ctx: Ctx) -> dict[str, Any] | None:
 
 def _analyzed_gap(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.analyze import _ROUTING_READ, _ROUTING_WRITE, _SLICE_READ, _SLICE_WRITE
-    from deltafuse.core.decide import latest_gap_reopen
 
     act = gap_reopen(ctx)
     if act is None or ctx.state.bit("analyze") is not None:
         return None
-    info = latest_gap_reopen(ctx.path) or {}
-    gap = act.get("gap") or info.get("gap") or "a gap"
-    note = str(act.get("note") or info.get("note") or "").strip()
-    where = f"{ctx.rel}/{info['path']}/" if info.get("path") else f"{ctx.rel}/reopened/"
-    if gap == "tasks-missing":
-        fix = ("Route each claim the gap names so a task carries its evidence: to the slice whose task "
-               "implements and tests it (the claim in routing.yaml, the slices' claims), or keep it in its "
-               "slice and Decompose gives that slice a task")
-    else:
-        fix = ("Bound the slices so Specify can write what the gap names: add the specification file to a "
-               "slice's spec_refs, or route the capability that owns it and write its slice")
+    note = str(act.get("note") or "").strip()
     return missing(
-        f"Verify recorded '{gap}' and the human reopened the Change for Analyze; the verification is "
-        f"archived in {where}. {fix}. Every slice is specified again after this"
-        + (f". The human's note: {note}" if note else ""),
+        "The human returned the Change to Analyze" + (f": {note}" if note else "") + ". Route and bound the "
+        "slices again (routing.yaml, the slices), then say so; every slice is specified again after this",
         do=[_write(ctx, "routing"), _write(ctx, "slice"), _done(ctx)],
-        read=[*_ROUTING_READ, *_SLICE_READ, "docs/spec/**", f"docs/changes/*/{info.get('path', 'reopened')}/**"],
+        read=[*_ROUTING_READ, *_SLICE_READ, "docs/spec/**"],
         write=list(dict.fromkeys([*_ROUTING_WRITE, *_SLICE_WRITE])),
     )
 
@@ -975,13 +994,14 @@ def _specified_verdict(ctx: Ctx) -> Outcome | None:
             "requirements do not change, or returns the Change to Specify to write them",
             [(f"accept-spec:{ctx.change_id}", f"Accept: the requirements of {ctx.change_id} do not change",
               _decide(ctx, "--spec --status accepted")),
-             (f"reject-spec:{ctx.change_id}", f"Return {ctx.change_id} to Specify",
-              _decide(ctx, "--spec --status rejected"))],
+             ("return-specify", f"Return {ctx.change_id} to Specify",
+              _return(ctx, '--to specify --note "<the requirements to write>"'))],
         )
-    rows = [
-        (f"{verb}-spec:{ctx.change_id}", f"{verb.capitalize()} specification for {ctx.change_id}",
-         _decide(ctx, f"--spec --status {status}"))
-        for verb, status in (("accept", "accepted"), ("reject", "rejected"))
+    rows: list[tuple[str, str, str | None]] = [
+        (f"accept-spec:{ctx.change_id}", f"Accept specification for {ctx.change_id}",
+         _decide(ctx, "--spec --status accepted")),
+        ("return-specify", f"Return the specification of {ctx.change_id} to Specify",
+         _return(ctx, '--to specify --note "<what to change>"')),
     ]
     warned = name_family_warnings(ctx)
     return human("spec", f"The specification of {ctx.change_id} waits for the human's verdict (spec-delta.md "
@@ -1102,20 +1122,20 @@ def _decomposed_plan(ctx: Ctx) -> Outcome | None:
         [
             (f"accept-plan:{ctx.change_id}", f"Accept the plan of {ctx.change_id}",
              _decide(ctx, '--plan --status accepted --note "<why>"')),
-            (f"reject-plan:{ctx.change_id}", f"Reject the plan of {ctx.change_id} (Decompose again)",
-             _decide(ctx, '--plan --status rejected --note "<what to change>"')),
+            ("return-decompose", f"Return the plan of {ctx.change_id} to Decompose",
+             _return(ctx, '--to decompose --note "<what to change>"')),
         ],
     )
 
 
 def plan_rejection_note(ctx: Ctx) -> str:
-    """The human's note on a rejected plan, for the Decompose instruction (until П5: `act.note`)."""
+    """The human's note on a returned plan, for the Decompose instruction."""
     last = ctx.state.last_void()
     act = (last or {}).get("act") or {}
     if act.get("subject") != "plan" or act.get("decision") != "returned" or ctx.state.bit("decompose") is not None:
         return ""
     note = str(act.get("note") or "").strip()
-    return f". The human rejected the plan: {note}" if note else ". The human rejected the plan"
+    return f". The human returned the plan: {note}" if note else ". The human returned the plan"
 
 
 def _decomposed_baseline(ctx: Ctx) -> Outcome | None:
@@ -1185,19 +1205,18 @@ def _declared_contradiction(ctx: Ctx) -> Outcome | None:
 
 
 def _declare_instruction(ctx: Ctx, tid: str) -> str:
-    from deltafuse.core.decide import latest_reopen
-
-    reopen = latest_reopen(ctx.path, tid) if ctx.state.task_verdict(tid) is not None else None
-    if reopen is None or (ctx.state.task_verdict(tid).get("act") or {}).get("decision") != "returned":
+    red = _load_mapping(ctx.path / "evidence" / "red" / f"{tid}.yaml")
+    back = returned_after(ctx.state, red, "red", tid) if red is not None else None
+    if back is None:
         title = (ctx.tasks.get(tid) or (None, {}))[1].get("title")
         named = f"{tid} ({title.strip()})" if isinstance(title, str) and title.strip() else tid
         return (f"Declare {named}: write the test that shows the missing behaviour and record Red against the "
                 "unchanged product")
-    note = str(reopen.get("note") or "").strip()
-    restored = [str(p) for p in reopen.get("restored") or []]
+    act = back.get("act") or {}
+    note = str(act.get("note") or "").strip()
+    restored = sorted(str(p) for p in back.get("paths") or {})
     return (
-        f"Task {tid} was blocked and the human reopened it: its declared oracle was wrong. Its earlier evidence "
-        f"is archived in {ctx.rel}/{reopen['path']}/ (red.yaml names the tests Red froze)"
+        f"The human returned {tid} to Declare: its Red no longer counts"
         + (f"; its product files are back as the declared gate found them ({', '.join(restored)})" if restored else "")
         + ". Declare it again: fix the oracle so the accepted specification can pass it, and record Red"
         + (f". The human's note: {note}" if note else "")
@@ -1412,7 +1431,6 @@ LEASH_REQUIREMENTS = (".phase", ".scope")
 
 
 def _converged_outcome(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.decide import GAP_ROUTES
     from deltafuse.core.fsm import _verification_outcome_errors, verification_gap, verification_verdict
 
     ver = ctx.path / "verification.md"
@@ -1429,16 +1447,14 @@ def _converged_outcome(ctx: Ctx) -> Outcome | None:
         )
     gap = verification_gap(ctx.path)
     if gap is not None:
-        choices: list[tuple[str, str, str | None]] = []
-        if gap in GAP_ROUTES:
-            choices.append((f"reopen-{gap}", f"Reopen for Analyze ({gap})",
-                            _decide(ctx, f'--gap {gap} --status reopened --note "<what the gap names>"')))
-        choices.append(("close-rejected", "Close as rejected", _decide(ctx, '--close --status rejected --note "<why>"')))
+        choices: list[tuple[str, str, str | None]] = [
+            ("return-analyze", f"Return to Analyze ({gap})", _return(ctx, '--to analyze --note "<what the gap names>"')),
+            ("close-rejected", "Close as rejected", _decide(ctx, '--close --status rejected --note "<why>"')),
+        ]
         return human(
             "blocked",
             f"Change {ctx.change_id}: Verify recorded the gap '{gap}' in verification.md, so it does not converge "
-            "and is not repaired silently"
-            + ("" if gap in GAP_ROUTES else "; the Core has no route back for this gap yet, the human settles it"),
+            "and is not repaired silently; the human returns it to a step or closes it",
             choices,
         )
     return errors_of(_verification_outcome_errors(ver), "fix the verdict line of verification.md", do=[_done(ctx)])

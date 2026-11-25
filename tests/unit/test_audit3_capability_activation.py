@@ -106,7 +106,7 @@ def test_accepting_the_spec_activates_the_draft_it_routes_into(tmp_path: Path, r
 def test_rejecting_the_spec_leaves_the_draft_a_draft(tmp_path: Path, repo_root: Path, capsys):
     """The twin verdict: saying no answers nothing about the capability."""
     builder = _proposed_into_draft(tmp_path, repo_root)
-    assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0, capsys.readouterr()
+    assert main(["return", str(builder.change_dir), "--to", "specify", "--note", "the specification is wrong"]) == 0, capsys.readouterr()
     assert _status(tmp_path, "monitoring.usage_stats") == "draft"
     from deltafuse.core.receipts import records
 

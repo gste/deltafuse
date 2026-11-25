@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.transitions import verdict_stands
 from deltafuse.core.installer import install
@@ -43,7 +43,7 @@ def test_an_acceptance_before_a_gap_reopen_is_not_replayed_by_restoring_its_byte
     assert _accepted(tmp_path, delta, "CHG-710")
 
     (change / "verification.md").write_text("# V\n\n- Outcome: spec-gap\n", encoding="utf-8")
-    apply_decision(change, status="reopened", gap="spec-gap", note="REQ-01 lacks the banner text")
+    return_change(change, to="analyze", note="REQ-01 lacks the banner text")
     # 3.4 П9: the reopen voids `analyzed` on, the acceptance with it - the fold, not the bytes.
     assert accepted_verdict(Ctx(change)) is None
     assert done(change)[1] == 0  # the gap pass
@@ -69,9 +69,8 @@ def test_a_rejection_is_not_undone_by_restoring_the_accepted_bytes(tmp_path: Pat
     delta = change / "spec-delta.md"
     accepted_bytes = delta.read_bytes()
 
-    apply_decision(change, status="rejected", spec=True)
+    return_change(change, to="specify", note="the specification is wrong")
     delta.write_bytes(accepted_bytes)
-    assert not _accepted(tmp_path, delta, "CHG-711")
     # 3.4 П4: the rejection returned the Change to Specify; the restored bytes bring no acceptance back, and
     # the human is asked again (the request's claim expects a new behaviour).
     from deltafuse.core import gates

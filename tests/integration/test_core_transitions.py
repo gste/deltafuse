@@ -7,6 +7,8 @@ acceptance), one record per act; the Change's position is folded from its journa
 
 from __future__ import annotations
 
+from deltafuse.core.decide import return_change
+
 from pathlib import Path
 
 import pytest
@@ -204,7 +206,7 @@ def test_the_declared_gate_is_recorded_from_decomposed(tmp_path: Path, repo_root
 def test_the_human_finds_a_task_by_its_frontmatter_id(tmp_path: Path, repo_root: Path):
     """The decompose skill allows TASK-NNN-<slug>.md with id TASK-NNN, and `next` names the task by
     that id; the Core looked only for TASK-NNN.md (q0 run 20260921T111852Z)."""
-    from deltafuse.core.decide import DecideError, apply_decision
+    from deltafuse.core.decide import DecideError, apply_decision, return_change
 
     builder = _analyze_ready(tmp_path, repo_root, "CHG-965")
     builder.step_decompose()
@@ -245,7 +247,7 @@ def test_a_rejected_spec_returns_to_analyzed_with_a_receipt(tmp_path: Path, repo
     )
     builder.specify_slices()  # 3.4 П9: the Human Gate answers once every slice is specified
 
-    result = apply_decision(builder.change_dir, status="rejected", spec=True)
+    result = return_change(builder.change_dir, to="specify", note="the specification is wrong")
     assert result["change_status"] == "analyzed"
     receipt = flat_records(builder.change_dir)[-1]
     # 3.4 П9: the verdict's one record voids `specified` on; no status is written.

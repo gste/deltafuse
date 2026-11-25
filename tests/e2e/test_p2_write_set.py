@@ -145,7 +145,7 @@ def test_the_plan_gate_rejected_with_a_note_then_accepted(tmp_path: Path):
     root = enforced(tmp_path / "p", human_gates=["spec", "plan"])
     change_id = CHANGE
     plan = Plan(change_id, answers={
-        "plan": [f"reject-plan:{change_id}", f"accept-plan:{change_id}"],
+        "plan": ["return-decompose", f"accept-plan:{change_id}"],
         "spec": [f"accept-spec:{change_id}"],
     })
     driver = Hooked(root, plan)

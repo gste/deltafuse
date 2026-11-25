@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.installer import install
 from deltafuse.core.task_snapshot import declaring_snapshot
 from deltafuse.core.protocol import done
@@ -43,7 +43,7 @@ def _implemented_then_reopened_from_a_gap(tmp_path: Path, repo_root: Path, cid: 
     assert done(change)[0]["recorded"] == ["gate implemented"]
 
     (change / "verification.md").write_text("# V\n\n- Outcome: spec-gap\n", encoding="utf-8")
-    apply_decision(change, status="reopened", gap="spec-gap", note="a row is missing")
+    return_change(change, to="analyze", note="a row is missing")
     assert done(change)[1] == 0  # the gap pass: `analyzed` again
     builder.specify_slices()
     assert apply_decision(change, status="accepted", spec=True)["change_status"] == "specified"
@@ -62,7 +62,7 @@ def test_the_second_declaring_gate_keeps_the_first_snapshot(tmp_path: Path, repo
     # The Worker's `done --blocked` (3.4 П9).
     data, code = done(change, blocked="oracle wrong")
     assert code == 0 and data["recorded"] == ["blocked TASK-001"], data
-    result = apply_decision(change, status="reopened", task="TASK-001", note="oracle wrong")
+    result = return_change(change, to="declare", task="TASK-001", note="oracle wrong")
     assert "src/core.py" in result["written"]
     assert (tmp_path / "src" / "core.py").read_bytes() == BEFORE.encode()
 

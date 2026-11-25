@@ -44,7 +44,7 @@ def test_a_task_reopened_after_the_implemented_gate_is_reworked_under_enforce(pr
     root, change = product_at("implemented")
     _blocked(change)
     _hooked(root, "the Worker blocks the task")
-    cli("decide", change, "--task", "TASK-001", "--status", "reopened", "--note", "the banner is wrong")
+    cli("return", change, "--to", "declare", "--task", "TASK-001", "--note", "the banner is wrong")
     _clean(root)
     _hooked(root, "the human reopens the task")
 
@@ -77,7 +77,7 @@ def test_a_write_outside_the_reopened_task_is_still_refused(product_at):
     root, change = product_at("implemented")
     _blocked(change)
     commit(root, "blocked")
-    cli("decide", change, "--task", "TASK-001", "--status", "reopened")
+    cli("return", change, "--to", "declare", "--task", "TASK-001", "--note", "the oracle is wrong")
     commit(root, "reopened")
     put(root, "src/other.py", "Y = 2\n")
     code, payload = leash(root)
@@ -88,7 +88,7 @@ def test_a_write_outside_the_reopened_task_is_still_refused(product_at):
 
 def test_a_rejected_accepted_specification_is_specified_again_under_enforce(product_at):
     root, change = product_at("implemented")
-    cli("decide", change, "--spec", "--status", "rejected")
+    cli("return", change, "--to", "specify", "--note", "the specification is wrong")
     _clean(root)
     _hooked(root, "the human rejects the accepted specification")
 
@@ -121,7 +121,7 @@ def test_a_rejected_accepted_specification_is_specified_again_under_enforce(prod
 def test_product_code_written_while_the_specification_is_rejected_is_refused(product_at):
     """The bypass: after the rejection the step is Specify, so the Implement envelope is closed."""
     root, change = product_at("implemented")
-    cli("decide", change, "--spec", "--status", "rejected")
+    cli("return", change, "--to", "specify", "--note", "the specification is wrong")
     commit(root, "rejected")
     put(root, "src/app.py", "BANNER = 'again'\n")
     code, payload = leash(change)  # the rejection voided `decomposed`: the set is the initial one
@@ -139,7 +139,7 @@ def test_a_rejection_not_committed_before_the_next_step_is_no_dead_end(product_a
     _hooked(root, "green and regression recorded")
     # Recorded again and not committed: what `decide` archives is not what the last commit holds.
     cli("evidence", change, "--phase", "green", "--task", "TASK-001")
-    cli("decide", change, "--spec", "--status", "rejected")
+    cli("return", change, "--to", "specify", "--note", "the specification is wrong")
     cli("done", change)  # the slice specified again (3.4 П9)
     _clean(root)
     code, out = cli("decide", change, "--spec", "--status", "accepted", check=False)

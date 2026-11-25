@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from deltafuse.core import receipts
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.installer import install
 from deltafuse.core.transitions import verdict_stands
 from tests.fixtures.change_builder import MockChangeBuilder
@@ -15,7 +15,7 @@ def _decides(change_dir: Path) -> list[dict]:
     return [row for row in receipts.records(change_dir) if row["kind"] == "decide"]
 
 
-def test_a_gap_reopen_is_one_record_with_every_byte_it_moved_or_rewrote(tmp_path: Path, repo_root: Path):
+def test_a_return_is_one_record_that_moves_nothing(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-730", title="Gap").step_through_decompose().step_declare()
     builder.step_implement()
@@ -23,24 +23,19 @@ def test_a_gap_reopen_is_one_record_with_every_byte_it_moved_or_rewrote(tmp_path
     (change / "verification.md").write_text("# V\n\n- Outcome: spec-gap\n", encoding="utf-8")
     before = len(receipts.records(change))
 
-    apply_decision(change, status="reopened", gap="spec-gap", note="a row is missing")
+    return_change(change, to="analyze", note="a row is missing")
 
     rows = receipts.records(change)
     assert len(rows) == before + 1  # 3.3 wrote a line per rewritten file and one more for the status
     [record] = rows[before:]
     act, paths = record["act"], record["paths"]
     assert (record["kind"], record["by"]) == ("decide", "human")
-    # 3.4 П9: the verdict voids from `analyzed`; no status is written.
-    assert (act["subject"], act["decision"], act["void_from"], act["gap"]) == ("routing", "returned", "analyzed",
-                                                                              "spec-gap")
-    assert act["to"] == "analyze" and "rewind" not in act
-    rel = "docs/changes/CHG-730"
-    assert paths[f"{rel}/verification.md"] == receipts.DELETED
-    assert paths[f"{rel}/reopened/verify.1/verification.md"] == receipts.file_digest(
-        change / "reopened" / "verify.1" / "verification.md")
-    assert paths[f"{rel}/evidence/green/TASK-001.yaml"] == receipts.DELETED
-    # Nothing else is rewritten: no task, slice, spec-delta or change.yaml status.
-    assert f"{rel}/tasks/TASK-001.md" not in paths and f"{rel}/change.yaml" not in paths
+    # 3.4 П9: the verdict voids from `analyzed`; no status is written. 3.4 П5: the subject, the reason, who
+    # decided and the subject as the human saw it (`was`); nothing is moved, so it vouches for no path.
+    assert (act["subject"], act["decision"], act["void_from"], act["to"]) == ("routing", "returned", "analyzed",
+                                                                            "analyze")
+    assert act["note"] == "a row is missing" and act["was"].startswith("sha256:") and record["who"]
+    assert paths == {} and (change / "verification.md").is_file() and not (change / "reopened").exists()
 
 
 def test_a_close_is_one_record_that_names_change_yaml(tmp_path: Path, repo_root: Path):

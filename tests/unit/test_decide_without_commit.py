@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.leash_run import scope_at_gate  # the gate's scope (3.4 П2)
 from tests.fixtures.change_builder import record, record_green_attempt
 from tests.unit.test_gap_reopen import _gap_found
@@ -41,7 +41,7 @@ def test_the_analyzed_gate_passes_after_a_gap_reopen_nobody_committed(tmp_path: 
     _enforce(tmp_path)
     _git_commit_all(tmp_path)
 
-    apply_decision(builder.change_dir, status="reopened", gap="spec-gap", note="the catalogue row is missing")
+    return_change(builder.change_dir, to="analyze", note="the catalogue row is missing")
     leash = scope_at_gate(builder.change_dir, tmp_path)
     assert leash is not None and leash["checked"], leash
     assert leash["violations"] == [], leash["violations"]
@@ -62,7 +62,7 @@ def test_the_gap_pass_is_committed_after_the_analyzed_gate(tmp_path: Path, repo_
     builder = _gap_found(tmp_path, repo_root)
     _enforce(tmp_path)
     _git_commit_all(tmp_path)
-    apply_decision(builder.change_dir, status="reopened", gap="spec-gap", note="the catalogue row is missing")
+    return_change(builder.change_dir, to="analyze", note="the catalogue row is missing")
     _git_commit_all(tmp_path)
 
     from deltafuse.core.protocol import done
@@ -88,7 +88,7 @@ def test_a_reopened_task_is_judged_as_the_humans_write_before_a_commit(tmp_path:
            {"step": "implement", "unit": "TASK-001", "blocked": "the oracle contradicts itself"})
     _git_commit_all(tmp_path)
 
-    apply_decision(builder.change_dir, status="reopened", task="TASK-001", note="the oracle contradicts itself")
+    return_change(builder.change_dir, to="declare", task="TASK-001", note="the oracle contradicts itself")
     leash = scope_at_gate(builder.change_dir, tmp_path)
     assert leash is not None and leash["checked"], leash
     assert leash["violations"] == [], leash["violations"]
@@ -109,16 +109,16 @@ def test_a_hand_edit_after_the_decision_or_a_deletion_without_an_archive_is_stil
     root = tmp_path / "second"
     _enforce(root)
     _git_commit_all(root)
-    apply_decision(builder.change_dir, status="reopened", gap="spec-gap")
+    return_change(builder.change_dir, to="analyze", note="the gap")
     spec_delta = builder.change_dir / "spec-delta.md"
     spec_delta.write_text(spec_delta.read_text(encoding="utf-8") + "\nA line nobody vouches for.\n", encoding="utf-8")
     violations = scope_at_gate(builder.change_dir, root)["violations"]
     assert any("spec-delta.md" in v for v in violations), violations
 
 
-def test_decide_says_to_commit_after_a_reopen(tmp_path: Path, repo_root: Path, capsys):
+def test_return_says_to_commit_after_it(tmp_path: Path, repo_root: Path, capsys):
     from deltafuse.cli import main
 
     builder = _gap_found(tmp_path, repo_root)
-    assert main(["decide", str(builder.change_dir), "--gap", "spec-gap", "--status", "reopened"]) == 0
+    assert main(["return", str(builder.change_dir), "--to", "analyze", "--note", "the gap"]) == 0
     assert "next: commit these changes before the next step" in capsys.readouterr().out

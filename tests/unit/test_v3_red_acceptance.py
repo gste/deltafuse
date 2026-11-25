@@ -34,7 +34,7 @@ import yaml
 
 from deltafuse.bench.journal import collect_attempts
 from deltafuse.core.archiver import ArchivalError, archive_change
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.fsm import check_gate
 from deltafuse.cli import main
@@ -154,7 +154,7 @@ def test_f03_spec_rejection_returns_change_to_analyzed(
     builder._core_advance("analyzed")
     builder.specify_slices()
 
-    apply_decision(builder.change_dir, status="rejected", spec=True)
+    return_change(builder.change_dir, to="specify", note="the specification is wrong")
 
     # 3.4 П9: the rejection voids `specified` on - the Change is back at Specify by its records, every
     # slice specified again (decision 4); nothing spins on a stored status.

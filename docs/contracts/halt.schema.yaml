@@ -56,7 +56,8 @@ $defs:
       command:
         description: >
           Shell to run from the product root after a human click.
-          null means stop (inspect). A string MUST be a deltafuse decide invocation.
+          null means stop (inspect). A string MUST be a `deltafuse decide` or (3.4) `deltafuse return`
+          invocation - the human's verdict or the human's return of the Change to a step.
         type: [string, 'null']
     allOf:
       - if:
@@ -74,4 +75,4 @@ $defs:
           properties:
             command:
               type: string
-              pattern: '^deltafuse decide '
+              pattern: '^deltafuse (decide|return) '

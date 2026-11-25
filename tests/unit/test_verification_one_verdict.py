@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.fsm import check_gate, verification_gap
 from deltafuse.core.installer import install
 from deltafuse.core.gates import fold
@@ -46,7 +46,7 @@ def test_converged_first_and_a_gap_after_does_not_converge(tmp_path: Path, repo_
     assert verification_gap(change) == "spec-gap"
     reason = next_payload(tmp_path)[0]["instruction"]
     assert "Verify recorded the gap 'spec-gap'" in reason
-    assert apply_decision(change, status="reopened", gap="spec-gap", note="REQ-02")["ok"]
+    assert return_change(change, to="analyze", note="REQ-02")["ok"]
     assert fold(change).current == "analyzed"  # void_from analyzed
 
 

@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from deltafuse.core import gates, spec_acceptance
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
 from deltafuse.core.receipts import latest_decide, records
@@ -166,7 +166,7 @@ def test_the_verdict_records_the_difference_and_a_moved_section_stops_the_later_
                for e in check_gate(builder.change_dir, "declared"))
 
     # Rejected, specified again, accepted on the new difference.
-    apply_decision(builder.change_dir, status="rejected", spec=True)
+    return_change(builder.change_dir, to="specify", note="the specification is wrong")
     assert gates.fold(builder.change_dir).held.get("specified") is None
     builder.specify_slices()
     write_artifact(builder.change_dir, "spec-delta", identity="system.core", body="Adds REQ-02 and REQ-09.")

@@ -700,21 +700,21 @@ def test_a_record_decide_gap_archived_is_the_humans_whatever_its_line_endings(tm
     other.write_bytes(b"task: TASK-002\nresult: passed\n")
     _git_init_commit(tmp_path)
 
-    archive = change / "reopened" / "verify.1"
-    moved = archive / "evidence" / "green" / "TASK-001.yaml"
-    moved.parent.mkdir(parents=True)
-    moved.write_bytes(green.read_bytes().replace(b"\n", b"\r\n"))
+    # A file the human's `decide` record names (3.4 П5: a return names the product files it restored) is
+    # vouched for with its content, a CRLF checkout of it too; a deletion only where the record says so.
+    restored = tmp_path / "src" / "core.py"
+    restored.parent.mkdir(parents=True)
+    restored.write_bytes(b"VALUE = 0\r\n")
     green.unlink()
     other.unlink()  # deleted, but not by `decide`
     record(change, "CHG-001", "decide",
-           {"subject": "routing", "decision": "returned", "to": "analyze", "void_from": "analyzed",
-            "archive": "docs/changes/CHG-001/reopened/verify.1"},
+           {"subject": "task:TASK-001", "decision": "returned", "to": "declare", "task": "TASK-001",
+            "void_from": "declared"},
            {"docs/changes/CHG-001/evidence/green/TASK-001.yaml": "deleted",
-            "docs/changes/CHG-001/reopened/verify.1/evidence/green/TASK-001.yaml": content_digest(moved.read_bytes())},
+            "src/core.py": content_digest(b"VALUE = 0\n")},
            by="human")
 
     vouched = vouched_digests(tmp_path)
-    for rel in ("docs/changes/CHG-001/evidence/green/TASK-001.yaml",
-                "docs/changes/CHG-001/reopened/verify.1/evidence/green/TASK-001.yaml"):
+    for rel in ("docs/changes/CHG-001/evidence/green/TASK-001.yaml", "src/core.py"):
         assert vouched_path(tmp_path, rel, head=None, vouched=vouched), rel
     assert not vouched_path(tmp_path, "docs/changes/CHG-001/evidence/green/TASK-002.yaml", head=None, vouched=vouched)

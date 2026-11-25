@@ -32,7 +32,7 @@ from deltafuse.cli import main
 from deltafuse.core.installer import install
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LIFECYCLE = ("next", "done", "decide")
+LIFECYCLE = ("next", "done", "decide", "return")
 CONTENT = ("artifact", "capability", "evidence", "new")
 
 

@@ -338,8 +338,8 @@ def red_taken_errors(change_path: Path, task: str) -> str | None:
     """Why Red may not be taken again for this task, or None (3.4 П9: from the records, not a status).
 
     Red belongs to Declare. Once the `declared` gate is recorded the oracle is frozen and consumed;
-    while it is not (Declare is open, or a reopen voided it) a task retakes Red - except a task whose
-    Red stood through a reopen of another task: its oracle is that task's sibling's, not this step's.
+    while it is not (Declare is open, or a return voided it) a task retakes Red - except a task whose
+    Red stood through a return of another task (3.4 П5): its oracle is that task's, not this step's.
 
     Gemma 31B shakedown cls-g31s5-m02 (2026-10-05): during Implement, with its Green refused, the
     Worker recorded Red for TASK-001 again, three times, each accepted as authentic. A Red retaken
@@ -350,14 +350,12 @@ def red_taken_errors(change_path: Path, task: str) -> str | None:
     state = gates.fold(change_path)
     if state.chain_errors:
         return None  # the gate names the journal
-    reopened = {
-        str((row.get("act") or {}).get("task")) for row in state.voids
-        if str((row.get("act") or {}).get("subject") or "").startswith("task:")
-        and (row.get("act") or {}).get("decision") == "returned"
-    }
-    has_red = (Path(change_path) / "evidence" / "red" / f"{task}.yaml").is_file()
-    if state.held.get("declared") is None and not (reopened and has_red and task not in reopened):
-        return None
+    if state.held.get("declared") is None:
+        back = next((row for row in reversed(state.voids) if (row.get("act") or {}).get("to") == "declare"), None)
+        named = (back or {}).get("act", {}).get("task")
+        has_red = (Path(change_path) / "evidence" / "red" / f"{task}.yaml").is_file()
+        if back is None or named in (None, task) or not has_red:
+            return None
     return (
         f"{task}'s Red was recorded in Declare and froze the declared oracle, so Red is not taken "
         "again - that would freeze the tests as they are now. In Implement record green; "
@@ -503,6 +501,13 @@ def _core_payload(change_path: Path, phase: str, task: str | None, run: Any, **f
         "command": _sanitize_command(list(run.command)),
         "exit_code": run.exit_code,
     }
+    if phase in ("red", "green"):
+        # 3.4 П5 (section 2.3): the last record of the journal when this was taken - a return of the human that
+        # names the task after it makes it not count, ordered by the journal, not a clock.
+        from deltafuse.core import receipts
+
+        rows = receipts.records(change_path)
+        payload["after"] = str(rows[-1].get("digest") or "") if rows else ""
     payload.update(fields)
     payload["summary"] = (run.log[-800:] if run.log else ("timed out" if run.timed_out else "no output"))
     payload["spec_status"] = "unchanged"

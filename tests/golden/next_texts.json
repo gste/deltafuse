@@ -294,7 +294,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  human   open.blocked (human) [TASK-001]: Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or reopens it for Declare with a note",
+        "  human   open.blocked (human) [TASK-001]: Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -359,11 +359,11 @@
         "gate: declared   step: declare",
         "skill: /declare (.agents/skills/declare/SKILL.md)",
         "requirement: open.blocked (human) unit TASK-001",
-        "instruction: Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or reopens it for Declare with a note",
+        "instruction: Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note",
         "halt: blocked",
-        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or reopens it for Declare with a note Show them as buttons in the chat; a click runs the command.",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note Show them as buttons in the chat; a click runs the command.",
         "choice: Cancel TASK-001: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
-        "choice: Reopen TASK-001 for Declare: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status reopened --note \"<why>\"",
+        "choice: Return TASK-001 to Declare: deltafuse return docs/changes/CHG-311 --to declare --task TASK-001 --note \"<why>\"",
         "choice: Stop and inspect"
       ]
     },
@@ -382,9 +382,9 @@
               "label": "Cancel TASK-001"
             },
             {
-              "command": "deltafuse decide docs/changes/CHG-311 --task TASK-001 --status reopened --note \"<why>\"",
-              "id": "reopen:TASK-001",
-              "label": "Reopen TASK-001 for Declare"
+              "command": "deltafuse return docs/changes/CHG-311 --to declare --task TASK-001 --note \"<why>\"",
+              "id": "return-declare:TASK-001",
+              "label": "Return TASK-001 to Declare"
             },
             {
               "command": null,
@@ -394,9 +394,9 @@
           ],
           "human_check": "none",
           "kind": "blocked",
-          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or reopens it for Declare with a note Show them as buttons in the chat; a click runs the command."
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note Show them as buttons in the chat; a click runs the command."
         },
-        "instruction": "Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or reopens it for Declare with a note",
+        "instruction": "Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note",
         "path": "docs/changes/CHG-311",
         "read": [],
         "requirement": {
@@ -900,7 +900,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: current",
-        "  human   converged.outcome (worker): Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the Core has no route back for this gap yet, the human settles it",
+        "  human   converged.outcome (worker): Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",
@@ -916,9 +916,10 @@
         "gate: converged   step: verify",
         "skill: /verify (.agents/skills/verify/SKILL.md)",
         "requirement: converged.outcome (worker)",
-        "instruction: Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the Core has no route back for this gap yet, the human settles it",
+        "instruction: Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
         "halt: blocked",
-        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the Core has no route back for this gap yet, the human settles it Show them as buttons in the chat; a click runs the command.",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it Show them as buttons in the chat; a click runs the command.",
+        "choice: Return to Analyze (test-gap): deltafuse return docs/changes/CHG-313 --to analyze --note \"<what the gap names>\"",
         "choice: Close as rejected: deltafuse decide docs/changes/CHG-313 --close --status rejected --note \"<why>\"",
         "choice: Stop and inspect"
       ]
@@ -933,6 +934,11 @@
         "halt": {
           "choices": [
             {
+              "command": "deltafuse return docs/changes/CHG-313 --to analyze --note \"<what the gap names>\"",
+              "id": "return-analyze",
+              "label": "Return to Analyze (test-gap)"
+            },
+            {
               "command": "deltafuse decide docs/changes/CHG-313 --close --status rejected --note \"<why>\"",
               "id": "close-rejected",
               "label": "Close as rejected"
@@ -945,9 +951,9 @@
           ],
           "human_check": "none",
           "kind": "blocked",
-          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the Core has no route back for this gap yet, the human settles it Show them as buttons in the chat; a click runs the command."
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it Show them as buttons in the chat; a click runs the command."
         },
-        "instruction": "Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the Core has no route back for this gap yet, the human settles it",
+        "instruction": "Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
         "path": "docs/changes/CHG-313",
         "read": [],
         "requirement": {
@@ -1291,7 +1297,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: current",
-        "  human   converged.outcome (worker): Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently",
+        "  human   converged.outcome (worker): Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",
@@ -1307,10 +1313,10 @@
         "gate: converged   step: verify",
         "skill: /verify (.agents/skills/verify/SKILL.md)",
         "requirement: converged.outcome (worker)",
-        "instruction: Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently",
+        "instruction: Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
         "halt: blocked",
-        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently Show them as buttons in the chat; a click runs the command.",
-        "choice: Reopen for Analyze (spec-gap): deltafuse decide docs/changes/CHG-312 --gap spec-gap --status reopened --note \"<what the gap names>\"",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it Show them as buttons in the chat; a click runs the command.",
+        "choice: Return to Analyze (spec-gap): deltafuse return docs/changes/CHG-312 --to analyze --note \"<what the gap names>\"",
         "choice: Close as rejected: deltafuse decide docs/changes/CHG-312 --close --status rejected --note \"<why>\"",
         "choice: Stop and inspect"
       ]
@@ -1325,9 +1331,9 @@
         "halt": {
           "choices": [
             {
-              "command": "deltafuse decide docs/changes/CHG-312 --gap spec-gap --status reopened --note \"<what the gap names>\"",
-              "id": "reopen-spec-gap",
-              "label": "Reopen for Analyze (spec-gap)"
+              "command": "deltafuse return docs/changes/CHG-312 --to analyze --note \"<what the gap names>\"",
+              "id": "return-analyze",
+              "label": "Return to Analyze (spec-gap)"
             },
             {
               "command": "deltafuse decide docs/changes/CHG-312 --close --status rejected --note \"<why>\"",
@@ -1342,9 +1348,9 @@
           ],
           "human_check": "none",
           "kind": "blocked",
-          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently Show them as buttons in the chat; a click runs the command."
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it Show them as buttons in the chat; a click runs the command."
         },
-        "instruction": "Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently",
+        "instruction": "Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
         "path": "docs/changes/CHG-312",
         "read": [],
         "requirement": {

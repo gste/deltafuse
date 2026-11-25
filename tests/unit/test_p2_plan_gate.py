@@ -41,7 +41,7 @@ def test_the_plan_halt_shows_the_write_set(product_at):
     assert data["requirement"]["id"] == "decomposed.plan" and data["halt"]["kind"] == "plan", data
     assert "src/app.py" in data["instruction"] and "tests/test_banner.py" in data["instruction"], data
     ids = {c["id"] for c in data["halt"]["choices"]}
-    assert {f"accept-plan:{CHANGE}", f"reject-plan:{CHANGE}"} <= ids, ids
+    assert {f"accept-plan:{CHANGE}", "return-decompose"} <= ids, ids
 
 
 def test_accept_records_the_gate_on_the_digest_of_the_set(product_at):
@@ -68,7 +68,7 @@ def test_a_set_changed_after_the_verdict_is_not_the_one_accepted(product_at):
 def test_reject_with_a_note_sends_decompose_back_and_the_writer_takes_tasks_again(product_at):
     root, change = _with_plan_gate(product_at)
     _decompose(root, change)
-    code, out = cli("decide", change, "--plan", "--status", "rejected", "--note", "split the banner task",
+    code, out = cli("return", change, "--to", "decompose", "--note", "split the banner task",
                     check=False)
     assert code == 0, out
     state = gates.fold(change)
@@ -87,13 +87,13 @@ def test_reject_with_a_note_sends_decompose_back_and_the_writer_takes_tasks_agai
 def test_reject_without_the_plan_gate_returns_a_change_past_decompose(product_at):
     """B-8's way back to Decompose, before П5's `return --to decompose`."""
     root, change = product_at("declared")
-    code, out = cli("decide", change, "--plan", "--status", "rejected", "--note", "the tasks miss a case",
+    code, out = cli("return", change, "--to", "decompose", "--note", "the tasks miss a case",
                     check=False)
     assert code == 0, out
     state = gates.fold(change)
     assert "decomposed" not in state.held and "declared" not in state.held and "specified" in state.held
     code, out = cli("decide", change, "--plan", "--status", "rejected", check=False)
-    assert code == 1 and "--note" in out
+    assert code == 1 and "deltafuse return" in out  # 3.4 П5: a rejection is the return
     code, out = cli("decide", change, "--plan", "--status", "accepted", check=False)
     assert code == 1 and "no plan" in out
 

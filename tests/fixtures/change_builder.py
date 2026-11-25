@@ -471,6 +471,11 @@ def write_v4(change_dir: Path, phase: str, task: str | None, fields: dict[str, A
         "spec_status": "unchanged", **fields,
     }
     payload["tree"] = manifest.record_tree(root, change_dir, sections=manifest.EVIDENCE_SECTIONS)
+    if phase in ("red", "green"):
+        from deltafuse.core import receipts
+
+        rows = receipts.records(change_dir)
+        payload.setdefault("after", str(rows[-1].get("digest") or "") if rows else "")
     if phase in ("green", "suite"):
         payload["base_revision"] = manifest.base_revision_of(payload["tree"])
     if phase == "suite":

@@ -45,7 +45,7 @@ def _assert_valid_halt(halt: dict, repo_root: Path) -> None:
         if cmd is None:
             continue
         text = str(cmd)
-        assert text.startswith("deltafuse decide ")
+        assert text.startswith(("deltafuse decide ", "deltafuse return "))  # 3.4 П5: the human's return
         assert "git push" not in text
         assert "git merge" not in text
 
@@ -116,7 +116,7 @@ def test_next_json_blocked_halt_matches_contract(tmp_path: Path, repo_root: Path
     # Contract v1 addition (3.4 П9): a blocked halt names the `decide` that answers it.
     commands = [row["command"] for row in halt["choices"] if row["command"]]
     assert any("--task TASK-001 --status cancelled" in c for c in commands)
-    assert any("--task TASK-001 --status reopened" in c for c in commands)
+    assert any("deltafuse return " in c and "--to declare --task TASK-001" in c for c in commands)
 
 
 def test_halt_schema_rejects_push_and_inspect_command(repo_root: Path):

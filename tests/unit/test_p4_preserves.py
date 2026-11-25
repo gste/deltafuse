@@ -134,7 +134,7 @@ def test_an_empty_difference_with_an_expectation_names_it_at_the_spec_halt(tmp_p
     final = driver.run(limit=20)  # no answer: the run ends at the halt
     assert final["halt"]["kind"] == "spec", final
     assert "CR-001" in final["instruction"] and "expectation" in final["instruction"], final["instruction"]
-    assert {c["id"] for c in final["halt"]["choices"]} >= {f"accept-spec:{CHANGE}", f"reject-spec:{CHANGE}"}
+    assert {c["id"] for c in final["halt"]["choices"]} >= {f"accept-spec:{CHANGE}", "return-specify"}
 
 
 def test_the_label_does_not_decide_whether_the_human_is_asked(tmp_path: Path):

@@ -14,7 +14,7 @@ from deltafuse.core.layout import validate_product_layout
 from deltafuse.core.model import KINDS as WRITER_KINDS
 from deltafuse.core.board import BoardError, build_board_snapshot
 from deltafuse.core.queue import QueueError, load_product_root
-from deltafuse.core.decide import DecideError, apply_decision
+from deltafuse.core.decide import DecideError, apply_decision, return_change
 from deltafuse.core import gate_password
 from deltafuse.core.transitions import already_green_advice
 from deltafuse.core.leash import LeashError, load_leash_mode
@@ -437,12 +437,12 @@ def _main(argv: list[str] | None = None) -> int:
                                help="Apply the specification Human Gate (spec-delta.md on the Change path)")
     decide_parser.add_argument(
         "--task", default=None,
-        help="Answer this blocked task of the Change on the path (--status cancelled or reopened)",
+        help="Cancel this task of the Change on the path (--status cancelled --note)",
     )
     decide_parser.add_argument(
         "--plan", action="store_true",
-        help="The plan Human Gate (`plan` in workflow.human_gates): accept the Change's write set, or reject it "
-        "(--status rejected --note) - Decompose again, also without that gate",
+        help="The plan Human Gate (`plan` in workflow.human_gates): accept the Change's write set (--status "
+        "accepted); `deltafuse return --to decompose` sends it back",
     )
     decide_parser.add_argument(
         "--allow", nargs="+", default=None, metavar="PATH",
@@ -452,8 +452,8 @@ def _main(argv: list[str] | None = None) -> int:
     )
     decide_parser.add_argument(
         "--status", default=None,
-        choices=["accepted", "rejected", "cancelled", "reopened", "duplicate", "superseded", "not-reproduced"],
-        help="Recorded human choice (cancelled, reopened: only with --task or --gap; duplicate, "
+        choices=["accepted", "rejected", "cancelled", "duplicate", "superseded", "not-reproduced"],
+        help="Recorded human choice (rejected: a Decision, or --close; cancelled: only with --task; duplicate, "
         "superseded, not-reproduced: only with --close)",
     )
     decide_parser.add_argument(
@@ -462,15 +462,23 @@ def _main(argv: list[str] | None = None) -> int:
         "or not-reproduced; --note with the rationale, naming the other CHG-NNN for duplicate/superseded)",
     )
     decide_parser.add_argument(
-        "--gap", default=None,
-        help="With --status reopened: send the Change whose Verify recorded this gap back (spec-gap, tasks-missing -> Analyze)",
-    )
-    decide_parser.add_argument(
         "--note", default=None,
-        help="With --task or --gap and --status reopened: what the human passes on to the step that runs "
-        "again; with --close: the rationale (required). Not with --spec or --decision"
+        help="The human's reason: required with --task and --close, optional with --spec and --plan",
     )
     decide_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
+
+    # 3.4 П5: the human sends a Change back to a step
+    return_parser = subparsers.add_parser(
+        "return", help="The human returns a Change to a step, with the reason (no LLM; before `converged`)"
+    )
+    return_parser.add_argument("path", help="The Change directory")
+    return_parser.add_argument("--to", required=True,
+                               choices=["intake", "analyze", "specify", "decompose", "declare", "implement"],
+                               help="The step that runs again; its gate and every later one are void")
+    return_parser.add_argument("--task", default=None,
+                               help="With --to declare or implement: the one task whose Red or Green is taken again")
+    return_parser.add_argument("--note", required=True, help="Why: it goes into the instruction of the step")
+    return_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
 
     # Human Gate password: interactive only, never a flag or an environment
     # variable - anything a Worker's shell can pass, a Worker can pass.
@@ -699,13 +707,12 @@ def _main(argv: list[str] | None = None) -> int:
     elif args.command == "decide":
         target = Path(args.path)
         which = (f"--decision {args.decision}" if args.decision else f"--task {args.task}" if args.task
-                 else f"--gap {args.gap}" if args.gap else "--close" if args.close else "--plan" if args.plan
+                 else "--close" if args.close else "--plan" if args.plan
                  else "--allow " + " ".join(args.allow) if args.allow else "--spec")
         try:
             result = apply_decision(
                 target, status=args.status, allow=args.allow, decision=args.decision, spec=args.spec, plan=args.plan,
-                task=args.task,
-                gap=args.gap, note=args.note, close=args.close,
+                task=args.task, note=args.note, close=args.close,
                 password_prompt=lambda: _gate_password_prompt(
                     f"deltafuse decide {args.path} {which}" + (f" --status {args.status}" if args.status else "")
                 ),
@@ -735,13 +742,34 @@ def _main(argv: list[str] | None = None) -> int:
                 print(f"allowed: {rel} ({digest if digest == 'deleted' else digest[:12]})")
             if result.get("commit"):
                 print(f"next: {result['commit']}")
-            if result.get("ok") and result.get("status") == "reopened":
-                # GAP-REOPEN-COMMIT (Fuse-Back, 2026-10-21): the leash knows these writes are the
-                # human's, but a step's diff reads clearest against a commit that holds them.
-                print("next: commit these changes before the next step")
             for err in result.get("gate_errors") or []:
                 print(f"gate: {err}", file=sys.stderr)
         return 0 if result.get("ok") else 1
+
+    elif args.command == "return":
+        target = Path(args.path)
+        try:
+            result = return_change(
+                target, to=args.to, task=args.task, note=args.note,
+                password_prompt=lambda: _gate_password_prompt(
+                    f"deltafuse return {args.path} --to {args.to}" + (f" --task {args.task}" if args.task else "")
+                ),
+            )
+        except (DecideError, QueueError) as ex:
+            return _fail(target, "Return failed", ex, 1 if isinstance(ex, DecideError) else 2, cmd="return")
+        _journal(target, cmd="return", ok=True, to=args.to, task=args.task)
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            print(f"return: {args.to}" + (f" {args.task}" if args.task else ""))
+            if result.get("change_status"):
+                print(f"change_status: {result['change_status']}")
+            for rel in result.get("written") or []:
+                print(f"wrote: {rel}")
+            # GAP-REOPEN-COMMIT (Fuse-Back, 2026-10-21): the leash knows these writes are the human's, but a
+            # step's diff reads clearest against a commit that holds them.
+            print("next: commit these changes before the next step")
+        return 0
 
     elif args.command == "capability":
         return _capability_command(args)

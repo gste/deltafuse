@@ -76,7 +76,7 @@ def test_done_blocked_needs_a_green_attempt_and_halts_for_the_human(tmp_path: Pa
     code, data = _cli(capsys, "done", change, "--blocked", "the oracle cannot pass")
     assert code == 0 and data["recorded"] == ["blocked TASK-001"]
     assert data["requirement"]["id"] == "open.blocked" and data["halt"]["kind"] == "blocked"
-    assert any("--task TASK-001 --status reopened" in (c["command"] or "") for c in data["halt"]["choices"])
+    assert any("--to declare --task TASK-001" in (c["command"] or "") for c in data["halt"]["choices"])
 
 
 @pytest.mark.parametrize("where", ["no-change", "pin"])
@@ -177,7 +177,7 @@ def test_an_expectation_with_an_unchanged_specification_asks_the_human_once(tmp_
 
 def test_a_rejected_specification_is_specified_again_and_then_accepted(tmp_path: Path):
     root = product(tmp_path / "p")
-    plan = Plan("CHG-962", answers={"spec": ["reject-spec:CHG-962", "accept-spec:CHG-962"]})
+    plan = Plan("CHG-962", answers={"spec": ["return-specify", "accept-spec:CHG-962"]})
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
     assert driver.spec_passes == 2  # decision 4: the rejection voided the slice's Specify
@@ -189,26 +189,26 @@ def test_a_rejected_specification_is_specified_again_and_then_accepted(tmp_path:
 def test_a_blocked_task_is_reopened_declared_and_implemented_again(tmp_path: Path):
     root = product(tmp_path / "p")
     plan = Plan("CHG-963", blocked_once={"TASK-001"},
-                answers={"spec": ["accept-spec:CHG-963"], "open.blocked": ["reopen:TASK-001"]})
+                answers={"spec": ["accept-spec:CHG-963"], "open.blocked": ["return-declare:TASK-001"]})
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
     assert ["done", str(driver.change), "--blocked", "TASK-001: the declared oracle cannot pass", "--json"] in driver.commands
     assert any(h["requirement"] == "open.blocked" for h in driver.halts)
     gates = [a["gate"] for a in _gates(archived)]
-    assert gates.count("declared") == 2  # the reopen voided `declared` (section 3.5)
-    assert (archived / "reopened" / "TASK-001.1" / "red.yaml").is_file()
+    assert gates.count("declared") == 2  # the return voided `declared` (section 3.5)
+    assert not (archived / "reopened").exists()  # 3.4 П5: nothing is moved; the record says what no longer counts
 
 
 def test_a_verify_gap_goes_back_to_analyze_and_converges_after(tmp_path: Path):
     root = product(tmp_path / "p")
-    plan = Plan("CHG-964", outcomes=["spec-gap", "converged"],
-                answers={"spec": ["accept-spec:CHG-964"], "converged.outcome": ["reopen-spec-gap"]})
+    # verification.md is not moved by the return (3.4 П5): the Worker writes it again in the next Verify.
+    plan = Plan("CHG-964", outcomes=["spec-gap", "converged"], before={"analyzed.gap": lambda d: (d.change / "verification.md").unlink(missing_ok=True)},
+                answers={"spec": ["accept-spec:CHG-964"], "converged.outcome": ["return-analyze"]})
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
     assert driver.verify_passes == 2 and driver.spec_passes == 2
     gates = [a["gate"] for a in _gates(archived)]
     assert gates.count("analyzed") == 2 and gates.count("converged") == 1
-    assert (archived / "reopened" / "verify.1" / "verification.md").is_file()
     # The one refusal is the planned stop at the human's gap: owner human, exit 1.
     assert driver.done_exits.count(1) == 1
 

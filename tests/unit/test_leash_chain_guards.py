@@ -5,6 +5,8 @@ Change's write set from the `decomposed` record on, as Decompose left them."""
 
 from __future__ import annotations
 
+from deltafuse.core.decide import return_change
+
 from pathlib import Path
 
 import yaml
@@ -45,7 +47,7 @@ def _declared(tmp_path: Path, repo_root: Path) -> tuple[Path, MockChangeBuilder]
 def test_a_deletion_is_the_humans_only_for_its_own_archived_copy(tmp_path: Path, repo_root: Path):
     """df-leash #8: after `decide --gap`, a deleted file was the human's when its bytes matched ANY file in
     the receipted archive, so a copy of src/victim.py dropped there made its deletion "the human's"."""
-    from deltafuse.core.decide import apply_decision
+    from deltafuse.core.decide import apply_decision, return_change
     from deltafuse.core.leash_run import scope_at_gate
     from tests.unit.test_decide_without_commit import _enforce, _git_commit_all
     from tests.unit.test_gap_reopen import _gap_found
@@ -58,7 +60,7 @@ def test_a_deletion_is_the_humans_only_for_its_own_archived_copy(tmp_path: Path,
     victim.write_text("def keep():\n    return 42\n", encoding="utf-8")
     _enforce(root)
     _git_commit_all(root)
-    apply_decision(builder.change_dir, status="reopened", gap="spec-gap", note="row missing")
+    return_change(builder.change_dir, to="analyze", note="row missing")
     _git_commit_all(root)
 
     data = victim.read_bytes()

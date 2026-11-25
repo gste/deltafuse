@@ -562,18 +562,15 @@ def _routing(change_dir: Path) -> dict[str, Any] | None:
     return claims if isinstance(claims, dict) else None
 
 
-# The human's way back into a step whose gate is recorded (П5 makes them `return --to <step>`).
-_REOPEN = {
-    "intake": "close the Change and open it again: `deltafuse decide {rel} --close --status rejected --note \"<why>\"`",
-    "analyzed": "`deltafuse decide {rel} --gap <gap> --status reopened --note \"<why>\"` once Verify records the gap, "
-                "or close the Change: `deltafuse decide {rel} --close --status rejected --note \"<why>\"`",
-    "specified": "`deltafuse decide {rel} --spec --status rejected --note \"<why>\"`",
-    "decomposed": "`deltafuse decide {rel} --plan --status rejected --note \"<why>\"`",
-}
-
-
 def reopen_command(gate: str, rel: str) -> str:
-    return _REOPEN.get(gate, "only the human can change it").format(rel=rel)
+    """The human's way back into a step whose gate is recorded: `deltafuse return --to <step>` (3.4 П5, from the
+    subject table)."""
+    from deltafuse.core.gates import GATE_SUBJECT
+
+    row = GATE_SUBJECT.get(gate)
+    if row is None:
+        return "only the human can change it"
+    return f"`deltafuse return {rel} --to {row.step} --note \"<why>\"`"
 
 
 def _closed(gate: str) -> str:

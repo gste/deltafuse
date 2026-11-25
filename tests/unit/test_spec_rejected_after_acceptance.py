@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from deltafuse.core.decide import apply_decision
+from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
@@ -66,7 +66,7 @@ def test_rejecting_after_decompose_returns_the_change_to_analyzed(tmp_path: Path
     builder = _specified(tmp_path, repo_root, "CHG-730").step_decompose()
     change = builder.change_dir
 
-    result = apply_decision(change, status="rejected", spec=True)
+    result = return_change(change, to="specify", note="the specification is wrong")
     assert result["ok"] and result["change_status"] == "analyzed"
     # 3.4 П9: the verdict voids `specified` on - its gates, the slices' Specify bits, the acceptance;
     # no file is rewritten.
@@ -96,14 +96,14 @@ def test_rejecting_after_implement_takes_the_evidence_of_the_rejected_spec_along
     change = builder.change_dir
     (change / "verification.md").write_text("# V\n\n- Outcome: `converged`\n", encoding="utf-8")
 
-    result = apply_decision(change, status="rejected", spec=True)
+    result = return_change(change, to="specify", note="the specification is wrong")
     assert result["change_status"] == "analyzed" and fold(change).current == "specified"
-    archive = change / "reopened" / "verify.1"
-    assert (archive / "verification.md").is_file() and not (change / "verification.md").exists()
-    assert (archive / "evidence" / "green" / "TASK-001.yaml").is_file()
-    assert not (change / "evidence" / "green" / "TASK-001.yaml").exists()
+    # 3.4 П5: nothing is moved; the Green taken before the return no longer counts.
+    from deltafuse.core.gates import Ctx
+
+    assert not (change / "reopened").exists() and (change / "evidence" / "green" / "TASK-001.yaml").is_file()
+    assert Ctx(change).record("green", "TASK-001") is None
     assert not fold(change).chain_errors
-    assert check_gate(change, "converged")
     assert _next(tmp_path)["step"] == "specify"
 
     assert _accept_again(builder)["ok"]
@@ -126,7 +126,7 @@ def test_a_rejection_before_any_acceptance_still_only_records_the_verdict(tmp_pa
         encoding="utf-8",
     )
     builder._core_advance("analyzed")
-    result = apply_decision(change, status="rejected", spec=True)
+    result = return_change(change, to="specify", note="the specification is wrong")
     assert result["ok"] and result["change_status"] == "analyzed"
     assert _rejection(change)["void_from"] == "specified" and not (change / "reopened").exists()
     assert not fold(change).chain_errors
@@ -135,7 +135,7 @@ def test_a_rejection_before_any_acceptance_still_only_records_the_verdict(tmp_pa
 def test_the_rejected_change_can_be_closed(tmp_path: Path, repo_root: Path):
     builder = _specified(tmp_path, repo_root, "CHG-733").step_decompose()
     change = builder.change_dir
-    apply_decision(change, status="rejected", spec=True)
+    return_change(change, to="specify", note="the specification is wrong")
     closed = apply_decision(change, status="rejected", close=True, note="the specification was rejected")
     assert closed["change_status"] == "rejected" and not change.exists()
 
@@ -148,6 +148,6 @@ def test_the_human_accepts_the_new_text_by_answering_again(tmp_path: Path, repo_
     spec.write_text(SPEC.replace("SHALL print a banner.", f"SHALL print a banner. {MOVED}."), encoding="utf-8")
     assert _moved(check_gate(change, "decomposed"))
 
-    assert apply_decision(change, status="rejected", spec=True)["change_status"] == "analyzed"
+    assert return_change(change, to="specify", note="the specification is wrong")["change_status"] == "analyzed"
     assert _accept_again(builder)["ok"]
     assert not any("changed after the human accepted it" in e for e in check_gate(change, "decomposed"))

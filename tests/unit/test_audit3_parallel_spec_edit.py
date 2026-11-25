@@ -40,7 +40,7 @@ def test_a_change_with_no_spec_delta_is_offered_the_rejection_and_it_works(tmp_p
     errors = check_gate(builder.change_dir, "declared")
     offered = _offered(errors)
     assert any("--spec --status rejected" in cmd for cmd in offered), errors
-    assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0, capsys.readouterr()
+    assert main(["return", str(builder.change_dir), "--to", "specify", "--note", "the specification is wrong"]) == 0, capsys.readouterr()
 
 
 def test_a_bugfix_with_a_spec_delta_is_offered_the_rejection_and_it_works(tmp_path: Path, repo_root: Path, capsys):
@@ -54,4 +54,4 @@ def test_a_bugfix_with_a_spec_delta_is_offered_the_rejection_and_it_works(tmp_pa
     errors = check_gate(builder.change_dir, "declared")
     offered = _offered(errors)
     assert any("--spec --status rejected" in cmd for cmd in offered), errors
-    assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0, capsys.readouterr()
+    assert main(["return", str(builder.change_dir), "--to", "specify", "--note", "the specification is wrong"]) == 0, capsys.readouterr()

@@ -242,7 +242,7 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
     # Saying no is always available: a human must be able to reject a spec delta
     # the machine checks reject, so the pre-write check guards acceptance only. 3.4 П9: the
     # verdict is the record (void_from specified); spec-delta.md is not rewritten.
-    assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0
+    assert main(["return", str(builder.change_dir), "--to", "specify", "--note", "the specification is wrong"]) == 0
     rejection = [r for r in records(builder.change_dir) if r.get("kind") == "decide"][-1]["act"]
     assert (rejection["decision"], rejection["void_from"]) == ("returned", "specified")
 

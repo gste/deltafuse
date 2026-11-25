@@ -240,7 +240,7 @@ def test_a_verify_gap_is_the_humans(tmp_path: Path, repo_root: Path):
     answer = gates.first_unmet(gates.Ctx(builder.change_dir, state=state))
     assert answer is not None and answer.id == "converged.outcome" and answer.owner == "worker"
     assert answer.outcome.state == "human" and answer.outcome.halt == "blocked"
-    assert any("--gap spec-gap --status reopened" in (c[2] or "") for c in answer.outcome.choices)
+    assert any("deltafuse return docs/changes/CHG-001 --to analyze" in (c[2] or "") for c in answer.outcome.choices)
 
 
 def test_a_change_on_an_unchanged_specification_says_done_to_specify(tmp_path: Path, repo_root: Path):
