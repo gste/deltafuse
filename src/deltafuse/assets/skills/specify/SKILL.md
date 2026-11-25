@@ -1,6 +1,6 @@
 ---
 name: specify
-description: Apply one analyzed DeltaFuse slice to the normative product specification, or prove the accepted specification is unchanged. Use after analysis and Decision convergence, before task decomposition.
+description: Apply one analyzed DeltaFuse slice to the normative product specification, or leave it as it is when the slice's requirements stand. Use after analysis and Decision convergence, before task decomposition.
 ---
 
 # Specify
@@ -11,7 +11,7 @@ This file binds the Worker to an LLM for one step; it is not the Core. The proto
 
 ## The step's requirement
 
-Specify is written one slice at a time - the slice the Core names (`requirement` `specified.slice`, `unit`): its live `docs/spec/**` files (and `_capabilities.yaml` only for an accepted catalog delta), and that slice's entries in `spec-delta.md`. Do not load other spec modules, and do not invent new requirements. When every slice is specified, the Core checks the delta itself (`specified.delta`: fix what it names) and puts the specification in front of the human; the `specified` gate is the human's verdict. A rejected specification is specified again, slice by slice.
+Specify is written one slice at a time - the slice the Core names (`requirement` `specified.slice`, `unit`): its live `docs/spec/**` files (and `_capabilities.yaml` only for an accepted catalog delta), and that slice's entries in `spec-delta.md`. Do not load other spec modules, and do not invent new requirements. Specify is a step of every Change: a slice whose requirements stand as they are (a refactoring, a dependency update, a fix of what the specification already requires) writes nothing, and the step ends. When every slice is specified, the Core checks the delta itself (`specified.delta`: fix what it names) and puts the specification in front of the human when it changed - or when it did not and a claim of kind `expectation` expects a new behaviour (the human then accepts that the requirements stand, or returns the Change to Specify); the `specified` gate is the human's verdict. With no difference and no such claim the gate needs no human. A rejected specification is specified again, slice by slice.
 
 ## Context
 
@@ -25,14 +25,14 @@ Read the named slice, its typed delta, the spec files the step lists, accepted r
 2. Edit only declared specification files and requirements. Keep the live spec imperative and free of change-log prose.
 3. Apply an accepted capability catalog delta when required.
 4. Mirror every accepted Decision that affects observable behavior, a contract, policy, or required invariant into the named spec files.
-5. If `requirement_delta: none`, do not edit spec; record exact accepted `spec_refs` proving sufficiency.
+5. If the slice's requirements stand, do not edit the specification and write no prose: the step ends with nothing written. Each task names the requirement it keeps in its own `spec_refs`.
 6. The human reviews the normative edits once all slices are specified; their verdict is recorded by the Core, never in `spec-delta.md`.
 
 Do not implement code. A newly discovered material question: stop; do not continue Specify.
 
 ## Gate
 
-The human accepted the specification change, or the specification is proven unchanged by exact references. No normative behavior remains only in a request, Decision, design, or task.
+The human accepted the specification change; or the specification is unchanged - the Core's difference is empty - and either no claim expects a new behaviour or the human accepted that the requirements stand. No normative behavior remains only in a request, Decision, design, or task.
 
 Do not write deploy YAML or `docs/ops/**`; those belong to `route: ops` Implement.
 

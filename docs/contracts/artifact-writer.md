@@ -76,7 +76,7 @@ The kinds, their places and the fields the Worker writes are the model's; the ta
 <!-- generated: kinds -->
 | kind | file | written until | Worker fields | Core fields |
 |---|---|---|---|---|
-| `change` | `change.yaml` | `analyzed` | `title`, `intent` (until `intake`), `route` | `schema_version`, `id` |
+| `change` | `change.yaml` | `analyzed` | `title`, `intent`, `route` | `schema_version`, `id` |
 | `request` | `request.md` | `intake` | `sources`, `claims`, `claims.kind`, `claims.text`, body | `change` |
 | `routing` | `routing.yaml` | `analyzed` | `claims`, `claims.primary_capability`, `claims.related_capabilities` | `change` |
 | `slice` | `slices/{id}.md` | `analyzed` | `spec_refs`, body | `id`, `change`, `claims` |

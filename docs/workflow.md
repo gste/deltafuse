@@ -41,7 +41,7 @@ Normalize an incoming raw request (issue, chat transcript, bug report, review no
 
 ### Gate
 - The Worker says Intake is done (`deltafuse done`): Intake is an open step, only the Worker knows the last claim is written.
-- `request.md` holds at least one claim in its frontmatter (`intake.request`). Once the `intake` gate is recorded the claims and `intent` are fixed; the gate record also keeps the sections of `docs/spec/**` the Change's specification difference is taken against.
+- `request.md` holds at least one claim in its frontmatter (`intake.request`). Once the `intake` gate is recorded the claims are fixed. `intent` is a label for people (the board shows it), written until Analyze closes; no gate reads it. The sections of `docs/spec/**` the Change's specification difference is taken against are kept by the record `deltafuse new` writes, as the product's `HEAD` holds them (the disk's without git): an edit of the specification after `new`, or one not committed before it, is the Change's difference.
 - Neither `docs/spec/**` nor product source code was read during this step.
 
 ---
@@ -70,7 +70,7 @@ For each capability slice:
 5. The Core writes `coverage.yaml` from routing and slice frontmatter when it records the gate. Workers do not hand-write the matrix.
 
 ### Change Invariants
-- A Change whose specification difference is empty does not alter the accepted specification (an **Implementation Bug** or **Refactoring**). A bugfix then skips **Specify**; another intent cites the existing requirements in its slices' `spec_refs`.
+- A Change whose specification difference is empty does not alter the accepted specification (an **Implementation Bug**, a **Refactoring**, a dependency update). **Specify** is still a step: each slice says `done` with nothing written. The human is asked about the specification only when the difference is not empty, or when it is and a claim of kind `expectation` expects a new behaviour (they accept that the requirements stand, or return the Change to Specify).
 - A Change that adds, modifies or removes a section of `docs/spec/**` passes through **Specify** and the human's verdict.
 - A new capability goes into `_capabilities.yaml` as a draft (`deltafuse capability propose`) that the human makes active with the specification (Human Gate: Capability Boundary).
 - A proposed Decision (`docs/decisions/DEC-*`, `status: proposed`) halts every gate of the Change (`open.decisions`) until the human answers.
@@ -121,7 +121,7 @@ Apply analyzed specification deltas to the authoritative product specification i
 ### Gate
 - `spec-delta.md` validates against `spec-delta.schema.yaml` and holds a section of prose for every slice.
 - `docs/spec/_capabilities.yaml` validates against the capability schema and lists each slice's capability with live spec files.
-- If the Change's difference is empty (`requirement_delta: none`), each slice `spec_refs` cites an existing anchor. An anchor is the id a heading of the spec file starts with (`## REQ-01 Title` -> `#REQ-01`, `## US-001 ...` -> `#US-001`; any uppercase prefix), a `REQ-*` / `SC-*` / `POL-*` id anywhere in the file, or an explicit `<a id>`. A refused anchor is reported with the anchors the file has.
+- A Change whose difference is empty writes no spec-delta.md and cites nothing more in its slices: each task names the requirement it keeps in its `spec_refs`. An anchor is the id a heading of the spec file starts with (`## REQ-01 Title` -> `#REQ-01`, `## US-001 ...` -> `#US-001`; any uppercase prefix), a `REQ-*` / `SC-*` / `POL-*` id anywhere in the file, or an explicit `<a id>`. A refused anchor is reported with the anchors the file has.
 - Specification changes reviewed and approved by human maintainer (Human Gate: Spec).
 - Product source code is not required at this gate.
 - EARS phrasing does not replace live `docs/spec/**` (F-010).
@@ -156,7 +156,7 @@ allowed_paths:
   - tests/identity/auth/test_login.py
 ---
 ```
-`slice` is the capability whose requirements the task delivers; `requirement_delta` is `changes` when the task delivers a requirement this Change adds or modifies (one of its `spec_refs` is in the Change's difference - checked at the write) and `none` when the requirement stands as it is. The product's context budget (`context` in `.deltafuse/config.yaml`) bounds `spec_refs` plus `allowed_paths`, also at the write. A task is written until the `decomposed` gate is recorded; then only the human reopens Decompose.
+`slice` is the capability whose requirements the task delivers; `requirement_delta` is `changes` when the task delivers a requirement this Change adds or modifies (one of its `spec_refs` is in the Change's difference - checked at the write) `none` when the requirement stands as it is (its Red fails before the fix, or already passes and guards it), and `preserves` when the behaviour stays and the product changes - a refactoring, a dependency update: no Red and no Green; it lists product paths and no test, names a requirement it keeps and none this Change changes, and is implemented once the product under its paths changed since the `decomposed` gate and the tests the Change found stand (`implemented.preserves`); the whole suite before (`decomposed.baseline`) and after (`implemented.suite`) is its proof. The product's context budget (`context` in `.deltafuse/config.yaml`) bounds `spec_refs` plus `allowed_paths`, also at the write. A task is written until the `decomposed` gate is recorded; then only the human reopens Decompose.
 
 The Markdown body defines the operational contract:
 ```markdown
@@ -296,7 +296,7 @@ The Verifier checks that:
 - **Workflow**:
   1. Intake normalizes report into `CHG-NNN`.
   2. Analyze verifies that existing specification already requires the expected behavior (`specification.operation: none`).
-  3. Specify is skipped: with `intent: bugfix` and `docs/spec/**` exactly as it was at Intake, the `specified` gate is recorded `skipped` and `deltafuse next` goes on to Decompose (the Core compares the specification tree itself; a moved specification sends the Change through Specify and its Human Gate).
+  3. Specify writes nothing: each slice says `done`. With the Core's difference empty and no claim of kind `expectation`, the `specified` gate needs no human and `deltafuse next` goes on to Decompose (a moved specification sends the Change through its Human Gate; an expectation is shown to the human, who accepts that the requirements stand).
   4. Decompose creates bugfix task.
   5. Declare writes the Red oracle (what must become true); records Red evidence.
   6. Implement fixes code; records Green evidence; `done` runs the whole suite.

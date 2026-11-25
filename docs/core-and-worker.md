@@ -57,7 +57,7 @@ The Core is built against a Worker that errs, not one that attacks it. It refuse
 - Without a usable base commit the CI leash template judges only the head commit against its parent, and says so in a workflow warning.
 - In a subdirectory of a git repository `done` reports `leash not checked` and does not block; `init`, `leash` and `validate-layout` refuse the layout.
 - The missing-hook warning (`leash`, `next`, `validate-layout`) is silent when `CI` is set: a Worker shell that sets it hears nothing about a clone whose commits nobody judges.
-- A Change that skipped Specify converges only while `docs/spec/**` is what it was at its Intake, whoever changed it: another Change that lands a specification edit meanwhile stops it, and the way out is a gap reopen or an accepted specification of its own.
+- A Change with no accepted specification converges only while its difference to the specification `deltafuse new` recorded is empty: an edit it made is the human's to accept. Another Change's accepted specification is not in it, and the human's allowance (`decide --allow`) makes a file's text the base again.
 
 The backstop for all of these is outside the Worker's reach: the CI leash job, the human's review of the diff, and host isolation of the Worker.
 
