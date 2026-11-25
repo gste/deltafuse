@@ -209,7 +209,6 @@ def test_the_form_names_the_three_proof_kinds():
 # --- step 5: `preserves` on the gates ------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П4 step 5: a `preserves` task is proven by the whole suite")
 def test_a_refactoring_converges_as_a_preserves_task(tmp_path: Path):
     """E3 (run 2): a refactoring guarded by a passing test is `superseded` and the Change cannot converge;
     run 3: it converges only with a forged Red. A `preserves` task writes no test."""
@@ -226,8 +225,6 @@ def _baseline(change: Path) -> None:
     waiting.act()
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П4 step 5: the \"before\" of `preserves` is the `decomposed` gate's "
-                                       "manifest")
 def test_preserves_sees_no_product_change_when_nothing_was_edited(tmp_path: Path, repo_root: Path):
     """The П2+П3 seam (`repro_preserves.py`): the baseline is taken before the gate holds the write set, the
     gate's manifest holds `requirements.txt` (outside the code roots) - nothing edited, yet "changed"."""
@@ -252,7 +249,6 @@ def test_preserves_sees_no_product_change_when_nothing_was_edited(tmp_path: Path
     assert test_runs.suite_record(change, out, test_runs.load(out)) is not None
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П4 step 5: a suite run on the baseline's tree keeps its role")
 def test_a_suite_run_on_the_baseline_tree_keeps_the_baseline(tmp_path: Path, repo_root: Path):
     """`repro_baseline_overwrite.py`: `evidence --phase suite`, which a Worker may run to see it broke
     nothing, replaced the baseline record of the same tree with a `run` one."""
@@ -264,3 +260,48 @@ def test_a_suite_run_on_the_baseline_tree_keeps_the_baseline(tmp_path: Path, rep
     assert (test_runs.baseline_record(builder.change_dir) or {}).get("role") == "baseline"
     assert run_evidence(builder.change_dir, phase="suite").authentic
     assert test_runs.baseline_record(builder.change_dir) is not None
+
+
+def _preserves_kit(out: Path, repo_root: Path):
+    """The evidence kit's Change with its one task turned `preserves` (the product only)."""
+    write(out / "src" / "calc.py", "def add(a, b):\n    return a + b\n")
+    write(out / "tests" / "test_calc.py", "import calc\n\ndef test_adds():\n    assert calc.add(2, 3) == 5\n")
+    builder = python_product(out, repo_root)
+    task = builder.change_dir / "tasks" / "TASK-001.md"
+    text = task.read_text(encoding="utf-8").replace("requirement_delta: changes", "requirement_delta: preserves")
+    task.write_text(text, encoding="utf-8")
+    builder.vouch_written()
+    return builder
+
+
+def test_a_preserves_task_has_no_red_and_is_implemented_by_the_product_change(tmp_path: Path, repo_root: Path):
+    from deltafuse.core.evidence import EvidenceRunError
+
+    change = _preserves_kit(tmp_path / "p", repo_root).change_dir
+    with pytest.raises(EvidenceRunError, match="keeps the behaviour"):
+        run_evidence(change, phase="red", task="TASK-001")
+    ctx = gates.Ctx(change)
+    assert ctx.task_state("TASK-001") == "pending"
+    assert gates._declared_red(ctx) is None  # no Red is asked of it
+    waiting = gates._implemented_preserves(ctx)
+    assert waiting.state == "missing" and waiting.unit == "TASK-001" and waiting.run["template"] == "suite"
+    assert "keep every test as it is" in waiting.instruction
+    write(tmp_path / "p" / "src" / "calc.py", "def add(a, b):\n    return sum((a, b))\n")
+    ctx = gates.Ctx(change)
+    assert gates._implemented_preserves(ctx) is None and ctx.task_state("TASK-001") == "implemented"
+    assert gates._implemented_green(ctx) is None  # no Green either
+    write(tmp_path / "p" / "tests" / "test_calc.py", "import calc\n\ndef test_adds():\n    assert calc.add(2, 3) > 0\n")
+    found = gates._implemented_preserves(gates.Ctx(change))
+    assert found.state == "errors" and any("tests/test_calc.py (changed)" in e for e in found.errors)
+
+
+def test_verify_reads_the_suite_record_of_a_preserves_task(tmp_path: Path, repo_root: Path):
+    from deltafuse.core.fsm import task_evidence_summary
+
+    out = tmp_path / "p"
+    change = _preserves_kit(out, repo_root).change_dir
+    write(out / "src" / "calc.py", "def add(a, b):\n    return sum((a, b))\n")
+    assert run_evidence(change, phase="suite").authentic
+    row = task_evidence_summary(change, out)["TASK-001"]
+    assert row["red"] == row["green"] == "not owed (preserves)" and row["problems"] == []
+    assert "passed on the current tree" in row["suite"] and "record evidence/suite/" in row["suite"]

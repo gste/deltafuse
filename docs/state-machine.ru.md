@@ -113,6 +113,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | id | owner | unit | fact |
 |---|---|---|---|
 | `implemented.green` | worker | task | an authentic Green per task |
+| `implemented.preserves` | worker | task | a `preserves` task changed the product, the tests stand |
 | `implemented.spec` | worker | - | the accepted specification stands |
 | `implemented.suite` | core | - | the suite on the current tree passes; every frozen test passed |
 | `implemented.coverage` | core | - | coverage.yaml with the evidence summary |

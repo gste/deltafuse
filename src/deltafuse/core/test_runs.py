@@ -597,12 +597,16 @@ def suite_path(change_dir: Path | str, code_digest: str) -> Path:
     return Path(change_dir) / "evidence" / SUITE_DIR / f"{suite_key(code_digest)}.yaml"
 
 
-def current_code_digest(product_root: Path | str, change_dir: Path | str | None = None) -> str:
+def current_code_digest(product_root: Path | str, change_dir: Path | str | None = None, *,
+                        write_set: dict[str, Any] | None = None) -> str:
     """The suite's key now: the Change's code manifest, as `run_suite` records it in `tree.code` (with
-    the write set's files outside the code roots, 3.4 П2) - one definition for the record and its reader."""
+    the write set's files outside the code roots, 3.4 П2: the standing set, or *write_set* - the one the
+    `decomposed` gate is about to record) - one definition for the record and its reader."""
     from deltafuse.core import manifest
 
-    return manifest.section_digests(product_root, ("code",), change_dir)["code"]
+    if write_set is None:
+        return manifest.section_digests(product_root, ("code",), change_dir)["code"]
+    return manifest.digest(manifest.compute(product_root, change_dir, ("code",), write_set=write_set)["code"])
 
 
 def suite_record(change_dir: Path | str, product_root: Path | str, templates: Templates,
@@ -691,13 +695,25 @@ def _suite_tests(kind: str, cases: dict[str, junit.Case]) -> dict[str, Any]:
 
 
 def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templates, *, role: str,
-              held: bool = False) -> dict[str, Any]:
+              held: bool = False, write_set: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run `suite` on the code as it is now and write `evidence/suite/<16 hex of tree.code>.yaml` (it
-    replaces a record of the same manifest). *held*: the caller (`done`) holds the product lock."""
+    replaces a record of the same manifest, and a baseline stays the baseline: 3.4 П4). *held*: the caller
+    (`done`) holds the product lock. *write_set*: the set the `decomposed` gate is about to record, so the
+    baseline's key is the gate's manifest (3.4 П4: no second run on the same tree after the gate)."""
+    import yaml
+
     from deltafuse.core import manifest
     from deltafuse.core.evidence import _load_change_id, _sanitize_command, write_stamped_evidence
 
     change_dir, root = Path(change_dir), Path(product_root)
+    if role != "baseline":
+        try:
+            prior = yaml.safe_load(suite_path(change_dir, current_code_digest(root, change_dir, write_set=write_set))
+                                   .read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            prior = None
+        if isinstance(prior, dict) and prior.get("role") == "baseline":
+            role = "baseline"  # a run again on the baseline's own tree (`--phase suite`) keeps the "before"
     timeout = timeout_for(change_dir, templates, baseline=role == "baseline")
     got = run(root, list(templates.suite), templates, timeout=timeout, label="suite")
     expected = expected_failures(change_dir, root, own=role != "baseline")
@@ -710,7 +726,7 @@ def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templ
     # A suite of no test is a product without tests yet: nothing unexpected. That the Change's own tests
     # ran and passed is `implemented.suite`'s check of the frozen tests (`frozen_test_errors`).
     unexpected = sorted(t for t in not_ok if t not in expected)
-    tree = manifest.record_tree(root, change_dir, sections=manifest.EVIDENCE_SECTIONS)
+    tree = manifest.record_tree(root, change_dir, sections=manifest.EVIDENCE_SECTIONS, write_set=write_set)
     payload: dict[str, Any] = {
         "schema_version": 4,
         "change": _load_change_id(change_dir),
@@ -762,57 +778,67 @@ def run_description(product_root: Path | str, change_dir: Path | str | None, tem
             "tests": [], "timeout": timeout_for(change_dir, templates, baseline=baseline)}
 
 
-def preserves_errors(change_dir: Path | str, task: str, product_root: Path | str | None = None) -> list[str]:
-    """Section 7: a task that keeps the behaviour (`preserves`) is proven by the whole suite before and
-    after, the product changed under its paths, and the tests untouched. П3 gives the function and the
-    records; П4 puts the task kind in the table (`implemented.preserves`)."""
+def red_test_files(change_dir: Path | str) -> set[str]:
+    """The test files the Red records of this Change's tasks froze (`test_files`)."""
     import yaml
 
-    from deltafuse.core.evidence import _task_allowed_paths
-    from deltafuse.core.context import path_is_listed
+    out: set[str] = set()
+    for red_file in sorted((Path(change_dir) / "evidence" / "red").glob("*.yaml")):
+        try:
+            red = yaml.safe_load(red_file.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            continue
+        out.update(str(p) for p in red.get("test_files") or [])
+    return out
+
+
+def kept_tests_errors(change_dir: Path | str, product_root: Path | str | None = None) -> list[str]:
+    """The tests the Change found stay as they were (3.4 П4, section 2.4; one definition П5 makes common to
+    every task, A-3): each test file of the `decomposed` gate's code manifest is on disk with its content,
+    except the files this Change's Red records froze."""
     from deltafuse.core.fsm import find_repo_root
     from deltafuse.core.product_layout import product_layout
 
     change_dir = Path(change_dir)
     root = Path(product_root) if product_root is not None else find_repo_root(change_dir)
-    templates = load(root)
-    if templates is None or not templates.runs_tests:
-        return [missing_message()]
-    errors: list[str] = []
-    base = baseline_record(change_dir)
-    if base is None:
-        return [f"{task} preserves the behaviour, and the Change has no baseline suite run (decomposed.baseline)"]
-    if base.get("unexpected") or base.get("refused"):
-        errors.append(f"the baseline suite run is not green: {'; '.join(suite_failures(base))}")
-    now = suite_record(change_dir, root, templates)
-    if now is None:
-        errors.append("no suite run on the current code: the Core runs it on `done` (`--phase suite` asks for it)")
-    elif now.get("unexpected") or now.get("refused"):
-        errors.append(f"the suite on the current code is not green: {'; '.join(suite_failures(now))}")
-    before = tree_code(change_dir, base)
-    after = code_now(root, change_dir)
+    before = gate_code(change_dir)
     if before is None:
-        return errors + ["the baseline record's code manifest does not rebuild"]
+        return ["the `decomposed` gate is not recorded, so the tests the Change found are not known"]
+    after = code_now(root, change_dir)
     layout = product_layout(root)
-    allowed = _task_allowed_paths(change_dir, task)
-    changed = changed_since(before, after)
-    if not [rel for rel in changed if path_is_listed(rel, allowed) and not layout.is_test(rel)]:
-        errors.append(f"{task} changed no product file of its allowed_paths since the baseline: a task that "
-                      "keeps the behaviour still changes the product (a refactoring, a dependency)")
-    declared: set[str] = set()
-    for red_file in sorted((change_dir / "evidence" / "red").glob("*.yaml")):
-        try:
-            red = yaml.safe_load(red_file.read_text(encoding="utf-8")) or {}
-        except (OSError, yaml.YAMLError):
-            continue
-        declared.update(str(p) for p in red.get("test_files") or [])
+    declared = red_test_files(change_dir)
     touched = [rel for rel, sha in sorted(before.items())
                if layout.is_test(rel) and rel not in declared and after.get(rel) != sha]
-    if touched:
-        errors.append(
-            f"{task} keeps the behaviour, so the tests stay as the baseline ran them; changed or deleted: "
-            + ", ".join(f"{rel} ({'deleted' if rel not in after else 'changed'})" for rel in touched[:8]))
-    return errors
+    if not touched:
+        return []
+    return ["the tests the Change found stay as they were; changed or deleted since the `decomposed` gate: "
+            + ", ".join(f"{rel} ({'deleted' if rel not in after else 'changed'})" for rel in touched[:8])
+            + (f" and {len(touched) - 8} more" if len(touched) > 8 else "")]
+
+
+def preserves_errors(change_dir: Path | str, task: str, product_root: Path | str | None = None) -> list[str]:
+    """A task that keeps the behaviour (`requirement_delta: preserves`, 3.4 П4 section 2.4): the product under its
+    allowed_paths changed since the `decomposed` gate's manifest - the "before", whose suite
+    `decomposed.baseline` ran green - and the tests the Change found stay (`kept_tests_errors`). The "after",
+    the whole suite green on the current tree, is `implemented.suite`."""
+    from deltafuse.core.context import path_is_listed
+    from deltafuse.core.evidence import _task_allowed_paths
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.product_layout import product_layout
+
+    change_dir = Path(change_dir)
+    root = Path(product_root) if product_root is not None else find_repo_root(change_dir)
+    before = gate_code(change_dir)
+    if before is None:
+        return [f"{task} keeps the behaviour, and the `decomposed` gate that holds the code before it is not recorded"]
+    layout = product_layout(root)
+    allowed = _task_allowed_paths(change_dir, task)
+    changed = changed_since(before, code_now(root, change_dir))
+    errors: list[str] = []
+    if not [rel for rel in changed if path_is_listed(rel, allowed) and not layout.is_test(rel)]:
+        errors.append(f"{task} changed no product file of its allowed_paths since the `decomposed` gate: a task that "
+                      "keeps the behaviour still changes the product (a refactoring, a dependency)")
+    return errors + [f"{task}: {e}" for e in kept_tests_errors(change_dir, root)]
 
 
 __all__ = [
@@ -820,4 +846,5 @@ __all__ = [
     "jvm_target", "tests_arguments", "fill", "report_options", "report_dirs", "clear_reports", "run", "run_check",
     "split_command", "missing_message", "declared_test_files", "file_targets", "id_targets", "in_files",
     "timeout_for", "timeout_message", "baseline_record", "lagging_reds", "gate_code", "tree_code", "changed_since", "code_now",
+    "kept_tests_errors", "preserves_errors", "red_test_files",
 ]

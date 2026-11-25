@@ -401,6 +401,9 @@ def _task_state(ctx: Ctx, task: str) -> str:
     red = ctx.record("red", task)
     if task in ctx.state.blocked:
         return "blocked"
+    if is_preserves(ctx, task):
+        # 3.4 П4: no Red, no Green - implemented once the product changed and the tests stand.
+        return "pending" if _preserves_errors(ctx, task) else "implemented"
     if _implemented(ctx, task):
         return "implemented"
     if red is not None and not _red_errors(ctx, task):
@@ -413,6 +416,18 @@ def _implemented(ctx: Ctx, task: str) -> bool:
     broke (owner's decision 5)."""
     record = ctx.record("green", task)
     return record is not None and record.get("schema_version") == 4 and record.get("result") == "passed"
+
+
+def is_preserves(ctx: Ctx, task: str) -> bool:
+    """The task keeps the behaviour (`requirement_delta: preserves`, 3.4 П4): no Red, no Green."""
+    meta = (ctx.tasks.get(task) or (None, {}))[1]
+    return str(meta.get("requirement_delta") or "").strip().lower() == "preserves"
+
+
+def _preserves_errors(ctx: Ctx, task: str) -> list[str]:
+    from deltafuse.core.test_runs import preserves_errors
+
+    return ctx.cached(f"preserves:{task}", lambda: preserves_errors(ctx.path, task, ctx.root))
 
 
 def _red_errors(ctx: Ctx, task: str) -> list[str]:
@@ -479,14 +494,18 @@ def _suite_outcome(ctx: Ctx, *, role: str, instruction: str) -> tuple[Any, Outco
     from deltafuse.core import test_runs
 
     templates = _runner(ctx)
-    record = test_runs.suite_record(ctx.path, ctx.root, templates)
+    # 3.4 П4: the baseline runs on the tree with the write set `decomposed` records, so its key is the gate's
+    # manifest - the "before" of a `preserves` task, and no second run on the same tree after the gate.
+    write_set = write_set_now(ctx) if role == "baseline" else None
+    record = test_runs.suite_record(ctx.path, ctx.root, templates,
+                                    test_runs.current_code_digest(ctx.root, ctx.path, write_set=write_set))
     if record is not None:
         return record, None
     path, root = ctx.path, ctx.root
     return None, Outcome(
         "missing", instruction, do=[_done(ctx)],
         run=test_runs.run_description(root, path, templates, baseline=role == "baseline"),
-        act=lambda: test_runs.run_suite(path, root, templates, role=role, held=True),
+        act=lambda: test_runs.run_suite(path, root, templates, role=role, held=True, write_set=write_set),
     )
 
 
@@ -1020,7 +1039,8 @@ def plan_rejection_note(ctx: Ctx) -> str:
 
 def _decomposed_baseline(ctx: Ctx) -> Outcome | None:
     """3.4 П3 section 6: the whole suite on the tree Decompose leaves, before any test of the Change - the
-    "before" of a `preserves` task, the Change's timeouts, and a suite red before the Change stops it."""
+    "before" of a `preserves` task (its manifest is the gate's, 3.4 П4), the Change's timeouts, and a suite red
+    before the Change stops it."""
     from deltafuse.core.test_runs import suite_failures
 
     if ctx.route != "code" or _runner(ctx) is None:
@@ -1118,7 +1138,7 @@ def _select_run(ctx: Ctx, phase: str, tid: str) -> dict[str, Any] | None:
 
 def _declared_red(ctx: Ctx) -> Outcome | None:
     for tid in ctx.tasks:
-        if ctx.task_state(tid) in ("cancelled", "superseded", "blocked"):
+        if ctx.task_state(tid) in ("cancelled", "superseded", "blocked") or is_preserves(ctx, tid):
             continue
         do = [_evidence(ctx, "red", tid), _done(ctx)]
         if ctx.record("red", tid) is None:
@@ -1135,7 +1155,9 @@ def _declared_red(ctx: Ctx) -> Outcome | None:
 
 
 def _implement_tasks(ctx: Ctx) -> list[str]:
-    return [tid for tid in ctx.tasks if ctx.task_state(tid) not in ("cancelled", "superseded", "blocked")]
+    """The tasks Implement turns green: neither closed nor blocked, and not `preserves` (no Red, 3.4 П4)."""
+    return [tid for tid in ctx.tasks
+            if ctx.task_state(tid) not in ("cancelled", "superseded", "blocked") and not is_preserves(ctx, tid)]
 
 
 def _implement_do(ctx: Ctx, tid: str) -> list[str]:
@@ -1162,6 +1184,29 @@ def _implemented_green(ctx: Ctx) -> Outcome | None:
         if found:
             return errors_of(found, instruction, unit=tid, do=_implement_do(ctx, tid), task_path=ctx.task_rel(tid),
                              run=_select_run(ctx, "green", tid))
+    return None
+
+
+def _implemented_preserves(ctx: Ctx) -> Outcome | None:
+    """3.4 П4 (section 2.4): a task with `requirement_delta: preserves` changed the product under its allowed_paths
+    since the `decomposed` gate's manifest, and the tests the Change found stand (`kept_tests_errors`). Its
+    "before" is `decomposed.baseline`, its "after" `implemented.suite` - the whole suite, run by `done`."""
+    from deltafuse.core.test_runs import run_description
+
+    for tid, (_, meta) in ctx.tasks.items():
+        if meta.get("requirement_delta") != "preserves" or ctx.task_state(tid) in ("cancelled", "blocked"):
+            continue
+        found = _preserves_errors(ctx, tid)
+        if not found:
+            continue
+        instruction = (f"Implement {tid}: change the product under its allowed_paths, keep every test as it is; "
+                       "`done` runs the whole suite")
+        templates = _runner(ctx)
+        run = run_description(ctx.root, ctx.path, templates) if templates is not None and ctx.route == "code" else None
+        wrong = [e for e in found if "changed no product file" not in e]
+        if wrong:
+            return errors_of(found, instruction, unit=tid, do=[_done(ctx)], task_path=ctx.task_rel(tid), run=run)
+        return missing(instruction, unit=tid, do=[_done(ctx)], task_path=ctx.task_rel(tid), run=run)
     return None
 
 
@@ -1393,7 +1438,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
     ) + _leash_requirements("declared"),
     "implemented": (
         _r("implemented.green", "implemented", "worker", "task", "an authentic Green per task", _implemented_green),
-
+        _r("implemented.preserves", "implemented", "worker", "task", "a `preserves` task changed the product, the "
+           "tests stand", _implemented_preserves),
         _r("implemented.spec", "implemented", "worker", None, "the accepted specification stands",
            _spec_requirement("implemented")),
         _r("implemented.suite", "implemented", "core", None,

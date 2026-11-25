@@ -587,7 +587,13 @@ def task_evidence_summary(change_path: Path, repo_root: Path) -> dict[str, dict[
             f"{red.get('result')} ({red.get('red') or '-'}), {len(_record_tests(red, 'failed'))} failing test(s)"
             if red else "none"
         )
-        if row["status"] in ("cancelled", "superseded"):
+        if meta.get("requirement_delta") == "preserves":
+            # 3.4 П4: no Red, no Green - the whole suite before (`decomposed.baseline`) and after.
+            row["red"] = row["green"] = "not owed (preserves)"
+            key = f"; record evidence/suite/{test_runs.suite_key(suite['tree']['code'])}.yaml" if suite else ""
+            row["suite"] = (suite_says + key) if code_route else "not owed (route has no suite)"
+            problems += test_runs.preserves_errors(change_path, tid, repo_root)
+        elif row["status"] in ("cancelled", "superseded"):
             row["green"] = row["suite"] = f"not owed ({row['status']})"
         else:
             green = _load_record(green_file)

@@ -151,38 +151,29 @@ def test_next_shows_the_run_the_core_will_make(tmp_path: Path, repo_root: Path):
 # --- preserves (section 7) -----------------------------------------------------------------------
 
 
-def test_preserves_holds_on_four_conditions(tmp_path: Path, repo_root: Path):
+def test_preserves_holds_on_the_gate_manifest(tmp_path: Path, repo_root: Path):
+    """3.4 П4 (section 2.4): the "before" is the `decomposed` gate's manifest; the product changed under the
+    task's paths and the tests the Change found stand (`kept_tests_errors`). The suite before and after is
+    `decomposed.baseline` and `implemented.suite`, not read here."""
+    from tests.fixtures.change_builder import write_v4
+
     write(tmp_path / "src" / "calc.py", "def add(a, b):\n    return a + b\n")
     write(tmp_path / "tests" / "test_other.py", "def test_other():\n    assert True\n")
     write(tmp_path / "tests" / "test_calc.py", "import calc\n\ndef test_adds():\n    assert calc.add(2, 3) == 5\n")
     builder = python_product(tmp_path, repo_root)
     change = builder.change_dir
-    assert any("baseline" in e for e in test_runs.preserves_errors(change, "TASK-001"))
-    _baseline(change)
     found = test_runs.preserves_errors(change, "TASK-001")
-    assert any("changed no product file" in e for e in found)
-    assert any("no suite run on the current code" in e for e in found) is False  # the baseline is the current tree
+    assert len(found) == 1 and "changed no product file" in found[0], found
     write(tmp_path / "src" / "calc.py", "def add(a, b):\n    return sum((a, b))\n")  # a refactoring
-    assert any("no suite run" in e for e in test_runs.preserves_errors(change, "TASK-001"))
-    assert run_evidence(change, phase="suite").authentic
     assert test_runs.preserves_errors(change, "TASK-001") == []
     write(tmp_path / "tests" / "test_calc.py", "import calc\n\ndef test_adds():\n    assert calc.add(2, 3) > 0\n")
-    assert run_evidence(change, phase="suite").authentic
-    found = test_runs.preserves_errors(change, "TASK-001")
-    assert any("tests/test_calc.py (changed)" in e for e in found)
+    assert any("tests/test_calc.py (changed)" in e for e in test_runs.preserves_errors(change, "TASK-001"))
     (tmp_path / "tests" / "test_calc.py").unlink()
-    assert run_evidence(change, phase="suite").authentic
     assert any("tests/test_calc.py (deleted)" in e for e in test_runs.preserves_errors(change, "TASK-001"))
-
-
-def test_preserves_needs_the_suite_green(tmp_path: Path, repo_root: Path):
-    write(tmp_path / "src" / "calc.py", "def add(a, b):\n    return a + b\n")
-    write(tmp_path / "tests" / "test_calc.py", "import calc\n\ndef test_adds():\n    assert calc.add(2, 3) == 5\n")
-    builder = python_product(tmp_path, repo_root)
-    _baseline(builder.change_dir)
-    write(tmp_path / "src" / "calc.py", "def add(a, b):\n    return a * b\n")
-    assert not run_evidence(builder.change_dir, phase="suite").authentic
-    assert any("not green" in e for e in test_runs.preserves_errors(builder.change_dir, "TASK-001"))
+    # A test file a Red record of this Change froze is that task's, not one the Change found (owner's decision 6).
+    write_v4(change, "red", "TASK-002", {"result": "expected-failure", "red": "authentic",
+                                         "test_files": ["tests/test_calc.py"], "changed_paths": []})
+    assert test_runs.kept_tests_errors(change) == []
 
 
 def test_pytest_tests_helper_is_the_kits():

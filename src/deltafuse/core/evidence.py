@@ -426,6 +426,23 @@ def sibling_red_tests(change_path: Path, task: str) -> dict[str, str]:
     return taken
 
 
+def _refuse_for_a_preserves_task(change_path: Path, task: str, phase: str) -> None:
+    """3.4 П4: a task that keeps the behaviour has no Red and no Green - the whole suite before and after."""
+    from deltafuse.core.frontmatter import parse_frontmatter
+    from deltafuse.core.transitions import _artifact_file
+
+    try:
+        task_file, task_id = _artifact_file(change_path / "tasks", task, "task")
+        meta, _ = parse_frontmatter(task_file.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - an unknown task is refused where it always was
+        return
+    if isinstance(meta, dict) and meta.get("requirement_delta") == "preserves":
+        raise EvidenceRunError(
+            f"{task_id} keeps the behaviour (`requirement_delta: preserves`): it has no {phase.capitalize()} - change "
+            "the product under its allowed_paths, keep every test as it is, and `deltafuse done` runs the whole "
+            "suite. Nothing was run or recorded")
+
+
 def _refuse_green_for_a_closed_task(change_path: Path, task: str) -> None:
     """A superseded or cancelled task has no Green: it is not implemented.
 
@@ -518,6 +535,8 @@ def _run_core_evidence(change_dir: Path | str, *, phase: str, task: str | None) 
         raise EvidenceRunError(f"Evidence phase '{phase}' requires task ID (e.g. TASK-001)")
     repo_root = find_repo_root(change_path)
     route, route_errs = load_change_route(change_path)
+    if phase in ("red", "green"):
+        _refuse_for_a_preserves_task(change_path, str(task), phase)
     if phase == "red":
         _refuse_red_after_declare(change_path, str(task))
         _refuse_red_over_a_siblings_oracle(change_path, str(task), repo_root)

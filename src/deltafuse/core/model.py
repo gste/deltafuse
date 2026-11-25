@@ -324,7 +324,7 @@ TASK = Kind(
           "changes: it delivers a requirement this Change adds or modifies (Red, then Green); none: the requirement "
           "stands - its Red fails before the fix, or already passes and guards it; preserves: the behaviour stays, "
           "the product changes (a refactoring, a dependency) - no new test, the whole suite before and after",
-          readers=("core/gates.py:_declared_contradiction",)),
+          readers=("core/gates.py:_declared_contradiction", "core/gates.py:_implemented_preserves")),
         F("spec_refs", ListOf(Text(), min=1), "the requirements it delivers: <spec file>#<anchor>",
           readers=("core/context.py:validate_task_context_budget",)),
         F("allowed_paths", _STRINGS, "every file it may write: code and its tests",
