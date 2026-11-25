@@ -54,10 +54,11 @@ def _spec(tmp_path: Path) -> Path:
     return tmp_path / "docs" / "spec" / "core.md"
 
 
-def test_the_intake_gate_records_the_sections_and_the_difference_is_computed(tmp_path: Path, repo_root: Path):
+def test_the_first_write_record_holds_the_sections_and_the_difference_is_computed(tmp_path: Path, repo_root: Path):
     builder = _analyzed(tmp_path, repo_root)
-    intake = gates.fold(builder.change_dir).held["intake"]
-    assert isinstance(intake["tree"].get("anchors"), str), intake["tree"]
+    opened = spec_acceptance.base_record(builder.change_dir)
+    assert opened is not None and opened["seq"] == 1 and isinstance(opened["tree"].get("anchors"), str), opened
+    assert "anchors" not in gates.fold(builder.change_dir).held["intake"]["tree"]  # 3.4 П4: the base is `new`'s
     assert spec_acceptance.difference(builder.change_dir) == {}
 
     spec = _spec(tmp_path)

@@ -91,7 +91,7 @@ def test_a_bugfix_that_adds_a_requirement_does_not_skip_specify(tmp_path: Path, 
     _tasks_without_advance(builder)
 
     errors = check_gate(builder.change_dir, "decomposed")
-    assert any("docs/spec/** changed since this Change's Intake" in e and "docs/spec/core.md#REQ-02 (added)" in e for e in errors), errors
+    assert any("docs/spec/** changed since this Change was opened" in e and "docs/spec/core.md#REQ-02 (added)" in e for e in errors), errors
     after = next_payload(tmp_path)[0]
     assert after["step"] == "specify" and after["requirement"]["id"] == "specified.slice"  # Specify is needed
     data, _ = done(builder.change_dir)
@@ -125,7 +125,7 @@ def test_a_specification_edit_after_decompose_stops_every_later_gate(tmp_path: P
     spec.write_text(spec.read_text(encoding="utf-8") + NEW_REQUIREMENT, encoding="utf-8")
     for gate in ("declared", "implemented", "converged"):
         errors = check_gate(builder.change_dir, gate)
-        assert any("docs/spec/** changed since this Change's Intake" in e for e in errors), (gate, errors)
+        assert any("docs/spec/** changed since this Change was opened" in e for e in errors), (gate, errors)
 
     # A checkout that only changed line endings did not change the specification.
     spec.write_bytes(original.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))

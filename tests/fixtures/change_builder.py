@@ -140,10 +140,6 @@ class MockChangeBuilder:
             copies = record_declaring_snapshot(self.root_dir, self.change_dir)
             act["copied"] = declaring_paths(self.change_dir)
         tree = manifest.record_tree(self.root_dir, self.change_dir, write_set=act.get("write_set"))
-        if gate == "intake":
-            from deltafuse.core.spec_acceptance import ANCHORS, record_anchors
-
-            tree[ANCHORS] = record_anchors(self.root_dir, self.change_dir)  # 3.4 П10: the difference's base
         append(self.change_dir, change=self.change_id, kind="gate", act=act, paths=copies, tree=tree)
 
     def _held(self, gate: str) -> bool:
@@ -598,8 +594,15 @@ def record(
     by: str = "worker",
     human_check: str = "none",
 ) -> dict[str, Any]:
-    """Append one record to a Change's own journal as the Core does (core/receipts.py, 3.4 П1)."""
-    from deltafuse.core.receipts import append
+    """Append one record to a Change's own journal as the Core does (core/receipts.py, 3.4 П1). The first
+    `write` record of a Change holds the sections of the specification its difference is taken against, as
+    `deltafuse new`'s does (3.4 П4)."""
+    from deltafuse.core.receipts import append, records
 
+    if kind == "write" and tree is None and not records(change_dir):
+        from deltafuse.core.fsm import find_repo_root
+        from deltafuse.core.spec_acceptance import ANCHORS, record_anchors
+
+        tree = {ANCHORS: record_anchors(find_repo_root(Path(change_dir)), change_dir)}
     return append(change_dir, change=change, kind=kind, act=act, paths=paths, tree=tree, by=by,
                   human_check=human_check)

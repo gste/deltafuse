@@ -97,20 +97,23 @@ def live_task_meta(change_dir: Path | str) -> dict[str, dict[str, Any]]:
 
 
 def _spec_files(change_dir: Path, held: dict[str, dict[str, Any]]) -> list[str]:
+    """The specification files Specify changed (the `spec` manifests of `intake` and `specified`), and those of
+    the Change's difference - taken from `new` (3.4 П4), so an edit made during Intake is the Change's too."""
     from deltafuse.core import manifest
+    from deltafuse.core.spec_acceptance import difference
 
     specified = held.get("specified")
     if specified is None or (specified.get("act") or {}).get("skipped"):
         return []
+    out = {ref.split("#", 1)[0] for ref in difference(change_dir) or {}}
     then = ((held.get("intake") or {}).get("tree") or {}).get("spec")
     now = (specified.get("tree") or {}).get("spec")
-    if not now or then == now:
-        return []
-    before = manifest.load(change_dir, then) if then else {}
-    after = manifest.load(change_dir, now)
-    if after is None:
-        return []
-    return sorted(manifest.diff(before or {}, after))
+    if now and then != now:
+        before = manifest.load(change_dir, then) if then else {}
+        after = manifest.load(change_dir, now)
+        if after is not None:
+            out.update(manifest.diff(before or {}, after))
+    return sorted(out)
 
 
 def compute(change_dir: Path | str, *, held: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:

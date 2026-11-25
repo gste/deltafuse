@@ -56,7 +56,6 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | id | owner | unit | fact |
 |---|---|---|---|
 | `intake.request` | worker | - | request.md holds claims |
-| `intake.spec_clean` | worker | - | a bugfix starts on a committed specification |
 | `intake.done` | worker | - | `done` of Intake (bit) |
 | `intake.phase` | worker | - | the intake step changed only what it writes |
 | `intake.scope` | worker | - | every changed path is in a write set of this diff, or allowed |

@@ -375,9 +375,9 @@ def _validate_specified_live_spec(
 
     if diff is None:
         errors.append(
-            "Gate specified: the Core has no record of the specification's sections at this Change's "
-            "Intake (its `intake` gate is not recorded yet, or a Core before 3.4 recorded it), so it cannot "
-            "compute what the Change specifies; a Change opened before 3.4 is closed and opened again"
+            "Gate specified: the Core has no record of the specification's sections this Change was "
+            "opened on (`deltafuse new` writes them; a Change an earlier Core opened has none), so it cannot "
+            "compute what the Change specifies; such a Change is closed and opened again"
         )
         return errors
     allowed = allowed_live_spec_files(change_path, repo_root)
@@ -769,37 +769,6 @@ _PROPOSE = (
 )
 
 
-def _bugfix_intake_spec_errors(repo_root: Path) -> list[str]:
-    """A bugfix is opened on the specification as committed (FL-1, re-probe 2026-11-17).
-
-    The intake receipt records `docs/spec/**` as the tree a Change that skips Specify must leave
-    untouched. Intake is a Worker step: a requirement written into the specification before
-    Intake closed became part of that record, and the Change converged with no Human
-    Gate. Where git can tell, an uncommitted specification change stops the intake of a bugfix.
-    """
-    import subprocess
-
-    try:
-        proc = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=all", "--", "docs/spec"],
-            cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-        )
-    except OSError:
-        return []
-    if proc.returncode != 0:
-        return []  # no git: nothing to compare with
-    dirty = sorted({line[3:].strip().strip('"') for line in proc.stdout.splitlines() if line.strip()})
-    if not dirty:
-        return []
-    more = f" and {len(dirty) - 5} more" if len(dirty) > 5 else ""
-    return [
-        f"Gate intake: docs/spec/** has uncommitted changes - {', '.join(dirty[:5])}{more} - and this "
-        "Change is a bugfix, which changes no specification and skips its Human Gate. Revert them, "
-        "or have the human commit them if they are not this Change's; a Change that changes the "
-        "specification is opened with another intent (`deltafuse new <product-root> <CHG-NNN> --intent feature`)"
-    ]
-
-
 def _unaccepted_spec_tree_errors(
     gate: str, diff: dict[str, str] | None, repo_root: Path, change_path: Path, *, has_delta: bool = True
 ) -> list[str]:
@@ -814,8 +783,8 @@ def _unaccepted_spec_tree_errors(
 
     if diff is None:
         return [
-            f"Gate {gate}: the Core has no record of docs/spec/** at this Change's Intake (its first "
-            "gate was not recorded by `deltafuse done`), so it cannot show the specification "
+            f"Gate {gate}: the Core has no record of docs/spec/** as this Change was opened on (`deltafuse "
+            "new` writes it), so it cannot show the specification "
             f"is unchanged; this Change goes through the specification Human Gate: {_PROPOSE}"
         ]
     if not diff:
@@ -823,7 +792,7 @@ def _unaccepted_spec_tree_errors(
     changed = described(change_path, diff, repo_root)
     more = f" and {len(changed) - 5} more" if len(changed) > 5 else ""
     head = (
-        f"Gate {gate}: docs/spec/** changed since this Change's Intake - {', '.join(changed[:5])}{more} - "
+        f"Gate {gate}: docs/spec/** changed since this Change was opened - {', '.join(changed[:5])}{more} - "
         "and no human accepted it. A Change skips Specify only with the specification untouched: "
     )
     if not has_delta and gate != "decomposed":

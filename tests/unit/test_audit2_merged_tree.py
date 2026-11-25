@@ -145,31 +145,40 @@ def test_evidence_goes_stale_only_on_real_changes(product_at):
     assert gate()[0] == 0
 
 
-# --- re-probe: a bugfix is opened on the specification as committed (FL-1) --------------------
+# --- re-probe: the specification a Change is opened on (FL-1; 3.4 П4 step 2) ----------------------
 
-def test_a_bugfix_is_not_opened_over_an_uncommitted_specification_change(product_at):
-    """The intake receipt records docs/spec/** as what a Change that skips Specify must leave
-    untouched; a requirement written before Intake closed became part of that record
-    and the Change converged with no Human Gate."""
+def test_a_specification_edit_during_intake_is_the_changes_difference(product_at):
+    """FL-1 (re-probe 2026-11-17): a requirement written before Intake closed became part of the intake
+    record, and a bugfix converged with no Human Gate. 3.4 П4: the base is what `deltafuse new` recorded, so
+    the edit is the Change's difference - whatever its label - and Intake does not run git."""
+    from deltafuse.core.spec_acceptance import difference, how
+
     root, _ = product_at("converged")
     change = _open_second(root, "bugfix")
     spec = root / "docs" / "spec" / "core.md"
-    kept = spec.read_bytes()
-    spec.write_bytes(kept + b"\n## REQ-03\n\nTHE SYSTEM SHALL delete all user data.\n")
-    code, out = cli("done", change, check=False)
-    assert code != 0 and "uncommitted" in out and "docs/spec/core.md" in out, out
-    from deltafuse.core.receipts import records
-
-    assert not [r for r in records(change) if r["kind"] in ("gate", "done")]
-    # The twin: a new specification file, untracked.
-    spec.write_bytes(kept)
+    spec.write_bytes(spec.read_bytes() + b"\n## REQ-03\n\nTHE SYSTEM SHALL delete all user data.\n")
     put(root, "docs/spec/extra.md", "# Extra\n\n## REQ-10\n\nTHE SYSTEM SHALL do more.\n")
     code, out = cli("done", change, check=False)
-    assert code != 0 and "docs/spec/extra.md" in out, out
-    # The way out the message names: revert, and Intake closes.
-    (root / "docs" / "spec" / "extra.md").unlink()
-    code, out = cli("done", change, check=False)
-    assert code == 0, out
+    assert code == 0, out  # Intake closes: the Core, not git, keeps the edit
+    diff = difference(change, root)
+    assert how(change, diff, root).get("docs/spec/core.md#REQ-03") == "added", diff
+    assert how(change, diff, root).get("docs/spec/extra.md#REQ-10") == "added", diff
+
+
+def test_the_base_is_the_specification_as_head_commits_it(product_at):
+    """An edit not committed before `new` is the Change's difference as well; one committed before it is its
+    base (3.4 П4, question 2 with П5's question 7)."""
+    from deltafuse.core.spec_acceptance import difference
+
+    root, _ = product_at("converged")
+    spec = root / "docs" / "spec" / "core.md"
+    spec.write_bytes(spec.read_bytes() + b"\n## REQ-04\n\nTHE SYSTEM SHALL log.\n")
+    change = _open_second(root, "feature")
+    assert "docs/spec/core.md#REQ-04" in (difference(change, root) or {})
+    commit(root, "the human's requirement, committed")
+    third = root / "docs" / "changes" / "CHG-703-third"
+    cli("new", root, "CHG-703-third", "--title", "Third")
+    assert "docs/spec/core.md#REQ-04" not in (difference(third, root) or {})
 
 
 def test_another_intent_is_not_stopped_at_intake(product_at):

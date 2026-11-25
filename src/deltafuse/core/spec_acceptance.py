@@ -1,4 +1,4 @@
-"""What the Core itself knows about a Change's specification: its sections at Intake, the difference since,
+"""What the Core itself knows about a Change's specification: its sections at `new`, the difference since,
 the text accepted.
 
 Audit 2026-11 (FL-1, FL-13). Two gates rested on labels the Worker writes: "the specification
@@ -10,13 +10,17 @@ Human Gate; an accepted requirement was rewritten in Decompose and converged as 
 3.4 П10 (section 2.4, owner's decision 2): the difference a Change makes to the specification is
 computed, not listed by the Worker.
 
-- The `intake` gate record carries an `anchors` section in its manifest tree: `{<file>#<anchor>:
-  sha256 of the section's text}` over `docs/spec/**` (the catalogue left out), and for each file one
-  more entry keyed by the file's path - the text no anchored section holds (a file without anchors is
-  that one entry, its whole text).
-- The difference is the sections now against that base: `added` (not there at Intake), `removed`
+- `deltafuse new` writes the base: its `write` record (the one that vouches for the scaffold) carries an
+  `anchors` section in its manifest tree: `{<file>#<anchor>: sha256 of the section's text}` over
+  `docs/spec/**` (the catalogue left out), and for each file one more entry keyed by the file's path -
+  the text no anchored section holds (a file without anchors is that one entry, its whole text). The
+  text is the product's `HEAD` (`git show HEAD:<path>`); without git, or for a file `HEAD` does not
+  hold, the disk's (3.4 П4, question 2 with П5's question 7): an edit of the specification after
+  `new`, committed or not, and one not committed before it are the Change's difference; one committed
+  before `new` is its base.
+- The difference is the sections now against that base: `added` (not there at `new`), `removed`
   (gone), `modified` (another digest). The human's allowance (`decide --allow`, 3.4 П2) that names a
-  specification file after Intake carries that file's sections as they were then, and they are the
+  specification file after `new` carries that file's sections as they were then, and they are the
   file's base from that moment: the human's edit is not the Change's. A section whose text another
   Change's standing accepted specification records (`act.delta`) is that Change's, not this one's
   (two Changes merged into one tree).
@@ -39,7 +43,7 @@ SPEC_ROOT = "docs/spec"
 CATALOG = "docs/spec/_capabilities.yaml"
 MISSING = "missing"
 REMOVED = "removed"
-ANCHORS = "anchors"  # the section of a gate record's tree
+ANCHORS = "anchors"  # the section of the `new` record's tree
 
 _HEADING = re.compile(r"^(#{1,6})[ \t]+\S")
 _FENCE = re.compile(r"^[ \t]*(```|~~~)")
@@ -169,38 +173,98 @@ def of_file(sections: dict[str, str], rel: str) -> dict[str, str]:
     return {ref: d for ref, d in sections.items() if ref == rel or ref.startswith(rel + "#")}
 
 
+def _head_blobs(product_root: Path) -> dict[str, bytes]:
+    """`{<rel>: bytes}` of every specification file the product's `HEAD` holds; empty without git or a commit."""
+    import subprocess
+
+    def git(*args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess | None:
+        try:
+            done = subprocess.run(["git", *args], cwd=product_root, input=stdin, capture_output=True, check=False)
+        except OSError:
+            return None
+        return done if done.returncode == 0 else None
+
+    listed = git("ls-tree", "-r", "-z", "--name-only", "HEAD", "--", SPEC_ROOT)
+    names = [n for n in (listed.stdout.decode("utf-8", "replace").split("\0") if listed else []) if is_anchor_file(n)]
+    prefix = git("rev-parse", "--show-prefix") if names else None
+    if prefix is None:
+        return {}
+    where = prefix.stdout.decode("utf-8", "replace").strip()
+    batch = git("cat-file", "--batch", stdin="".join(f"HEAD:{where}{n}\n" for n in names).encode("utf-8"))
+    if batch is None:
+        return {}
+    out: dict[str, bytes] = {}
+    data, at = batch.stdout, 0
+    for name in names:
+        end = data.find(b"\n", at)
+        if end < 0:
+            break
+        head = data[at:end].split()
+        if len(head) != 3 or head[1] != b"blob":
+            at = end + 1  # `<object> missing`
+            continue
+        size = int(head[2])
+        out[name] = data[end + 1:end + 1 + size]
+        at = end + 1 + size + 1
+    return out
+
+
+def committed_sections(product_root: Path | str) -> dict[str, str]:
+    """The sections of the specification as the product's `HEAD` holds them; a file `HEAD` does not hold,
+    or every file without git, as the disk holds it (the base `deltafuse new` records)."""
+    from deltafuse.core.product_layout import product_layout
+
+    root = Path(product_root)
+    layout = product_layout(root)
+    head = {rel: data for rel, data in _head_blobs(root).items() if not layout.is_excluded(rel)}
+    out: dict[str, str] = {}
+    for rel in sorted(set(anchor_files(root)) | set(head)):
+        data = head.get(rel)
+        if data is None:
+            try:
+                data = (root / rel).read_bytes()
+            except OSError:
+                continue
+        out.update(file_sections(rel, data))
+    return out
+
+
 def record_anchors(product_root: Path | str, change_dir: Path | str) -> str:
-    """Store the sections now as a manifest of the Change (`manifests/`); its digest goes into the
-    `intake` gate record's tree as `anchors`."""
+    """Store the base sections as a manifest of the Change (`manifests/`); its digest goes into the tree
+    of the `write` record `deltafuse new` appends, as `anchors`."""
     from deltafuse.core import manifest
 
-    return manifest.store(change_dir, sections_now(product_root))
+    return manifest.store(change_dir, committed_sections(product_root))
 
 
 # --- the difference -----------------------------------------------------------------------------
 
 
-def _intake_record(change_dir: Path) -> dict[str, Any] | None:
-    from deltafuse.core.gates import fold
+def base_record(change_dir: Path | str) -> dict[str, Any] | None:
+    """The record the Change's difference is taken from: the first `write` record whose tree holds
+    `anchors` - `deltafuse new`'s. None for a Change an earlier Core opened (its `intake` gate held them)."""
+    from deltafuse.core import receipts
 
-    return fold(change_dir).held.get("intake")
+    for row in receipts.records(change_dir):
+        if row.get("kind") == "write" and isinstance((row.get("tree") or {}).get(ANCHORS), str):
+            return row
+    return None
 
 
 def base_sections(change_dir: Path | str, product_root: Path | str) -> dict[str, str] | None:
-    """The sections the Change's difference is taken against: those its `intake` gate recorded, with
-    each specification file a later allowance of the human names taken as the allowance recorded it.
-    None when the intake record holds no `anchors` (not recorded, or by a Core before 3.4 П10)."""
+    """The sections the Change's difference is taken against: those `deltafuse new` recorded, with each
+    specification file a later allowance of the human names taken as the allowance recorded it. None
+    when no record of the Change holds them."""
     from deltafuse.core import manifest, receipts
 
     change_dir = Path(change_dir)
-    intake = _intake_record(change_dir)
-    digest = ((intake or {}).get("tree") or {}).get(ANCHORS)
-    if not isinstance(digest, str):
+    opened = base_record(change_dir)
+    if opened is None:
         return None
-    base = manifest.load(change_dir, digest)
+    base = manifest.load(change_dir, opened["tree"][ANCHORS])
     if base is None:
         return None
-    since = str(intake.get("ts") or "")
+    since = str(opened.get("ts") or "")
     for row in receipts.product_records(product_root):
         if row.get("kind") != "allow" or str(row.get("ts") or "") < since:
             continue

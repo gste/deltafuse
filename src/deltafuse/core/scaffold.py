@@ -106,13 +106,17 @@ def scaffold_change(
     atomic_create(change_dir / "request.md", req_str.encode("utf-8"))
     # 3.4 П10: the request is a Worker kind; the Core vouches for the empty one it scaffolds, as the
     # Writer vouches for every later write (one `write` record naming the files).
+    # 3.4 П4 (question 2): the same record holds the sections of the specification the Change's difference
+    # is taken against - as `HEAD` commits them (core/spec_acceptance.py).
     from deltafuse.core import receipts
+    from deltafuse.core.spec_acceptance import ANCHORS, record_anchors
 
     receipts.append(
         change_dir, change=change_id, kind="write", by="worker",
         act={"artifact": "request", "id": "request", "operation": "create", "fields": []},
         paths={receipts.rel_to(root, change_dir / name): receipts.file_digest(change_dir / name)
                for name in ("change.yaml", "request.md")},
+        tree={ANCHORS: record_anchors(root, change_dir)},
     )
     return change_dir
 

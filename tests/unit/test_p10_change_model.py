@@ -24,10 +24,12 @@ from tests.fixtures.lifecycle_driver import Driver, Plan, product
 CHANGE = "CHG-001-p10"
 
 
-def fresh(tmp_path: Path, name: str = "p") -> Driver:
+def fresh(tmp_path: Path, name: str = "p", setup=None) -> Driver:
     root = tmp_path / name
     product(root)
     d = Driver(root, Plan(change=CHANGE))
+    if setup is not None:
+        setup(d)  # the product as the human has it before the Change is opened (3.4 П4: the base is `new`'s)
     code, out = d.cli("new", root, CHANGE, "--intent", "feature")
     assert code == 0, out
     d.commit("new")
@@ -150,8 +152,7 @@ def _two_capabilities(d: Driver) -> None:
 
 
 def test_the_ownership_refusal_is_not_bypassed_by_a_routing_rewrite(tmp_path: Path):
-    d = fresh(tmp_path)
-    _two_capabilities(d)
+    d = fresh(tmp_path, setup=_two_capabilities)
     intake(d, "adds", "also")
     analyze(d, {"CR-001": "system.core", "CR-002": "system.core"})
     spec = d.root / "docs" / "spec" / "core.md"
@@ -253,7 +254,7 @@ def test_a_task_that_changes_cites_a_requirement_the_change_adds(tmp_path: Path,
     with pytest.raises(Refused, match="requirement_delta"):
         write_artifact(builder.change_dir, "task", identity="TASK-001", fields={**task, "requirement_delta": "changes"})
     write_artifact(builder.change_dir, "task", identity="TASK-001", fields={**task, "requirement_delta": "none"})
-    # Step 8: the difference is the Core's - REQ-01's text changed since Intake recorded its sections.
+    # Step 8: the difference is the Core's - REQ-01's text changed since `new` recorded its sections.
     spec = tmp_path / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8").replace("Core requirement.", "Core requirement, now stricter."),
                     encoding="utf-8")

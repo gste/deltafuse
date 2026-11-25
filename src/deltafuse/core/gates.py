@@ -307,8 +307,8 @@ class Ctx:
 
     @property
     def difference(self) -> dict[str, str] | None:
-        """The Change's difference to the specification (3.4 П10, core/spec_acceptance.py); None when the
-        `intake` record holds no sections to take it against."""
+        """The Change's difference to the specification (3.4 П10, core/spec_acceptance.py); None when no
+        record of the Change holds the sections to take it against (`deltafuse new` writes them, 3.4 П4)."""
         from deltafuse.core.spec_acceptance import difference
 
         return self.cached("difference", lambda: difference(self.path, self.root))
@@ -686,15 +686,6 @@ def _intake_request(ctx: Ctx) -> Outcome | None:
         "the Core numbers them CR-001, CR-002, ... and writes request.md",
         do=[_write(ctx, "request"), _done(ctx)],
     )
-
-
-def _intake_spec_clean(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import _bugfix_intake_spec_errors
-
-    if ctx.intent != "bugfix":
-        return None
-    return errors_of(_bugfix_intake_spec_errors(ctx.root),
-                     "revert the uncommitted specification changes, or open the Change with another intent")
 
 
 def _intake_done(ctx: Ctx) -> Outcome | None:
@@ -1345,8 +1336,6 @@ PREFIX: tuple[Requirement, ...] = (
 TABLE: dict[str, tuple[Requirement, ...]] = {
     "intake": (
         _r("intake.request", "intake", "worker", None, "request.md holds claims", _intake_request),
-        _r("intake.spec_clean", "intake", "worker", None, "a bugfix starts on a committed specification",
-           _intake_spec_clean),
         _r("intake.done", "intake", "worker", None, "`done` of Intake", _intake_done, bit=True),
     ) + _leash_requirements("intake"),
     "analyzed": (
