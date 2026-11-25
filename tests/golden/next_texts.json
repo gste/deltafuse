@@ -10,7 +10,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -140,7 +140,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -304,7 +304,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  human   open.blocked (human) [TASK-001]: Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note",
+        "  human   open.issues (human) [TASK-001]: The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -349,7 +349,7 @@
         "  ok      declared.phase (worker)",
         "  ok      declared.scope (worker)",
         "gate implemented: ahead",
-        "  ok      implemented.green (worker)",
+        "  errors  implemented.green (worker) [TASK-001]: Gate implemented: green evidence 'TASK-001.yaml' did not pass the tests Red froze: ['tests.test_task-001::test_behaviour']. Make the product pass them - they ran on their own, so nothing else in a run helps them; Gate implemented: green evidence 'TASK-001.yaml': Green without a change of the product does not prove the implementation - no file of TASK-001's allowed_paths outside the tests differs from what Red found, so the tests passed because the environment or the test changed (B-5). Implement the behaviour in the task's product files, and record Green again",
         "  ok      implemented.preserves (worker)",
         "  ok      implemented.changed (worker)",
         "  ok      implemented.spec (worker)",
@@ -373,12 +373,17 @@
         "change: CHG-311 (docs/changes/CHG-311)",
         "gate: declared   step: declare",
         "skill: /declare (.agents/skills/declare/SKILL.md)",
-        "requirement: open.blocked (human) unit TASK-001",
-        "instruction: Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note",
+        "requirement: open.issues (human) unit TASK-001",
+        "instruction: The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass",
         "halt: blocked",
-        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note Show them as buttons in the chat; a click runs the command.",
-        "choice: Cancel TASK-001: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass Show them as buttons in the chat; a click runs the command.",
         "choice: Return TASK-001 to Declare: deltafuse return docs/changes/CHG-311 --to declare --task TASK-001 --note \"<why>\"",
+        "choice: Return TASK-001 to Implement: deltafuse return docs/changes/CHG-311 --to implement --task TASK-001 --note \"<why>\"",
+        "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-311 --to specify --note \"<why>\"",
+        "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-311 --to analyze --note \"<why>\"",
+        "choice: Cancel TASK-001: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
+        "choice: Dismiss the issue: deltafuse decide docs/changes/CHG-311 --dismiss 15 --note \"<why>\"",
+        "choice: Close as rejected: deltafuse decide docs/changes/CHG-311 --close --status rejected --note \"<why>\"",
         "choice: Stop and inspect"
       ]
     },
@@ -392,14 +397,39 @@
         "halt": {
           "choices": [
             {
+              "command": "deltafuse return docs/changes/CHG-311 --to declare --task TASK-001 --note \"<why>\"",
+              "id": "return-declare:TASK-001",
+              "label": "Return TASK-001 to Declare"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to implement --task TASK-001 --note \"<why>\"",
+              "id": "return-implement:TASK-001",
+              "label": "Return TASK-001 to Implement"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to specify --note \"<why>\"",
+              "id": "return-specify",
+              "label": "Return the Change to Specify"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to analyze --note \"<why>\"",
+              "id": "return-analyze",
+              "label": "Return the Change to Analyze"
+            },
+            {
               "command": "deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
               "id": "cancel:TASK-001",
               "label": "Cancel TASK-001"
             },
             {
-              "command": "deltafuse return docs/changes/CHG-311 --to declare --task TASK-001 --note \"<why>\"",
-              "id": "return-declare:TASK-001",
-              "label": "Return TASK-001 to Declare"
+              "command": "deltafuse decide docs/changes/CHG-311 --dismiss 15 --note \"<why>\"",
+              "id": "dismiss:15",
+              "label": "Dismiss the issue"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-311 --close --status rejected --note \"<why>\"",
+              "id": "close-rejected",
+              "label": "Close as rejected"
             },
             {
               "command": null,
@@ -409,13 +439,13 @@
           ],
           "human_check": "none",
           "kind": "blocked",
-          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note Show them as buttons in the chat; a click runs the command."
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass Show them as buttons in the chat; a click runs the command."
         },
-        "instruction": "Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or returns it to Declare with a note",
+        "instruction": "The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass",
         "path": "docs/changes/CHG-311",
         "read": [],
         "requirement": {
-          "id": "open.blocked",
+          "id": "open.issues",
           "owner": "human",
           "unit": "TASK-001"
         },
@@ -440,7 +470,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  human   open.decisions (human): Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status",
         "  ok      open.decisions_recorded (human)",
@@ -576,7 +606,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -704,7 +734,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -881,7 +911,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -1017,7 +1047,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -1160,7 +1190,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -1293,7 +1323,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -1429,7 +1459,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  errors  open.package (worker): docs/changes/CHG-304/spec-delta.md was written by hand (no record of the Core names it): rewrite it through the Artifact Writer with every field of the kind (`deltafuse artifact write --kind spec-delta --change docs/changes/CHG-304`), or the human allows the edit (`deltafuse decide <product-root> --allow docs/changes/CHG-304/spec-delta.md --note \"<why>\"`)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -1567,7 +1597,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -1748,7 +1778,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.blocked (human)",
+        "  ok      open.issues (human)",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",

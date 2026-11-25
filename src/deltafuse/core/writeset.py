@@ -295,7 +295,8 @@ def ownership_errors(change_dir: Path | str, write_set: dict[str, Any] | None = 
             f"allowed_paths '{entry}' reaches into the code of {', '.join(foreign)}, which this Change does not "
             f"route as its primary capability ({', '.join(sorted(primary)) or 'none'}); narrow the task's "
             "allowed_paths to the primary capability's code; when the Change really needs that code its "
-            "routing is wrong, and only the human sends it back (P5's `return --to analyze`)"
+            "routing is wrong: raise it with `deltafuse issue <change-dir> --note \"<why>\"`, and the human returns "
+            "the Change to Analyze"
         )
     return errors
 

@@ -19,7 +19,7 @@ from deltafuse.core.evidence import run_evidence
 from deltafuse.core.installer import install
 from deltafuse.core.writeset import unreachable_green_errors
 from deltafuse.core.protocol import done
-from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
+from tests.fixtures.change_builder import MockChangeBuilder, raise_issue, record_green_attempt
 
 
 def _task(change: Path, tid: str, delta: str, paths: list[str], deps: list[str] | None = None) -> None:
@@ -64,11 +64,11 @@ def test_blocked_is_refused_while_the_frozen_oracle_is_changed(tmp_path: Path, r
     builder._core_advance("declared")  # Implement: the oracle is frozen and consumed
     test_file.write_text("def test_feature():\n    assert 1 == 1\n", encoding="utf-8")
     record_green_attempt(builder.change_dir, "TASK-001")
-    data, code = done(builder.change_dir, blocked="the oracle cannot pass")
+    data, code = raise_issue(builder.change_dir, "the oracle cannot pass")
     assert code == 1 and data["recorded"] == []
     assert any("restore the tests as Red froze them" in e for e in data["errors"]), data["errors"]
 
     test_file.write_text("def test_feature():\n    assert 1 == 2\n", encoding="utf-8")
     record_green_attempt(builder.change_dir, "TASK-001")
-    data, code = done(builder.change_dir, blocked="the oracle cannot pass")
-    assert code == 0 and data["recorded"] == ["blocked TASK-001"]
+    data, code = raise_issue(builder.change_dir, "the oracle cannot pass")
+    assert code == 0 and data["recorded"] == ["issue TASK-001"]

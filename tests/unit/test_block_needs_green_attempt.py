@@ -1,8 +1,9 @@
-"""The Worker blocks a task only after a Green attempt against the oracle Red froze.
+"""In Implement the Worker raises an issue on a task only after a Green attempt against the oracle Red froze.
 
 ref-v338-a-M01 (2026-10-20): the reference, reading the history of a reopened task, blocked it
 "as a probe" before writing any code. The Core accepted it and the run halted for the human over an
-oracle nobody had tried. 3.4 П9: the Worker says `done --blocked "<why>"`; the condition stands.
+oracle nobody had tried. 3.4 П9: the Worker said `done --blocked "<why>"`; 3.4 П5: `deltafuse issue
+--task`, and the condition stands for Implement.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from deltafuse.core import gates
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import done
-from tests.fixtures.change_builder import MockChangeBuilder
+from tests.fixtures.change_builder import MockChangeBuilder, raise_issue
 
 PYTEST = [sys.executable, "-m", "pytest", "tests/test_task-001.py"]
 
@@ -39,11 +40,12 @@ def _declared(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
 
 
 def _block(builder: MockChangeBuilder) -> tuple[dict, int]:
-    return done(builder.change_dir, blocked="the declared oracle cannot pass")
+    return raise_issue(builder.change_dir, "the declared oracle cannot pass")
 
 
 def _blocked(builder: MockChangeBuilder) -> bool:
-    return "TASK-001" in gates.fold(builder.change_dir).blocked
+    issue = gates.fold(builder.change_dir).issue
+    return issue is not None and (issue.get("act") or {}).get("task") == "TASK-001"
 
 
 def test_blocking_before_any_green_is_refused_and_names_the_green_step(tmp_path: Path, repo_root: Path):
@@ -60,8 +62,8 @@ def test_a_failed_green_the_core_recorded_lets_the_worker_block(tmp_path: Path, 
     green = run_evidence(builder.change_dir, phase="green", task="TASK-001")
     assert green.payload["result"] == "failed" and not green.authentic
     data, code = _block(builder)
-    assert code == 0 and data["recorded"] == ["blocked TASK-001"]
-    assert _blocked(builder) and builder.task_status() == "blocked"
+    assert code == 0 and data["recorded"] == ["issue TASK-001"]
+    assert _blocked(builder)
 
 
 def test_a_hand_written_or_older_green_does_not_count(tmp_path: Path, repo_root: Path):
@@ -90,10 +92,10 @@ def test_a_hand_written_or_older_green_does_not_count(tmp_path: Path, repo_root:
     assert not _blocked(builder)
 
 
-def test_a_task_with_no_red_cannot_be_blocked_by_the_worker(tmp_path: Path, repo_root: Path):
+def test_outside_implement_no_green_attempt_is_asked(tmp_path: Path, repo_root: Path):
+    """3.4 П5 (section 2.7): an issue on a task in Declare - the task is still to be declared - needs no Green."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-191", title="No Red").step_through_decompose()
-    data, code = done(builder.change_dir, blocked="cannot")
-    # The task is still to be declared: `--blocked` answers a task's Green only.
-    assert code == 1 and data["recorded"] == [] and "declared.red" in " ".join(data["errors"])
-    assert "TASK-001" not in gates.fold(builder.change_dir).blocked
+    data, code = raise_issue(builder.change_dir, "the claim contradicts REQ-01")
+    assert code == 0 and data["requirement"]["id"] == "open.issues", data
+    assert (gates.fold(builder.change_dir).issue["act"] or {})["step"] == "declare"

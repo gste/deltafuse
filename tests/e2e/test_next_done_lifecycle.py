@@ -65,17 +65,18 @@ def test_done_exits_1_on_errors_and_on_a_human_halt_and_records_nothing(tmp_path
     assert len(records(builder.change_dir)) == before + 1
 
 
-def test_done_blocked_needs_a_green_attempt_and_halts_for_the_human(tmp_path: Path, repo_root: Path, capsys):
+def test_an_issue_on_a_task_needs_a_green_attempt_and_halts_for_the_human(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-952").step_through_decompose().step_declare()
     builder._core_advance("declared")
     change = builder.change_dir.as_posix()
-    code, data = _cli(capsys, "done", change, "--blocked", "the oracle cannot pass")
-    assert code == 1 and "Green attempt" in " ".join(data["errors"])
+    assert main(["issue", change, "--task", "TASK-001", "--note", "the oracle cannot pass"]) == 1
+    assert "Green attempt" in capsys.readouterr().err
     record_green_attempt(builder.change_dir, "TASK-001")
-    code, data = _cli(capsys, "done", change, "--blocked", "the oracle cannot pass")
-    assert code == 0 and data["recorded"] == ["blocked TASK-001"]
-    assert data["requirement"]["id"] == "open.blocked" and data["halt"]["kind"] == "blocked"
+    assert main(["issue", change, "--task", "TASK-001", "--note", "the oracle cannot pass"]) == 0
+    capsys.readouterr()
+    code, data = _cli(capsys, "next", change)
+    assert code == 1 and data["requirement"]["id"] == "open.issues" and data["halt"]["kind"] == "blocked"
     assert any("--to declare --task TASK-001" in (c["command"] or "") for c in data["halt"]["choices"])
 
 
@@ -189,11 +190,12 @@ def test_a_rejected_specification_is_specified_again_and_then_accepted(tmp_path:
 def test_a_blocked_task_is_reopened_declared_and_implemented_again(tmp_path: Path):
     root = product(tmp_path / "p")
     plan = Plan("CHG-963", blocked_once={"TASK-001"},
-                answers={"spec": ["accept-spec:CHG-963"], "open.blocked": ["return-declare:TASK-001"]})
+                answers={"spec": ["accept-spec:CHG-963"], "open.issues": ["return-declare:TASK-001"]})
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
-    assert ["done", str(driver.change), "--blocked", "TASK-001: the declared oracle cannot pass", "--json"] in driver.commands
-    assert any(h["requirement"] == "open.blocked" for h in driver.halts)
+    assert ["issue", str(driver.change), "--task", "TASK-001", "--note", "TASK-001: the declared oracle cannot pass"] \
+        in driver.commands
+    assert any(h["requirement"] == "open.issues" for h in driver.halts)
     gates = [a["gate"] for a in _gates(archived)]
     assert gates.count("declared") == 2  # the return voided `declared` (section 3.5)
     assert not (archived / "reopened").exists()  # 3.4 П5: nothing is moved; the record says what no longer counts

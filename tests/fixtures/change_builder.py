@@ -534,6 +534,24 @@ def implement_product_file(product_root: Path, change_dir: Path, task_id: str) -
     return rel
 
 
+def raise_issue(change_dir: Path, note: str = "the declared oracle cannot pass", *,
+                task: str | None = "TASK-001") -> tuple[dict[str, Any], int]:
+    """The Worker's `deltafuse issue` (3.4 П5), answered as `done` answers: (the next answer, exit code) - with
+    `recorded: ["issue <task>"]` on success, the refusal in `errors` (exit 1) otherwise."""
+    from deltafuse.core.protocol import Refused, issue, next_payload
+
+    try:
+        issue(change_dir, task=task, note=note)
+    except Refused as ex:
+        data, _ = next_payload(change_dir)
+        data["recorded"] = []
+        data["errors"] = [str(ex), *(data.get("errors") or [])]
+        return data, 1
+    data, _ = next_payload(change_dir)
+    data["recorded"] = [f"issue {task or 'step'}"]
+    return data, 0
+
+
 def record_red(change_dir: Path, task_id: str = "TASK-001", *, freeze: bool = False) -> Path:
     """An authentic Red the Core recorded for a code-route task: what declares it (3.4 П9, П3 schema 4); *freeze*:
     with the oracle frozen per test, as the Core records it (`red_oracle_tests`)."""

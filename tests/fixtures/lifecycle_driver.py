@@ -32,7 +32,7 @@ from deltafuse.cli import main
 from deltafuse.core.installer import install
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LIFECYCLE = ("next", "done", "decide", "return")
+LIFECYCLE = ("next", "done", "decide", "return", "issue")
 CONTENT = ("artifact", "capability", "evidence", "new")
 
 
@@ -67,7 +67,7 @@ class Plan:
     answers: dict[str, list[str]] = field(default_factory=dict)
     # the outcomes verification.md records, one per Verify pass (the last one repeats)
     outcomes: list[str] = field(default_factory=lambda: ["converged"])
-    # tasks whose first Implement fails against the oracle and is reported `done --blocked`
+    # tasks whose first Implement fails against the oracle and is raised as an issue (3.4 П5: `deltafuse issue`)
     blocked_once: set[str] = field(default_factory=set)
     # an already-met oracle: the product holds the flags before Declare
     already_met: bool = False
@@ -292,7 +292,10 @@ class Driver:
                 self.implement(task, correctly=False)
                 self.evidence("green", task.tid, expect_ok=False)
                 self.blocked_done.add(task.tid)
-                return ["--blocked", f"{task.tid}: the declared oracle cannot pass"]
+                code, out = self.cli("issue", self.change, "--task", task.tid, "--note",
+                                     f"{task.tid}: the declared oracle cannot pass")
+                assert code == 0, out
+                return []
             self.implement(task)
             self.evidence("green", task.tid)
         elif rid == "implemented.preserves":

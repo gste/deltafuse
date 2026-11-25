@@ -30,7 +30,7 @@ def _blocked(change) -> None:
     walk writes the record the way the Core does."""
     from tests.fixtures.change_builder import record
 
-    record(change, CHANGE, "done", {"step": "implement", "unit": "TASK-001", "blocked": "the banner oracle is wrong"})
+    record(change, CHANGE, "issue", {"step": "implement", "task": "TASK-001", "note": "the banner oracle is wrong", "digest": "sha256:x"}, by="worker")
 
 
 def _clean(root) -> None:

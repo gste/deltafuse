@@ -359,8 +359,8 @@ def red_taken_errors(change_path: Path, task: str) -> str | None:
     return (
         f"{task}'s Red was recorded in Declare and froze the declared oracle, so Red is not taken "
         "again - that would freeze the tests as they are now. In Implement record green; "
-        "if the declared oracle itself is wrong, record Green against it as declared, then say "
-        f"`deltafuse done <change-dir> --blocked \"<why>\"` and stop. Nothing was run or recorded"
+        "if the declared oracle itself is wrong, record Green against it as declared, then raise it with "
+        f"`deltafuse issue <change-dir> --task {task} --note \"<why>\"` and stop. Nothing was run or recorded"
     )
 
 

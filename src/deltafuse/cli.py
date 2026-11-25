@@ -421,10 +421,15 @@ def _main(argv: list[str] | None = None) -> int:
         "done", help="Record what now holds for the Change: the step's done, then each gate whose requirements hold"
     )
     done_parser.add_argument("change_path", help="Path to the Change directory")
-    done_parser.add_argument(
-        "--blocked", default=None, metavar="WHY",
-        help="The task the Worker is on cannot be made to pass its declared oracle: say why; the human answers",
+
+    # 3.4 П5: the Worker's problem for the human
+    issue_parser = subparsers.add_parser(
+        "issue", help="Raise a problem the Worker cannot solve in its step: one record; `next` halts for the human"
     )
+    issue_parser.add_argument("change_path", help="Path to the Change directory")
+    issue_parser.add_argument("--task", default=None, help="The task the problem is about (TASK-NNN)")
+    issue_parser.add_argument("--note", required=True, help="What is wrong")
+    issue_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
     done_parser.add_argument("--json", action="store_true", help="Write the answer as JSON (next's schema 2 + recorded)")
 
     decide_parser = subparsers.add_parser(
@@ -460,6 +465,10 @@ def _main(argv: list[str] | None = None) -> int:
         "--close", action="store_true",
         help="Close the Change on the path without converging it (--status rejected, duplicate, superseded "
         "or not-reproduced; --note with the rationale, naming the other CHG-NNN for duplicate/superseded)",
+    )
+    decide_parser.add_argument(
+        "--dismiss", type=int, default=None, metavar="SEQ",
+        help="Dismiss the Worker's open issue (its journal seq) with --note: the step goes on as it is",
     )
     decide_parser.add_argument(
         "--note", default=None,
@@ -685,7 +694,7 @@ def _main(argv: list[str] | None = None) -> int:
 
         target = Path(args.change_path)
         try:
-            data, code = done(target, blocked=args.blocked)
+            data, code = done(target)
         except ProtocolError as ex:
             return _fail(target, "done refused", ex, 2, cmd="done")
         requirement = data.get("requirement") or {}
@@ -693,7 +702,7 @@ def _main(argv: list[str] | None = None) -> int:
             target, cmd="done", ok=code == 0, recorded=list(data.get("recorded") or []),
             gate=data.get("gate"), requirement=requirement.get("id"), owner=requirement.get("owner"),
             halt=(data.get("halt") or {}).get("kind"), errors=list(data.get("errors") or []),
-            n_errors=len(data.get("errors") or []), **({"blocked": True} if args.blocked is not None else {}),
+            n_errors=len(data.get("errors") or []),
         )
         if args.json:
             print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -709,11 +718,12 @@ def _main(argv: list[str] | None = None) -> int:
         target = Path(args.path)
         which = (f"--decision {args.decision}" if args.decision else f"--task {args.task}" if args.task
                  else "--close" if args.close else "--plan" if args.plan
+                 else f"--dismiss {args.dismiss}" if args.dismiss is not None
                  else "--allow " + " ".join(args.allow) if args.allow else "--spec")
         try:
             result = apply_decision(
                 target, status=args.status, allow=args.allow, decision=args.decision, spec=args.spec, plan=args.plan,
-                task=args.task, note=args.note, close=args.close,
+                task=args.task, note=args.note, close=args.close, dismiss=args.dismiss,
                 password_prompt=lambda: _gate_password_prompt(
                     f"deltafuse decide {args.path} {which}" + (f" --status {args.status}" if args.status else "")
                 ),
@@ -770,6 +780,24 @@ def _main(argv: list[str] | None = None) -> int:
             # GAP-REOPEN-COMMIT (Fuse-Back, 2026-10-21): the leash knows these writes are the human's, but a
             # step's diff reads clearest against a commit that holds them.
             print("next: commit these changes before the next step")
+        return 0
+
+    elif args.command == "issue":
+        from deltafuse.core.protocol import ProtocolError, Refused, issue
+
+        target = Path(args.change_path)
+        try:
+            result = issue(target, task=args.task, note=args.note)
+        except Refused as ex:
+            return _fail(target, "issue refused", ex, 1, cmd="issue")
+        except ProtocolError as ex:
+            return _fail(target, "issue refused", ex, 2, cmd="issue")
+        _journal(target, cmd="issue", ok=True, task=args.task, step=result.get("step"))
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            print(f"issue: {result['issue']} ({result['step']}" + (f", {result['task']}" if result.get("task") else "")
+                  + "); `deltafuse next` halts for the human")
         return 0
 
     elif args.command == "capability":

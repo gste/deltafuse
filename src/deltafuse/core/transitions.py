@@ -5,7 +5,7 @@ Until 3.3 this module held the lifecycle's transition table, `deltafuse advance`
 command. 3.4 П9 removes them: the gate table (core/gates.py) and the Change's journal hold the
 state, `deltafuse done` and `deltafuse decide` (core/protocol.py, core/decide.py) record it. What
 is left here: the `decide` record, the task file lookup, and the rules about a task's oracle that
-`done --blocked` and `deltafuse evidence` share.
+`deltafuse issue` and `deltafuse evidence` share.
 """
 
 from __future__ import annotations
@@ -163,23 +163,23 @@ def _evidence_record(change_path: Path, phase: str, task_id: str) -> dict[str, A
 
 
 def green_attempt_error(change_path: Path, product_root: Path, task_id: str) -> str | None:
-    """Why the Worker may not say `done --blocked` for this task yet: no Green was tried against its Red.
+    """Why the Worker may not raise an issue on this task in Implement yet: no Green was tried against its Red.
 
     ref-v338-a-M01 (2026-10-20): the reference, reading the history of a reopened task, blocked it
     "as a probe" before writing any code, and the run halted for the human with an oracle nobody had
-    tried. Blocked says the declared oracle proved wrong; what proves it is a Green the Core recorded
-    against that oracle, and the human reads it.
+    tried. An issue on the task says the declared oracle proved wrong; what proves it is a Green the Core
+    recorded against that oracle, and the human reads it (3.4 П5: `deltafuse issue`, before it `done --blocked`).
     """
     where = Path(change_path).as_posix()
     retry = (
         f"implement the product change and record Green with `deltafuse evidence {where} --phase green "
-        f"--task {task_id}`; block only if that run shows the declared oracle itself "
+        f"--task {task_id}`; raise the issue only if that run shows the declared oracle itself "
         "is wrong - the Core keeps the failed Green record for the human"
     )
     red = _evidence_record(change_path, "red", task_id)
     if red is None:
         return (
-            f"task {task_id} cannot be blocked: it has no Red record, so there is no declared oracle to "
+            f"no issue is raised on task {task_id} in Implement: it has no Red record, so there is no declared oracle to "
             f"be wrong. Declare it first; then {retry}"
         )
     green = _evidence_record(change_path, "green", task_id)
@@ -190,7 +190,7 @@ def green_attempt_error(change_path: Path, product_root: Path, task_id: str) -> 
             red.get("timestamp") or ""
         ):
             return None
-    return f"task {task_id} cannot be blocked before a Green attempt against the oracle Red froze: {retry}"
+    return f"no issue is raised on task {task_id} before a Green attempt against the oracle Red froze: {retry}"
 
 
 def red_result(change_path: Path, task_id: str) -> str | None:

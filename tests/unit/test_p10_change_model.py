@@ -131,7 +131,7 @@ def test_routing_and_slices_are_fixed_once_analyzed_is_recorded(tmp_path: Path):
     before = (d.change / "routing.yaml").read_bytes()
     code, out = write(d, "routing", {"identity": "routing", "fields": {"claims": {
         "CR-001": {"primary_capability": "system.core", "related_capabilities": ["system.core"]}}}})
-    assert code != 0 and "analyzed" in out and "--to analyze" in out, out  # names the human's way back
+    assert code != 0 and "analyzed" in out and "deltafuse issue" in out, out  # names the Worker's way (3.4 П5)
     assert (d.change / "routing.yaml").read_bytes() == before
     code, out = write(d, "slice", {"identity": "system.core", "fields": {}, "body": "Another scope."})
     assert code != 0 and "analyzed" in out, out

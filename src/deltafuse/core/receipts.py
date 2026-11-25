@@ -46,9 +46,9 @@ PRODUCT_DIR = ".deltafuse/receipts"
 DELETED = "deleted"
 CHANGE_HOMES = ("docs/changes", "docs/archive/changes")
 # What a Change journal holds, and what a product-level file may be.
-# 3.4 П9: `gate` (a gate recorded, by `done` or the human's acceptance) and `done` (a step's bit, or a
-# task the Worker cannot finish) replace П1's `transition` and `state`.
-CHANGE_KINDS = frozenset({"gate", "done", "write", "decide", "archive", "capability"})
+# 3.4 П9: `gate` (a gate recorded, by `done` or the human's acceptance) and `done` (a step's bit) replace
+# П1's `transition` and `state`; 3.4 П5: `issue` - a problem the Worker raises for the human.
+CHANGE_KINDS = frozenset({"gate", "done", "write", "decide", "archive", "capability", "issue"})
 PRODUCT_KINDS = frozenset({"allow", "init", "decide"})
 KINDS = CHANGE_KINDS | PRODUCT_KINDS
 BY = frozenset({"worker", "human"})

@@ -125,11 +125,12 @@ def test_a_gap_voids_from_analyzed_and_the_acceptance_with_it():
     assert state.spec_verdict() is None
 
 
-def test_a_blocked_task_stands_until_the_human_answers_it():
-    rows = [_row("done", {"step": "implement", "unit": "TASK-001", "blocked": "the oracle is wrong"})]
-    assert "TASK-001" in gates.fold_rows(rows, "CHG-001").blocked
+def test_an_issue_stands_until_a_verdict_of_the_human():
+    """3.4 П5 (section 2.7): any later verdict of the human answers the Worker's issue."""
+    rows = [_row("issue", {"step": "implement", "task": "TASK-001", "note": "the oracle is wrong"})]
+    assert gates.fold_rows(rows, "CHG-001").issue is not None
     rows.append(_row("decide", {"subject": "task:TASK-001", "decision": "cancelled", "note": "n"}))
-    assert "TASK-001" not in gates.fold_rows(rows, "CHG-001").blocked
+    assert gates.fold_rows(rows, "CHG-001").issue is None
 
 
 def test_fold_refuses_a_damaged_journal(tmp_path: Path, repo_root: Path):

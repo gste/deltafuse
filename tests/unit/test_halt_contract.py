@@ -105,11 +105,11 @@ def test_next_json_blocked_halt_matches_contract(tmp_path: Path, repo_root: Path
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-083", title="Halt blocked").step_through_decompose()
     # A task is blocked by the Worker's `done --blocked` record, not by a status in its file (3.4 П9).
-    record(builder.change_dir, builder.change_id, "done",
-           {"step": "implement", "unit": "TASK-001", "blocked": "the oracle cannot pass"})
+    record(builder.change_dir, builder.change_id, "issue",
+           {"step": "implement", "task": "TASK-001", "note": "the oracle cannot pass", "digest": "sha256:x"}, by="worker")
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 1
-    assert data["requirement"]["id"] == "open.blocked"
+    assert data["requirement"]["id"] == "open.issues"
     halt = data["halt"]
     assert halt["kind"] == "blocked"
     _assert_valid_halt(halt, repo_root)

@@ -476,10 +476,6 @@ def ready_items(product_root: Path, only: Path | None = None) -> tuple[list[Any]
 
 # --- done ----------------------------------------------------------------------------------------
 
-# What a Worker may answer with `done --blocked`: the oracle of a task it cannot make pass.
-BLOCKABLE = frozenset({"implemented.green"})
-
-
 class Refused(Exception):
     """`done` wrote nothing more and says why (exit 1)."""
 
@@ -622,37 +618,78 @@ def _record_bit(ctx: gates.Ctx, answer: gates.Answer) -> str:
     return f"done {step}" + (f" {unit}" if unit else "")
 
 
-def _record_blocked(ctx: gates.Ctx, answer: gates.Answer | None, why: str) -> str:
-    from deltafuse.core.fsm import frozen_oracle_errors
-    from deltafuse.core.transitions import green_attempt_error
-
-    if answer is None or answer.id not in BLOCKABLE or answer.outcome is None or not answer.outcome.unit:
-        named = answer.id if answer is not None else "none"
-        raise Refused(
-            f"`done --blocked` answers a task the Worker cannot implement against its declared oracle; the "
-            f"requirement now is {named}, not a task's Green: do what `deltafuse next` names"
-        )
-    task = answer.outcome.unit
-    red = ctx.path / "evidence" / "red" / f"{task}.yaml"
-    if red.is_file():
-        # Gemma 31B shakedown cls-g31-m03 (2026-10-06): the Worker rewrote a frozen test, Green was
-        # refused for it, and the task was then blocked as an "oracle mismatch". Blocked is judged
-        # on the oracle as declared.
-        changed = frozen_oracle_errors(red, ctx.root, f"Red of {task}")
-        if changed:
-            raise Refused(
-                f"task {task} cannot be blocked while its declared oracle is changed ({'; '.join(changed)}): "
-                "restore the tests as Red froze them, then block only if that declared oracle itself is wrong"
-            )
-    no_attempt = green_attempt_error(ctx.path, ctx.root, task)
-    if no_attempt:
-        raise Refused(no_attempt)
-    receipts.append(ctx.path, change=ctx.change_id, kind="done",
-                    act={"step": answer.requirement.step, "unit": task, "blocked": why.strip()})
-    return f"blocked {task}"
+ISSUE_NOTE_MAX = 4000
 
 
-def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, Any], int]:
+def issue(start: Path | str, *, task: str | None = None, note: str | None = None) -> dict[str, Any]:
+    """`deltafuse issue <change> [--task <ID>] --note "<what is wrong>"` (3.4 П5, section 2.7): the Worker's
+    problem it cannot solve in its step, one record `issue` for the human. `next` then halts (`open.issues`)
+    until a verdict of the human answers it: a return, a cancelled task, a dismissal, a close.
+
+    One issue is open at a time. On a task, the checks `done --blocked` had stay - the facts that caught a
+    rewritten oracle (Gemma 31B, cls-g31-m03): the oracle as Red froze it is unchanged, and in Implement a
+    Green was tried against it. The same issue again after the human dismissed it - the same step, task and
+    subject (`digest`) - is refused. Raises Refused (exit 1) or ProtocolError (exit 2)."""
+    from deltafuse.core.artifact_lock import ProductMutationLock
+    from deltafuse.core.fsm import find_repo_root, frozen_oracle_errors
+    from deltafuse.core.transitions import TransitionError, _artifact_file, green_attempt_error
+
+    change_dir = Path(start).resolve()
+    if not (change_dir / "change.yaml").is_file():
+        raise ProtocolError(f"not a Change directory (no change.yaml): {change_dir}")
+    text = (note or "").strip()
+    if not text:
+        raise Refused('an issue says what is wrong: --note "<what is wrong>"; nothing was written')
+    if len(text) > ISSUE_NOTE_MAX:
+        raise Refused(f"--note is longer than {ISSUE_NOTE_MAX} characters; nothing was written")
+    root = find_repo_root(change_dir)
+    with ProductMutationLock(root):
+        state = gates.fold(change_dir)
+        if state.chain_errors:
+            raise ProtocolError(f"the journal of {state.change_id} is damaged: " + "; ".join(state.chain_errors[:3]))
+        if state.closed is not None or state.archived is not None or state.current is None:
+            raise ProtocolError(f"{state.change_id} is closed")
+        if state.issue is not None:
+            raise Refused(f"an issue of {state.change_id} is open (seq {state.issue.get('seq')}): the human answers it "
+                          "first; nothing was written")
+        ctx = gates.Ctx(change_dir, state=state)
+        step = gates.GATE_STEP[state.current]
+        task_id: str | None = None
+        if task:
+            try:
+                _, task_id = _artifact_file(change_dir / "tasks", task, "task")
+            except TransitionError as ex:
+                raise Refused(str(ex)) from ex
+            red = change_dir / "evidence" / "red" / f"{task_id}.yaml"
+            if ctx.record("red", task_id) is not None:
+                changed = frozen_oracle_errors(red, root, f"Red of {task_id}")
+                if changed:
+                    raise Refused(
+                        f"no issue is raised on {task_id} while its declared oracle is changed ({'; '.join(changed)}): "
+                        "restore the tests as Red froze them; raise it only if that declared oracle itself is wrong")
+            if step == "implement":
+                no_attempt = green_attempt_error(change_dir, root, task_id)
+                if no_attempt:
+                    raise Refused(no_attempt)
+        digest = (gates.subject_digest(ctx, step, task_id) if step in gates.RETURN_STEPS
+                  else gates.subject_digest(ctx, "implement", task_id))
+        for row in state.rows:
+            act = row.get("act") or {}
+            if row.get("kind") != "decide" or act.get("decision") != "dismissed":
+                continue
+            raised = next((r for r in state.rows if r.get("seq") == act.get("issue")), None)
+            was = (raised or {}).get("act") or {}
+            if (was.get("step"), was.get("task"), was.get("digest")) == (step, task_id, digest):
+                raise Refused(f"the human dismissed this issue (seq {act.get('issue')}): {act.get('note')}. Nothing "
+                              "changed since: do the step, or change what the issue is about; nothing was written")
+        act = {"step": step, "note": text, "digest": digest}
+        if task_id:
+            act["task"] = task_id
+        row = receipts.append(change_dir, change=state.change_id, kind="issue", act=act)
+    return {"ok": True, "issue": row["seq"], "step": step, "task": task_id, "change": state.change_id}
+
+
+def done(start: Path | str) -> tuple[dict[str, Any], int]:
     """`deltafuse done <change>`: record what now holds; answer as `next` does for the Change.
 
     Exit 0: something was recorded, or the next requirement is the Worker's work still ahead;
@@ -687,18 +724,13 @@ def done(start: Path | str, *, blocked: str | None = None) -> tuple[dict[str, An
             ctx = gates.Ctx(change_dir, state=state)
             answer = gates.first_unmet(ctx)
             try:
-                if blocked is not None:
-                    if not blocked.strip():
-                        raise Refused("`done --blocked` needs the reason: --blocked \"<why>\"")
-                    recorded.append(_record_blocked(ctx, answer, blocked))
-                else:
-                    if answer is not None and answer.requirement.bit and answer.outcome is not None \
-                            and answer.outcome.state == "missing":
-                        recorded.append(_record_bit(ctx, answer))
-                    recorded += [g if g.startswith("run ") else f"gate {g}"
-                                 for g in record_gates(change_dir, notes=notes)]
-                    if gates.fold(change_dir).current is None:
-                        recorded += _finish_close(change_dir, gates.fold(change_dir))
+                if answer is not None and answer.requirement.bit and answer.outcome is not None \
+                        and answer.outcome.state == "missing":
+                    recorded.append(_record_bit(ctx, answer))
+                recorded += [g if g.startswith("run ") else f"gate {g}"
+                             for g in record_gates(change_dir, notes=notes)]
+                if gates.fold(change_dir).current is None:
+                    recorded += _finish_close(change_dir, gates.fold(change_dir))
             except Refused as ex:
                 refused = ex.errors
     if (change_dir / "change.yaml").is_file():
@@ -744,6 +776,6 @@ def _finish_close(change_dir: Path, state: gates.Fold) -> list[str]:
 __all__ = [
     "EXIT_HALT", "EXIT_UNREADABLE", "EXIT_WORK", "ProtocolError", "SCHEMA_VERSION", "Selection", "explain",
     "next_payload", "payload", "ready_items", "render_explain", "render_text", "select_change", "selections",
-    "done", "record_gates", "Refused",
+    "done", "issue", "record_gates", "Refused",
 ]
 

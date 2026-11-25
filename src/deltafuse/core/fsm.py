@@ -532,8 +532,8 @@ def frozen_oracle_errors(red_file: Path, repo_root: Path, label: str) -> list[st
         f"{what}. "
         "Implement may add tests but must not edit the one Red was taken against: rewriting the "
         "oracle so it passes leaves the product unchanged and proves nothing. Restore the "
-        "declared test; if the oracle itself is wrong, record Green against it as declared, say "
-        "`deltafuse done <change-dir> --blocked \"<why>\"` and stop - the human reopens it for Declare "
+        "declared test; if the oracle itself is wrong, record Green against it as declared, raise "
+        "`deltafuse issue <change-dir> --task <id> --note \"<why>\"` and stop - the human returns it to Declare "
         "(Red is not taken in Implement)"
     ]
 

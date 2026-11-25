@@ -19,7 +19,7 @@ from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.installer import install
 from deltafuse.core.gates import Ctx, fold
 from deltafuse.core.protocol import done, next_payload
-from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
+from tests.fixtures.change_builder import MockChangeBuilder, raise_issue, record_green_attempt
 
 WRONG_ORACLE = "def test_penalty():\n    assert 10 > 100  # still blocked at t=100\n"
 FIXED_ORACLE = "def test_penalty():\n    assert 10 < 100 and False  # fails until implemented\n"
@@ -46,19 +46,18 @@ def _blocked_in_implement(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
     assert _red(tmp_path, builder, WRONG_ORACLE).payload["result"] == "expected-failure"
     assert done(builder.change_dir)[0]["recorded"] == ["gate declared"]
     record_green_attempt(builder.change_dir, "TASK-001")
-    data, code = done(builder.change_dir, blocked="t=100 contradicts a 10 s penalty")
-    assert code == 0 and data["recorded"] == ["blocked TASK-001"], data
+    data, code = raise_issue(builder.change_dir, "t=100 contradicts a 10 s penalty")
+    assert code == 0 and data["recorded"] == ["issue TASK-001"], data
     return builder
 
 
 def test_the_worker_cannot_leave_blocked(tmp_path: Path, repo_root: Path):
     builder = _blocked_in_implement(tmp_path, repo_root)
-    # 3.4 П9: `done` writes nothing past the block - the human's `open.blocked` stands first.
+    # 3.4 П5: `done` writes nothing past the Worker's issue - the human's `open.issues` stands first.
     data, code = done(builder.change_dir)
-    assert code == 1 and data["recorded"] == [] and data["requirement"]["id"] == "open.blocked"
-    assert done(builder.change_dir, blocked="again")[1] == 1  # nor does a second `--blocked`
-    assert builder.task_status() == "blocked"
-    assert "is blocked" in next_payload(tmp_path)[0]["instruction"]
+    assert code == 1 and data["recorded"] == [] and data["requirement"]["id"] == "open.issues"
+    assert raise_issue(builder.change_dir, "again")[1] == 1  # one open issue at a time
+    assert "raised an issue on TASK-001" in next_payload(tmp_path)[0]["instruction"]
     from tests.unit.test_gap_reopen import _halt_commands
 
     commands = _halt_commands(tmp_path)

@@ -86,8 +86,8 @@ def test_a_reopened_task_is_judged_as_the_humans_write_before_a_commit(tmp_path:
     # Implement shows the oracle wrong: Green attempted, the task blocked; that is committed.
     record_green_attempt(builder.change_dir, "TASK-001")
     # The Worker's `done --blocked` (3.4 П9), as its record (the gate past Implement is the fixture's).
-    record(builder.change_dir, builder.change_id, "done",
-           {"step": "implement", "unit": "TASK-001", "blocked": "the oracle contradicts itself"})
+    record(builder.change_dir, builder.change_id, "issue",
+           {"step": "implement", "task": "TASK-001", "note": "the oracle contradicts itself", "digest": "sha256:x"}, by="worker")
     _git_commit_all(tmp_path)
 
     return_change(builder.change_dir, to="declare", task="TASK-001", note="the oracle contradicts itself")

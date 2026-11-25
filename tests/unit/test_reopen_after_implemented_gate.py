@@ -19,7 +19,7 @@ from tests.fixtures.change_builder import MockChangeBuilder, record, record_red
 
 def _block(change: Path, cid: str) -> None:
     """The Worker's `done --blocked` for TASK-001 (its record; the Green-attempt rule has its own tests)."""
-    record(change, cid, "done", {"step": "implement", "unit": "TASK-001", "blocked": "the oracle is wrong"})
+    record(change, cid, "issue", {"step": "implement", "task": "TASK-001", "note": "the oracle is wrong", "digest": "sha256:x"}, by="worker")
 
 
 def _blocked_after_the_gate(tmp_path: Path, repo_root: Path, cid: str) -> Path:
@@ -44,7 +44,7 @@ def test_reopening_after_the_implemented_gate_returns_the_change_to_declared(tmp
     # The verdict voids from `declared`: the Change is back at Declare by its records, and the task is
     # pending again (its Red was taken before the return).
     state = fold(change)
-    assert state.current == "declared" and state.last_gate == "decomposed" and "TASK-001" not in state.blocked
+    assert state.current == "declared" and state.last_gate == "decomposed" and state.issue is None
     assert Ctx(change).task_state("TASK-001") == "pending"
 
     data = _next(tmp_path)

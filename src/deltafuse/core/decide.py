@@ -193,8 +193,8 @@ def cancel_task(
 ) -> dict[str, Any]:
     """The human cancels a task: what it promised is dropped from the Change.
 
-    The Worker cannot; a task it cannot do it reports with `done --blocked`, and this is one of the
-    human's answers to that halt. 3.4 П9: the verdict is the record - no status is written; 3.4 П5: with
+    The Worker cannot; a task it cannot do it raises as an issue (`deltafuse issue --task`), and this is
+    one of the human's answers to that halt. 3.4 П9: the verdict is the record - no status is written; 3.4 П5: with
     the reason.
     """
     _require_change_dir(change_dir, "--task")
@@ -553,6 +553,7 @@ def apply_decision(
     task: str | None = None,
     note: str | None = None,
     close: bool = False,
+    dismiss: int | None = None,
     password_prompt: Callable[[], str] | None = None,
 ) -> dict[str, Any]:
     """Write the human's recorded choice. Does not run from `next`.
@@ -560,6 +561,11 @@ def apply_decision(
     `password_prompt` is called only when the product has a Human Gate password;
     it is asked before the mutation lock, so a human typing holds nothing.
     """
+    if dismiss is not None:
+        if allow or decision or spec or plan or task or close or status is not None:
+            raise DecideError("--dismiss goes alone, with --note: no --status, --decision, --spec, --plan, --task or "
+                              "--close")
+        return dismiss_issue(Path(start).resolve(), int(dismiss), note=note, password_prompt=password_prompt)
     if allow:
         if decision or spec or task or close or status is not None:
             raise DecideError("--allow goes alone, with --note: no --status, --decision, --spec, --task or --close")
@@ -647,6 +653,33 @@ def apply_decision(
                 atomic_replace(dec_path, before)  # no verdict without its record
             raise DecideError(f"the human's verdict was not recorded, nothing changed: {ex}") from ex
         return _result("decision", status, human_check, {"decision": dec_id}, written, change_status=change_status)
+
+
+def dismiss_issue(
+    change_dir: Path,
+    seq: int,
+    *,
+    note: str | None = None,
+    password_prompt: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    """The human dismisses the Worker's open issue (3.4 П5, section 2.7): the step goes on as it is, the reason
+    goes into its instruction, and the same issue again is refused."""
+    _require_change_dir(change_dir, "--dismiss")
+    _check_note(note)
+    if not (note or "").strip():
+        raise DecideError('dismissing an issue needs the reason: --note "<why>"; nothing was written')
+    product_root = find_repo_root(change_dir)
+    state = _fold(change_dir)
+    if state.issue is None or state.issue.get("seq") != seq:
+        open_seq = state.issue.get("seq") if state.issue is not None else None
+        raise DecideError(f"{state.change_id} has no open issue {seq}" + (f" (the open one is {open_seq})" if open_seq
+                          else "") + "; nothing was written")
+    human_check = _check_password(product_root, password_prompt)
+    with ProductMutationLock(product_root):
+        _record(change_dir, act={"subject": f"issue:{seq}", "decision": "dismissed", "issue": seq,
+                                 "note": str(note).strip()}, human_check=human_check)
+    return _result("issue", "dismissed", human_check, {"issue": seq}, [_rel(product_root, change_dir / receipts.JOURNAL)],
+                   change_status=gates.fold(change_dir).last_gate)
 
 
 def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], str] | None, *,

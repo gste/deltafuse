@@ -104,11 +104,11 @@ def test_a_blocked_task_halts_the_queue_and_says_why(tmp_path: Path, repo_root: 
     builder = _decomposed(tmp_path, repo_root, delta="changes")
     record_green_attempt(builder.change_dir, "TASK-001")
     # The Worker's `done --blocked` (its record; the Green-attempt rule has its own tests).
-    record(builder.change_dir, builder.change_id, "done",
-           {"step": "implement", "unit": "TASK-001", "blocked": "the oracle cannot pass"})
+    record(builder.change_dir, builder.change_id, "issue",
+           {"step": "implement", "task": "TASK-001", "note": "the oracle cannot pass", "digest": "sha256:x"}, by="worker")
     data, _ = next_payload(tmp_path)
-    assert exit_code(data) == 1 and data["requirement"]["id"] == "open.blocked"
-    assert "waits for the human" in data["instruction"]
+    assert exit_code(data) == 1 and data["requirement"]["id"] == "open.issues"
+    assert "raised an issue on TASK-001" in data["instruction"]
 
 
 def test_red_is_not_taken_again_after_declare(tmp_path: Path, repo_root: Path):

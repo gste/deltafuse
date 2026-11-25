@@ -19,7 +19,7 @@ from deltafuse.core.transitions import task_verdict
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import done, selections
-from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
+from tests.fixtures.change_builder import MockChangeBuilder, raise_issue, record_green_attempt
 
 
 def _decomposed(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
@@ -46,12 +46,12 @@ def test_the_human_cancels_a_blocked_task_and_the_receipt_says_so(tmp_path: Path
     builder = _decomposed(tmp_path, repo_root)
     record_green_attempt(builder.change_dir, "TASK-001")
     builder._core_advance("declared")
-    data, code = done(builder.change_dir, blocked="the oracle cannot pass")
-    assert code == 0 and data["recorded"] == ["blocked TASK-001"]
+    data, code = raise_issue(builder.change_dir, "the oracle cannot pass")
+    assert code == 0 and data["recorded"] == ["issue TASK-001"]
     assert _halted_on(tmp_path, "TASK-001")
 
     result = apply_decision(builder.change_dir, status="cancelled", task="TASK-001", note="not needed")
-    assert result["ok"] and result["gate"] == "task" and result["from"] == "blocked"
+    assert result["ok"] and result["gate"] == "task" and result["from"] == "declared"
     assert builder.task_status() == "cancelled"
     assert task_verdict(builder.change_dir, "TASK-001") == "cancelled"
     assert not _halted_on(tmp_path, "TASK-001")

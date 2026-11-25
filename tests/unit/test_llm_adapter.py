@@ -27,10 +27,11 @@ def test_step_skills_name_no_lifecycle_command(repo_root: Path):
 
 def test_run_skill_holds_the_protocol(repo_root: Path):
     text = (repo_root / "process" / "skills" / "run" / "SKILL.md").read_text(encoding="utf-8")
-    for needle in ("deltafuse next --json", "deltafuse done", "--blocked", "halt", "halt.choices",
+    for needle in ("deltafuse next --json", "deltafuse done", "deltafuse issue", "halt", "halt.choices",
                    "choice.command", "Do not auto-accept Decisions", "in this same session", "deltafuse leash"):
         assert needle in text, needle
-    for removed in ("deltafuse advance", "deltafuse state", "check-gate", "deltafuse archive", "deltafuse coverage"):
+    for removed in ("deltafuse advance", "deltafuse state", "check-gate", "deltafuse archive", "deltafuse coverage",
+                    "--blocked"):
         assert removed not in text, removed
 
 
@@ -102,7 +103,7 @@ def test_product_agents_template_defers_to_core(repo_root: Path):
     assert "/run" in text
     assert "halt.choices" in text
     assert "choice.command" in text
-    assert "deltafuse done" in text and "--blocked" in text
+    assert "deltafuse done" in text and "deltafuse issue" in text and "--blocked" not in text
     assert "Intake MUST NOT write `src/**`" in text
 
 

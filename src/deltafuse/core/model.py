@@ -565,14 +565,15 @@ def _routing(change_dir: Path) -> dict[str, Any] | None:
 
 
 def reopen_command(gate: str, rel: str) -> str:
-    """The human's way back into a step whose gate is recorded: `deltafuse return --to <step>` (3.4 П5, from the
-    subject table)."""
+    """What the Worker does when a closed step must change (3.4 П5, Н2): it raises an issue; only the human
+    returns the Change to the step (`deltafuse return`, named by the halt). The Worker is never shown the
+    human's command."""
     from deltafuse.core.gates import GATE_SUBJECT
 
     row = GATE_SUBJECT.get(gate)
-    if row is None:
-        return "only the human can change it"
-    return f"`deltafuse return {rel} --to {row.step} --note \"<why>\"`"
+    step = row.step if row is not None else gate
+    return (f"if it must change, raise it with `deltafuse issue {rel} --note \"<why>\"` - only the human returns the "
+            f"Change to {step.capitalize()}")
 
 
 def _closed(gate: str) -> str:
@@ -594,8 +595,8 @@ def owner_step_problems(kind: str, held: dict[str, Any], rel: str, old: dict[str
     if old is None:
         gate = spec.until
         if gate in held:
-            return [Problem("/", f"a new {kind} is not written once {_closed(gate)}; the human "
-                                 f"reopens the step: {reopen_command(gate, rel)}", "owner_step")]
+            return [Problem("/", f"a new {kind} is not written once {_closed(gate)}; "
+                                 f"{reopen_command(gate, rel)}", "owner_step")]
         return []
     out: list[Problem] = []
     worker = {f.name for f in spec.worker_fields}
@@ -604,11 +605,11 @@ def owner_step_problems(kind: str, held: dict[str, Any], rel: str, old: dict[str
             continue
         gate = spec.until_of(name)
         if gate and gate in held:
-            out.append(Problem(f"/{name}", f"{kind} {name} is fixed when {_closed(gate)}; the human reopens the "
-                                           f"step: {reopen_command(gate, rel)}", "owner_step"))
+            out.append(Problem(f"/{name}", f"{kind} {name} is fixed when {_closed(gate)}; "
+                                           f"{reopen_command(gate, rel)}", "owner_step"))
     if body_changed and spec.until in held:
-        out.append(Problem("/body", f"the {kind}'s prose is fixed when {_closed(spec.until)}; the human reopens "
-                                    f"the step: {reopen_command(spec.until, rel)}", "owner_step"))
+        out.append(Problem("/body", f"the {kind}'s prose is fixed when {_closed(spec.until)}; "
+                                    f"{reopen_command(spec.until, rel)}", "owner_step"))
     return out
 
 

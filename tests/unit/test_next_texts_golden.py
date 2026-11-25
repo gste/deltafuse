@@ -91,8 +91,8 @@ def _verified(root: Path) -> None:
 def _blocked(root: Path) -> None:
     builder = _builder(root, "CHG-311").step_through_decompose()
     record_green_attempt(builder.change_dir, "TASK-001")
-    record(builder.change_dir, "CHG-311", "done",
-           {"step": "implement", "unit": "TASK-001", "blocked": "the oracle cannot pass"})
+    record(builder.change_dir, "CHG-311", "issue",
+           {"step": "implement", "task": "TASK-001", "note": "the oracle cannot pass", "digest": "sha256:x"}, by="worker")
 
 
 def _gap(root: Path) -> None:

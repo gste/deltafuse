@@ -133,7 +133,7 @@ class Fold:
     held: dict[str, dict[str, Any]] = field(default_factory=dict)  # gate -> its `gate` record
     bits: dict[tuple[str, str | None], dict[str, Any]] = field(default_factory=dict)
     verdicts: list[dict[str, Any]] = field(default_factory=list)  # standing `decide` records
-    blocked: dict[str, dict[str, Any]] = field(default_factory=dict)  # task -> its `done --blocked`
+    issue: dict[str, Any] | None = None  # the Worker's open issue: no verdict of the human after it (3.4 П5)
     voids: list[dict[str, Any]] = field(default_factory=list)  # `decide` records with void_from
     archived: dict[str, Any] | None = None
     closed: dict[str, Any] | None = None
@@ -288,10 +288,10 @@ def fold_rows(rows: list[dict[str, Any]], change_id: str, chain_errors: list[str
                 state.held[gate] = row
         elif kind == "done":
             step, unit = act.get("step"), act.get("unit")
-            if act.get("blocked") and isinstance(unit, str):
-                state.blocked[unit] = row
-            elif isinstance(step, str):
+            if isinstance(step, str):
                 state.bits[(step, unit if isinstance(unit, str) else None)] = row
+        elif kind == "issue":
+            state.issue = row
         elif kind == "decide":
             gate = void_from_of(row)
             if gate is not None:
@@ -307,9 +307,8 @@ def fold_rows(rows: list[dict[str, Any]], change_id: str, chain_errors: list[str
                 ]
                 state.voids.append(row)
             state.verdicts.append(row)
+            state.issue = None  # any later verdict of the human answers the Worker's issue (section 2.7)
             subject = str(act.get("subject") or "")
-            if subject.startswith("task:"):
-                state.blocked.pop(subject.split(":", 1)[1], None)  # the human answered the blocked task
             if subject == "change" and act.get("decision") == "closed":
                 state.closed = row
         elif kind == "archive":
@@ -509,8 +508,6 @@ def _task_state(ctx: Ctx, task: str) -> str:
     if task in closed:
         return closed[task]
     red = ctx.record("red", task)
-    if task in ctx.state.blocked:
-        return "blocked"
     if is_preserves(ctx, task):
         # 3.4 П4: no Red, no Green - implemented once the product changed and the tests stand.
         return "pending" if _preserves_errors(ctx, task) else "implemented"
@@ -816,25 +813,40 @@ def _open_decisions_recorded(ctx: Ctx) -> Outcome | None:
     return human("blocked", "; ".join(found), errors=found)
 
 
-def _open_blocked(ctx: Ctx) -> Outcome | None:
-    for task in ctx.tasks:
-        row = ctx.state.blocked.get(task)
-        if row is None:
-            continue
-        why = str((row.get("act") or {}).get("blocked") or (row.get("act") or {}).get("why") or "").strip()
-        return human(
-            "blocked",
-            f"Task {task} is blocked: it waits for the human"
-            + (f" (the Worker said: {why})" if why else "")
-            + f". The human cancels it, or returns it to Declare with a note",
-            [
-                (f"cancel:{task}", f"Cancel {task}", _decide(ctx, f'--task {task} --status cancelled --note "<why>"')),
-                (f"return-declare:{task}", f"Return {task} to Declare",
-                 _return(ctx, f'--to declare --task {task} --note "<why>"')),
-            ],
-            unit=task,
-        )
-    return None
+def _open_issues(ctx: Ctx) -> Outcome | None:
+    """`open.issues` (3.4 П5, section 2.7): the Worker raised an issue and no verdict of the human followed. The
+    halt offers a return to the issue's step (and for a task: to Declare, or to Specify), cancelling the task,
+    dismissing the issue, closing the Change."""
+    row = ctx.state.issue
+    if row is None:
+        return None
+    act = row.get("act") or {}
+    task = act.get("task") if isinstance(act.get("task"), str) else None
+    step = str(act.get("step") or "")
+    note = str(act.get("note") or "").strip()
+    seq = row.get("seq")
+    where = f"{task} ({step.capitalize()})" if task else step.capitalize()
+    choices: list[tuple[str, str, str | None]] = []
+    if task:
+        choices.append((f"return-declare:{task}", f"Return {task} to Declare",
+                        _return(ctx, f'--to declare --task {task} --note "<why>"')))
+        if step == "implement":
+            choices.append((f"return-implement:{task}", f"Return {task} to Implement",
+                            _return(ctx, f'--to implement --task {task} --note "<why>"')))
+    elif step in RETURN_STEPS:
+        choices.append((f"return-{step}", f"Return the Change to {step.capitalize()}",
+                        _return(ctx, f'--to {step} --note "<why>"')))
+    for back in ("specify", "analyze"):
+        if back != step and gate_index(STEP_GATE.get(step, "converged")) > gate_index(STEP_GATE[back]):
+            choices.append((f"return-{back}", f"Return the Change to {back.capitalize()}",
+                            _return(ctx, f'--to {back} --note "<why>"')))
+    if task:
+        choices.append((f"cancel:{task}", f"Cancel {task}", _decide(ctx, f'--task {task} --status cancelled --note "<why>"')))
+    choices += [
+        (f"dismiss:{seq}", "Dismiss the issue", _decide(ctx, f'--dismiss {seq} --note "<why>"')),
+        ("close-rejected", "Close as rejected", _decide(ctx, '--close --status rejected --note "<why>"')),
+    ]
+    return human("blocked", f"The Worker raised an issue on {where}: {note}", choices, unit=task)
 
 
 # --- the same proposal the human returned (3.4 П5, section 2.4) -----------------------------------------
@@ -1279,7 +1291,7 @@ def _select_run(ctx: Ctx, phase: str, tid: str) -> dict[str, Any] | None:
 
 def _declared_red(ctx: Ctx) -> Outcome | None:
     for tid in ctx.tasks:
-        if ctx.task_state(tid) in ("cancelled", "superseded", "blocked") or is_preserves(ctx, tid):
+        if ctx.task_state(tid) in ("cancelled", "superseded") or is_preserves(ctx, tid):
             continue
         do = [_evidence(ctx, "red", tid), _done(ctx)]
         if ctx.record("red", tid) is None:
@@ -1296,9 +1308,9 @@ def _declared_red(ctx: Ctx) -> Outcome | None:
 
 
 def _implement_tasks(ctx: Ctx) -> list[str]:
-    """The tasks Implement turns green: neither closed nor blocked, and not `preserves` (no Red, 3.4 П4)."""
+    """The tasks Implement turns green: not closed, and not `preserves` (no Red, 3.4 П4)."""
     return [tid for tid in ctx.tasks
-            if ctx.task_state(tid) not in ("cancelled", "superseded", "blocked") and not is_preserves(ctx, tid)]
+            if ctx.task_state(tid) not in ("cancelled", "superseded") and not is_preserves(ctx, tid)]
 
 
 def _implement_do(ctx: Ctx, tid: str) -> list[str]:
@@ -1335,7 +1347,7 @@ def _implemented_preserves(ctx: Ctx) -> Outcome | None:
     from deltafuse.core.test_runs import run_description
 
     for tid, (_, meta) in ctx.tasks.items():
-        if meta.get("requirement_delta") != "preserves" or ctx.task_state(tid) in ("cancelled", "blocked"):
+        if meta.get("requirement_delta") != "preserves" or ctx.task_state(tid) == "cancelled":
             continue
         found = _preserves_errors(ctx, tid)
         if not found:
@@ -1524,7 +1536,7 @@ PREFIX: tuple[Requirement, ...] = (
     _r("open.chain", None, "human", None, "the Change's journal is intact", _open_chain),
     _r("open.change", None, "human", None, "change.yaml reads, with a valid id", _open_change),
     _r("open.tests", None, "human", None, "`workflow.tests` can build this route's runs", _open_tests),
-    _r("open.blocked", None, "human", None, "no unanswered `done --blocked`", _open_blocked),
+    _r("open.issues", None, "human", None, "no issue of the Worker the human has not answered", _open_issues),
     _r("open.package", None, "worker", None, "Worker files are their last record's bytes", _open_package),
     _r("open.decisions", None, "human", None, "no proposed Decision of this Change", _open_decisions),
     _r("open.decisions_recorded", None, "human", None, "every decided Decision has its `decide` record",

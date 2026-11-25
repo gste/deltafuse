@@ -66,6 +66,9 @@ class Walker(Driver):
     def done(self, *extra: str) -> tuple[int, dict[str, Any]]:
         code, data = super().done(*extra)
         self.errors += [str(e) for e in data.get("errors") or []]
+        hook = self.at.get("refused") if data.get("errors") and not data.get("halt") else None
+        if hook is not None and hook(self, data):
+            raise Stop
         return code, data
 
     def act(self, data: dict[str, Any]) -> list[str]:
@@ -205,7 +208,6 @@ def test_an_accepted_decision_keeps_the_answer(tmp_path: Path):
 # --- step 6: the Worker's issue -------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 6: refusals to the Worker name `deltafuse issue`")
 def test_a_refusal_of_the_writer_names_issue_not_the_human_command(tmp_path: Path):
     """Н2: the Writer's refusal of a closed step printed `deltafuse decide ...` to the Worker."""
     walker = Walker(product(tmp_path / "h2"), Plan(CHANGE), at={"analyzed.routing": lambda w, d: True})
@@ -350,3 +352,78 @@ def test_a_weakened_test_of_the_base_stops_implement(tmp_path: Path):
     final = walk(walker, limit=40)
     assert not held(walker, "implemented") and not journal(walker)[-1].get("kind") == "archive", final
     assert any("test_char.py" in e for e in walker.errors), walker.errors
+
+
+def _other_capability(root: Path) -> None:
+    """A second capability, `system.other`, owning `lib/`: a task of `system.core` may not write its code."""
+    catalog = root / "docs" / "spec" / "_capabilities.yaml"
+    data = yaml.safe_load(catalog.read_text(encoding="utf-8"))
+    data["domains"]["system"]["capabilities"]["other"] = {"summary": "Other", "spec": ["docs/spec/other.md"],
+                                                          "code_roots": ["lib"]}
+    catalog.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    (root / "docs" / "spec" / "other.md").write_text("# Other\n\n## REQ-01\n\nThe other part.\n", encoding="utf-8")
+    (root / "lib").mkdir()
+    (root / "lib" / "other.py").write_text("Y = 1\n", encoding="utf-8")
+    config = root / ".deltafuse" / "config.yaml"
+    settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+    settings["workflow"]["code_roots"] = ["src/**", "lib/**", "tests/**"]
+    config.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--no-verify", "-m", "a second capability")
+
+
+def test_an_ownership_refusal_is_raised_as_an_issue_and_the_human_returns_the_change_to_analyze(tmp_path: Path):
+    """The scenario of П2's report: the task needs the code of a capability the Change does not route. The refusal
+    names `deltafuse issue`; the halt offers the return to Analyze; routing is written again."""
+    root = product(tmp_path / "own")
+    _other_capability(root)
+    seen: dict[str, Any] = {}
+
+    def raise_it(w: Walker, data: dict[str, Any]) -> bool:
+        seen["errors"] = list(data.get("errors") or [])
+        code, out = w.cli("issue", w.change, "--note", "TASK-001 changes lib/other.py: the routing misses system.other")
+        assert code == 0, out
+        _, seen["halt"] = w.next()
+        code, out = w.cli("issue", w.change, "--note", "again")
+        seen["second"] = (code, out)
+        return True
+
+    walker = Walker(root, Plan(CHANGE, answers={"spec": [f"accept-spec:{CHANGE}"]},
+                               tasks=[Task("TASK-001", "Y = 2", file="lib/other.py")]),
+                    at={"refused": raise_it})
+    walk(walker)
+    assert any("deltafuse issue" in e for e in seen["errors"]), seen["errors"]
+    halt = seen["halt"]
+    assert halt["requirement"]["id"] == "open.issues" and halt["halt"]["kind"] == "blocked", halt
+    assert "the routing misses system.other" in halt["instruction"]
+    ids = {c["id"] for c in halt["halt"]["choices"]}
+    assert {"return-decompose", "return-analyze", "dismiss:" + str(gates.fold(walker.change).issue["seq"]),
+            "close-rejected"} <= ids, ids
+    assert seen["second"][0] == 1 and "is open" in seen["second"][1]  # one open issue at a time
+
+    command = next(c["command"] for c in halt["halt"]["choices"] if c["id"] == "return-analyze")
+    import shlex
+
+    code, out = walker.cli(*shlex.split(command.replace("<why>", "route system.other"))[1:])
+    assert code == 0, out
+    assert gates.fold(walker.change).issue is None  # the human's verdict answers it
+    _, data = walker.next()
+    assert data["gate"] == "analyzed" and data["halt"] is None
+    assert "route system.other" in data["instruction"]
+
+
+def test_a_dismissed_issue_is_not_raised_again_unchanged(tmp_path: Path):
+    def raise_it(w: Walker, data: dict[str, Any]) -> bool:
+        assert w.cli("issue", w.change, "--note", "the claims are unclear")[0] == 0
+        seq = gates.fold(w.change).issue["seq"]
+        code, out = w.cli("decide", w.change, "--dismiss", str(seq), "--note", "they are clear enough")
+        assert code == 0, out
+        _, w.after = w.next()
+        w.returned = w.cli("issue", w.change, "--note", "the claims are unclear")
+        return True
+
+    walker = Walker(product(tmp_path / "dismiss"), Plan(CHANGE), at={"analyzed.routing": raise_it})
+    walk(walker)
+    assert walker.after["halt"] is None and "they are clear enough" in walker.after["instruction"], walker.after
+    code, out = walker.returned
+    assert code == 1 and "dismissed this issue" in out, out

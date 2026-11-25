@@ -15,7 +15,7 @@ from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.installer import install
 from deltafuse.core.task_snapshot import declaring_snapshot
 from deltafuse.core.protocol import done
-from tests.fixtures.change_builder import MockChangeBuilder, flat_records, record_green_attempt
+from tests.fixtures.change_builder import MockChangeBuilder, flat_records, raise_issue, record_green_attempt
 
 BEFORE = "def limit():\n    return None\n"
 AFTER = "def limit():\n    return 10\n"
@@ -61,8 +61,8 @@ def test_the_second_declaring_gate_keeps_the_first_snapshot(tmp_path: Path, repo
     # Implement again; the oracle proves wrong, the task is blocked, the human reopens it.
     record_green_attempt(change, "TASK-001")
     # The Worker's `done --blocked` (3.4 П9).
-    data, code = done(change, blocked="oracle wrong")
-    assert code == 0 and data["recorded"] == ["blocked TASK-001"], data
+    data, code = raise_issue(change, "oracle wrong")
+    assert code == 0 and data["recorded"] == ["issue TASK-001"], data
     result = return_change(change, to="declare", task="TASK-001", note="oracle wrong")
     assert "src/core.py" in result["written"]
     assert (tmp_path / "src" / "core.py").read_bytes() == BEFORE.encode()
