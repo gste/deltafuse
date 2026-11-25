@@ -1586,7 +1586,8 @@
             "depends_on": [],
             "requirement_delta": [
               "none",
-              "changes"
+              "changes",
+              "preserves"
             ],
             "slice": [
               "system.core"
@@ -1604,7 +1605,7 @@
           "fields": {
             "allowed_paths": "every file it may write: code and its tests",
             "depends_on": "tasks that must be implemented first",
-            "requirement_delta": "changes: it delivers a requirement this Change adds or modifies; none: the requirement stands as it is",
+            "requirement_delta": "changes: it delivers a requirement this Change adds or modifies (Red, then Green); none: the requirement stands - its Red fails before the fix, or already passes and guards it; preserves: the behaviour stays, the product changes (a refactoring, a dependency) - no new test, the whole suite before and after",
             "slice": "the slice (its capability) whose requirements this task delivers",
             "spec_refs": "the requirements it delivers: <spec file>#<anchor>",
             "title": "one line of the task's outcome"

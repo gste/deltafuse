@@ -145,6 +145,67 @@ def test_the_label_does_not_decide_whether_the_human_is_asked(tmp_path: Path):
     assert held(refactor, "specified") and held(bugfix, "specified")
 
 
+# --- step 4: the proof kind `preserves` -----------------------------------------------------------
+
+
+def _specified(tmp_path: Path, repo_root: Path, *, new_requirement: bool = False):
+    """A Change at Decompose; with *new_requirement* its difference adds REQ-02 (the human accepted it)."""
+    from deltafuse.core.installer import install
+    from tests.fixtures.change_builder import MockChangeBuilder
+
+    install(target_dir=tmp_path, framework_root=repo_root)
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-401", title="Refactor").step_intake().step_analyze()
+    if new_requirement:
+        spec = tmp_path / "docs" / "spec" / "core.md"
+        spec.write_text(spec.read_text(encoding="utf-8") + "\n## REQ-02\n\nThe system SHALL subtract.\n",
+                        encoding="utf-8")
+    return builder.step_specify()
+
+
+def _task(change: Path, **fields: Any):
+    from deltafuse.core.writer import write_artifact
+
+    row = {"slice": "system.core", "title": "Move add into ops", "depends_on": [], "requirement_delta": "preserves",
+           "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": ["src/core.py", "src/ops.py"], **fields}
+    return write_artifact(change, "task", identity="TASK-001", fields=row, body="Move `add` into its own module.")
+
+
+def _refused(change: Path, **fields: Any) -> str:
+    from deltafuse.core.writer import Refused
+
+    with pytest.raises(Refused) as caught:
+        _task(change, **fields)
+    return str(caught.value)
+
+
+def test_a_preserves_task_lists_the_product_and_no_test(tmp_path: Path, repo_root: Path):
+    """Owner's decision 5: a task that keeps every test as it is does not list one; it changes the product."""
+    change = _specified(tmp_path, repo_root).change_dir
+    assert "lists no test path (tests/test_ops.py)" in _refused(
+        change, allowed_paths=["src/core.py", "tests/test_ops.py"])
+    assert "name the product files it changes" in _refused(change, allowed_paths=["tests/**"])
+    assert "name a requirement the task keeps" in _refused(change, spec_refs=["docs/spec/core.md"])
+    _task(change)
+    assert (change / "tasks" / "TASK-001.md").is_file()
+
+
+def test_a_preserves_task_does_not_name_a_requirement_the_change_adds(tmp_path: Path, repo_root: Path):
+    """Section 2.3: the task that delivers a changed requirement is `changes`; a `preserves` task may stand in
+    the same Change on another section (owner's decision 6)."""
+    change = _specified(tmp_path, repo_root, new_requirement=True).change_dir
+    assert "REQ-02 is a requirement this Change adds or modifies" in _refused(
+        change, spec_refs=["docs/spec/core.md#REQ-02"])
+    _task(change)
+
+
+def test_the_form_names_the_three_proof_kinds():
+    from deltafuse.core.model import KINDS
+
+    field = next(f for f in KINDS["task"].fields if f.name == "requirement_delta")
+    assert field.type.values == ("none", "changes", "preserves")
+    assert "preserves" in field.instruction and "the whole suite before and after" in field.instruction
+
+
 # --- step 5: `preserves` on the gates ------------------------------------------------------------
 
 

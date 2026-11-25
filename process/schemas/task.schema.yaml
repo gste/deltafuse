@@ -38,6 +38,7 @@ properties:
     enum:
     - none
     - changes
+    - preserves
   spec_refs:
     type: array
     minItems: 1

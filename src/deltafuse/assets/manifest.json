@@ -12,7 +12,7 @@
     "schemas/routing.schema.yaml": "521710f1c0fe72d23b7b41543a24bfdf8a8d2a76fee1f548a1491d56d7161fa1",
     "schemas/slice.schema.yaml": "de710073d0d0ac17430681d7ea260288ad9a8a275f69a0f8dabbdc130d8305f4",
     "schemas/spec-delta.schema.yaml": "1f6bfe89a703d27ed4837f447c879089cfe31dff347daaa15816046eb1e3b2ad",
-    "schemas/task.schema.yaml": "41031f9d74663dbce96d3a095262c6df06d665b70c7b7e01490cb7ab6c17db2c",
+    "schemas/task.schema.yaml": "9888f57d3ca8572f97bd06ee18217a23d44223777bdfffe740aa521ab59f69fc",
     "skills/analyze/SKILL.md": "c5c73aba0e17f12af30c1808f14d6e6e6171e3b219832ddb21aaad075270e039",
     "skills/declare/SKILL.md": "630e9ee0c3b871e6a06f38a815e967243a7a5ffb00de4c1374659c741b39c308",
     "skills/decompose/SKILL.md": "dbb394ba8c1671968326f79b74fdbf0752723351876c939ed5d3fcf6ea701ac6",

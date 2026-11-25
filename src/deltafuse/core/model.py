@@ -320,8 +320,10 @@ TASK = Kind(
         F("title", Text(min_length=1), "one line of the task's outcome", readers=("core/gates.py:_declare_instruction",)),
         F("depends_on", ListOf(Text(pattern=_TASK_ID)), "tasks that must be implemented first",
           readers=("core/gates.py:_ordered_tasks",)),
-        F("requirement_delta", Enum(("none", "changes")),
-          "changes: it delivers a requirement this Change adds or modifies; none: the requirement stands as it is",
+        F("requirement_delta", Enum(("none", "changes", "preserves")),
+          "changes: it delivers a requirement this Change adds or modifies (Red, then Green); none: the requirement "
+          "stands - its Red fails before the fix, or already passes and guards it; preserves: the behaviour stays, "
+          "the product changes (a refactoring, a dependency) - no new test, the whole suite before and after",
           readers=("core/gates.py:_declared_contradiction",)),
         F("spec_refs", ListOf(Text(), min=1), "the requirements it delivers: <spec file>#<anchor>",
           readers=("core/context.py:validate_task_context_budget",)),
@@ -724,7 +726,38 @@ def reference_problems(kind: str, change_dir: Path, root: Path, ident: str | Non
                                    f"Change adds or modifies; none of {', '.join(refs) or 'its spec_refs'} is - "
                                    f"the Change's: {_valid(shown)}; a task that guards what stands is `none`",
                                    "invalid_payload"))
+        if meta.get("requirement_delta") == "preserves":
+            out += _preserves_problems(change_dir, root, meta)
         out += _task_path_problems(change_dir, root, meta)
+    return out
+
+
+def _preserves_problems(change_dir: Path, root: Path, meta: dict[str, Any]) -> list[Problem]:
+    """3.4 П4 (section 2.3): a task that keeps the behaviour changes the product and no test - it lists no test
+    path (owner's decision 5) and a product one; it names at least one requirement it keeps, and none this
+    Change adds or modifies (that task is `changes`)."""
+    from deltafuse.core.product_layout import product_layout
+
+    out: list[Problem] = []
+    layout = product_layout(root)
+    allowed = [p for p in meta.get("allowed_paths") or [] if isinstance(p, str)]
+    tests = [p for p in allowed if layout.is_test(p)]
+    if tests:
+        out.append(Problem("/allowed_paths", f"preserves: the task keeps every test as it is, so it lists no test "
+                           f"path ({', '.join(tests)}); a task that changes a test is `changes` or `none`",
+                           "invalid_payload"))
+    if not [p for p in allowed if not layout.is_test(p)]:
+        out.append(Problem("/allowed_paths", "preserves: the task changes the product - name the product files it "
+                           "changes (a source file, a build file)", "invalid_payload"))
+    refs = [r for r in meta.get("spec_refs") or [] if isinstance(r, str)]
+    if not any("#" in r for r in refs):
+        out.append(Problem("/spec_refs", "preserves: name a requirement the task keeps, <spec file>#<anchor>",
+                           "invalid_payload"))
+    diff = spec_difference(change_dir)
+    changed = sorted(r for r in refs if r in diff)
+    if changed:
+        out.append(Problem("/requirement_delta", f"preserves: {', '.join(changed)} is a requirement this Change adds "
+                           "or modifies - the task that delivers it is `changes`", "invalid_payload"))
     return out
 
 
