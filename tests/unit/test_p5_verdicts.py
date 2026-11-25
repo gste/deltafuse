@@ -110,7 +110,6 @@ def held(walker: Walker, gate: str) -> bool:
 # --- step 2: who decided ----------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 2: the verdict record names who decided")
 def test_every_record_of_the_human_names_who_decided(tmp_path: Path):
     walker = Walker(product(tmp_path / "who"), Plan(CHANGE, answers={"spec": [f"accept-spec:{CHANGE}"]}),
                     at={"decomposed.tasks": lambda w, d: True})

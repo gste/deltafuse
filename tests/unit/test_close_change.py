@@ -35,7 +35,7 @@ def _closed_as(root: Path, change_id: str) -> str | None:
         return None
     state = fold(found[0])
     assert state.archived is not None and not state.chain_errors
-    return ((state.closed or {}).get("act") or {}).get("status")
+    return ((state.closed or {}).get("act") or {}).get("reason")
 
 
 def _queue(root: Path) -> tuple[list, list]:

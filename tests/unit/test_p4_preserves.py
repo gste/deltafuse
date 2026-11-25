@@ -124,7 +124,7 @@ def test_an_empty_difference_without_an_expectation_passes_specify_without_the_h
     driver, final = walk(tmp_path, "constraint", claim_kind="constraint", stop_at="specified")
     assert [h for h in driver.halts if h["kind"] == "spec"] == []
     assert held(driver, "specified"), final
-    assert not [r for r in journal(driver) if (r.get("act") or {}).get("verdict") == "spec"]
+    assert not [r for r in journal(driver) if (r.get("act") or {}).get("subject") == "spec"]
 
 
 def test_an_empty_difference_with_an_expectation_names_it_at_the_spec_halt(tmp_path: Path):

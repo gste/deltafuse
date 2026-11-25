@@ -79,9 +79,9 @@ def _rewind(root, **act) -> None:
     record(root / "docs" / "changes" / CHANGE, CHANGE, "decide", act, by="human")
 
 
-TASK_REOPEN = {"verdict": "task", "status": "reopened", "id": "TASK-001", "void_from": "declared"}
-SPEC_REJECTED = {"verdict": "spec", "status": "rejected", "void_from": "specified"}
-GAP = {"verdict": "gap", "status": "reopened", "gap": "spec-gap", "void_from": "analyzed"}
+TASK_REOPEN = {"subject": "task:TASK-001", "decision": "returned", "to": "declare", "task": "TASK-001", "void_from": "declared"}
+SPEC_REJECTED = {"subject": "spec", "decision": "returned", "to": "specify", "void_from": "specified"}
+GAP = {"subject": "routing", "decision": "returned", "to": "analyze", "gap": "spec-gap", "void_from": "analyzed"}
 
 
 # 3.4 П9: a rewind voids the gates from its own on (void_from); the last gate left standing is
@@ -100,5 +100,5 @@ def test_a_rewind_receipt_sets_the_last_gate(entry, gate):
     rows.append({"kind": "decide", "change": CHANGE, "act": entry})
     assert last_gate(rows) == gate
     # a verdict that voids nothing (a Decision's) is not a rewind
-    rows.append({"kind": "decide", "change": CHANGE, "act": {"verdict": "decision", "status": "accepted"}})
+    rows.append({"kind": "decide", "change": CHANGE, "act": {"subject": "decision:DEC-0001", "decision": "accepted"}})
     assert last_gate(rows) == gate

@@ -97,7 +97,7 @@ def test_fold_takes_gates_bits_and_verdicts_and_a_void_drops_what_follows():
         _row("gate", {"gate": "intake"}),
         _row("done", {"step": "specify", "unit": "system.core"}),
         _row("gate", {"gate": "analyzed"}),
-        _row("decide", {"verdict": "spec", "status": "accepted"}),
+        _row("decide", {"subject": "spec", "decision": "accepted"}),
         _row("gate", {"gate": "specified"}),
         _row("done", {"step": "decompose", "unit": None}),
         _row("gate", {"gate": "decomposed"}),
@@ -106,20 +106,20 @@ def test_fold_takes_gates_bits_and_verdicts_and_a_void_drops_what_follows():
     assert state.current == "declared" and state.last_gate == "decomposed"
     assert state.spec_verdict() is not None
 
-    voided = gates.fold_rows(rows + [_row("decide", {"verdict": "spec", "status": "rejected", "void_from": "specified"})],
+    voided = gates.fold_rows(rows + [_row("decide", {"subject": "spec", "decision": "returned", "to": "specify", "void_from": "specified"})],
                              "CHG-001")
     assert voided.current == "specified"
     assert voided.bit("specify", "system.core") is None  # owner decision 4: rejection voids the Specify bits
     assert voided.bit("decompose") is None
-    assert (voided.spec_verdict()["act"] or {})["status"] == "rejected"
+    assert (voided.spec_verdict()["act"] or {})["decision"] == "returned"
 
 
 def test_a_gap_voids_from_analyzed_and_the_acceptance_with_it():
     rows = [
         _row("gate", {"gate": g}) for g in ("intake", "analyzed")
-    ] + [_row("decide", {"verdict": "spec", "status": "accepted"})] + [
+    ] + [_row("decide", {"subject": "spec", "decision": "accepted"})] + [
         _row("gate", {"gate": g}) for g in ("specified", "decomposed", "declared", "implemented")
-    ] + [_row("decide", {"verdict": "gap", "status": "reopened", "void_from": "analyzed", "gap": "spec-gap"})]
+    ] + [_row("decide", {"subject": "routing", "decision": "returned", "to": "analyze", "void_from": "analyzed", "gap": "spec-gap"})]
     state = gates.fold_rows(rows, "CHG-001")
     assert state.current == "analyzed" and set(state.held) == {"intake"}
     assert state.spec_verdict() is None
@@ -128,7 +128,7 @@ def test_a_gap_voids_from_analyzed_and_the_acceptance_with_it():
 def test_a_blocked_task_stands_until_the_human_answers_it():
     rows = [_row("done", {"step": "implement", "unit": "TASK-001", "blocked": "the oracle is wrong"})]
     assert "TASK-001" in gates.fold_rows(rows, "CHG-001").blocked
-    rows.append(_row("decide", {"verdict": "task", "status": "cancelled", "id": "TASK-001"}))
+    rows.append(_row("decide", {"subject": "task:TASK-001", "decision": "cancelled", "note": "n"}))
     assert "TASK-001" not in gates.fold_rows(rows, "CHG-001").blocked
 
 
@@ -276,7 +276,7 @@ def test_every_task_closed_halts_for_the_human_e6(tmp_path: Path, repo_root: Pat
 
     task = builder.change_dir / "tasks" / "TASK-001.md"
     record(builder.change_dir, "CHG-001", "decide",
-           {"verdict": "task", "status": "cancelled", "id": "TASK-001"},
+           {"subject": "task:TASK-001", "decision": "cancelled", "note": "n"},
            {task.relative_to(root).as_posix(): content_digest(task.read_bytes())}, by="human")
     answer = _first(builder.change_dir)
     assert answer is not None and answer.id == "declared.live" and answer.owner == "human"

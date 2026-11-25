@@ -543,7 +543,8 @@ def _leash_record(ctx: gates.Ctx, notes: list[str] | None) -> dict[str, Any] | N
     return out
 
 
-def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None = None) -> dict[str, Any]:
+def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None = None,
+                 who: str | None = None) -> dict[str, Any]:
     from deltafuse.core import manifest
 
     _core_requirements(ctx, gate)
@@ -566,10 +567,12 @@ def _record_gate(ctx: gates.Ctx, gate: str, *, by: str, notes: list[str] | None 
     # Every gate record carries the manifest of the code, the specification and the Change (`tree`):
     # what Specify accepted, what Declare found, what changed in a step (3.4 П1).
     tree = manifest.record_tree(ctx.root, ctx.path, write_set=act.get("write_set"))
-    return receipts.append(ctx.path, change=ctx.change_id, kind="gate", act=act, paths=copies, tree=tree, by=by)
+    return receipts.append(ctx.path, change=ctx.change_id, kind="gate", act=act, paths=copies, tree=tree, by=by,
+                           who=who)
 
 
-def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | None = None) -> list[str]:
+def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | None = None,
+                 who: str | None = None) -> list[str]:
     """While every requirement of the current gate holds: do its Core requirements, judge the write
     leash, record the gate, go on - the one loop `done` and the human's acceptance share. The caller
     holds the product mutation lock. Raises Refused when the leash (enforce) refuses a gate."""
@@ -596,7 +599,7 @@ def record_gates(change_dir: Path, *, by: str = "worker", notes: list[str] | Non
                     list(answer.outcome.errors),
                 )
             return recorded
-        _record_gate(ctx, gate, by=by, notes=notes)
+        _record_gate(ctx, gate, by=by, notes=notes, who=who)
         recorded.append(gate)
 
 

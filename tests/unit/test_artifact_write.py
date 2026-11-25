@@ -99,7 +99,7 @@ def test_a_core_write_is_vouched_by_its_record(tmp_path: Path, repo_root: Path):
     task.write_bytes(b"---\nid: TASK-001\n---\n")
 
     record(task.parent.parent, "CHG-603-x", "decide",
-           {"verdict": "task", "status": "reopened", "id": "TASK-001"},
+           {"subject": "task:TASK-001", "decision": "returned", "to": "declare", "task": "TASK-001"},
            {"docs/changes/CHG-603-x/tasks/TASK-001.md": content_digest(task.read_bytes())}, by="human")
     rel = "docs/changes/CHG-603-x/tasks/TASK-001.md"
     assert hand_written_errors(tmp_path, rel, head=None, vouched=vouched_digests(tmp_path)) == []

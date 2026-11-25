@@ -171,7 +171,7 @@ def test_an_expectation_with_an_unchanged_specification_asks_the_human_once(tmp_
     archived = _ends_archived(driver, driver.run())
     assert driver.halts == [{"kind": "spec", "requirement": "specified.verdict"}]
     verdicts = [r["act"] for r in records(archived) if r["kind"] == "decide"]
-    assert [(v["verdict"], v["status"], v["delta"]) for v in verdicts] == [("spec", "accepted", {})]
+    assert [(v["subject"], v["decision"], v["delta"]) for v in verdicts] == [("spec", "accepted", {})]
     assert not (archived / "spec-delta.md").exists()
 
 
@@ -182,7 +182,7 @@ def test_a_rejected_specification_is_specified_again_and_then_accepted(tmp_path:
     archived = _ends_archived(driver, driver.run())
     assert driver.spec_passes == 2  # decision 4: the rejection voided the slice's Specify
     verdicts = [r["act"] for r in records(archived) if r["kind"] == "decide"]
-    assert [v["status"] for v in verdicts] == ["rejected", "accepted"] and verdicts[0]["void_from"] == "specified"
+    assert [v["decision"] for v in verdicts] == ["returned", "accepted"] and verdicts[0]["void_from"] == "specified"
     assert set(driver.done_exits) == {0}
 
 
@@ -224,8 +224,8 @@ def test_every_task_closed_halts_and_the_human_closes_the_change_e6(tmp_path: Pa
     assert any(h["requirement"] == "declared.live" for h in driver.halts)
     archived = _ends_archived(driver, final, converged=False)
     assert [a["gate"] for a in _gates(archived)][-1] == "decomposed"  # `declared` never recorded: closed there
-    closes = [r["act"] for r in records(archived) if r["kind"] == "decide" and r["act"].get("verdict") == "close"]
-    assert closes and closes[0]["status"] == "not-reproduced"
+    closes = [r["act"] for r in records(archived) if r["kind"] == "decide" and r["act"].get("subject") == "change"]
+    assert closes and closes[0]["reason"] == "not-reproduced"
     assert [r["act"]["reason"] for r in records(archived) if r["kind"] == "archive"] == ["not-reproduced"]
 
 

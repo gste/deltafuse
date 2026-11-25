@@ -52,12 +52,12 @@ def test_a_product_level_record_is_only_ever_added(product_at):
     from tests.fixtures.leash_walk import commit
 
     root, _ = product_at("declared")
-    path, _ = receipts.write_product_record(root, kind="decide", act={"verdict": "decision", "status": "accepted",
-                                                                       "id": "DEC-0001"}, paths={})
+    path, _ = receipts.write_product_record(root, kind="decide", act={"subject": "decision:DEC-0001",
+                                                                       "decision": "accepted"}, paths={})
     assert _violations(root) == []  # a new record is the Core's
     commit(root, "a verdict")
     record = json.loads(path.read_text(encoding="utf-8"))
-    record["act"]["status"] = "rejected"
+    record["act"]["decision"] = "rejected"
     path.write_text(json.dumps(record), encoding="utf-8")
     assert any("only ever added" in v for v in _violations(root))
     path.unlink()

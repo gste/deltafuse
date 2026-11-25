@@ -211,11 +211,11 @@ def test_the_human_finds_a_task_by_its_frontmatter_id(tmp_path: Path, repo_root:
     task = builder.change_dir / "tasks" / "TASK-001.md"
     task.rename(task.with_name("TASK-001-penalty-config.md"))
 
-    result = apply_decision(builder.change_dir, status="cancelled", task="TASK-001")
+    result = apply_decision(builder.change_dir, status="cancelled", task="TASK-001", note="not needed")
     assert result["task"] == "TASK-001"
-    assert flat_records(builder.change_dir)[-1]["id"] == "TASK-001"
+    assert flat_records(builder.change_dir)[-1]["subject"] == "task:TASK-001"
     with pytest.raises(DecideError, match="known task ids: TASK-001"):
-        apply_decision(builder.change_dir, status="cancelled", task="TASK-009")
+        apply_decision(builder.change_dir, status="cancelled", task="TASK-009", note="not needed")
 
 
 def test_done_with_nothing_new_records_nothing(tmp_path: Path, repo_root: Path):
@@ -249,6 +249,6 @@ def test_a_rejected_spec_returns_to_analyzed_with_a_receipt(tmp_path: Path, repo
     assert result["change_status"] == "analyzed"
     receipt = flat_records(builder.change_dir)[-1]
     # 3.4 П9: the verdict's one record voids `specified` on; no status is written.
-    assert (receipt["kind"], receipt["verdict"], receipt["status"]) == ("decide", "spec", "rejected")
-    assert receipt["void_from"] == "specified" and "to" not in receipt
+    assert (receipt["kind"], receipt["subject"], receipt["decision"]) == ("decide", "spec", "returned")
+    assert receipt["void_from"] == "specified" and receipt["to"] == "specify"
     assert fold(builder.change_dir).chain_errors == []

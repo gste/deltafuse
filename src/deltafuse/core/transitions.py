@@ -81,6 +81,7 @@ def record_decide(
     act: dict[str, Any],
     paths: dict[str, str] | None = None,
     human_check: str = "none",
+    who: str | None = None,
 ) -> dict[str, Any]:
     """One `decide` record for one act of the human: every file it wrote, moved, restored or
     removed in `paths`. The caller holds the product mutation lock."""
@@ -94,7 +95,7 @@ def record_decide(
         tree = manifest.record_tree(find_repo_root(Path(change_path)), change_path)
     return receipts.append(
         change_path, change=change_id_of(change_path), kind="decide", act=act, paths=paths, by="human",
-        human_check=human_check, tree=tree,
+        human_check=human_check, tree=tree, who=who,
     )
 
 
@@ -102,16 +103,14 @@ def verdict_stands(
     change_path: Path | str,
     *,
     rel: str,
-    verdict: str,
-    status: str,
+    subject: str,
+    decision: str,
     artifact: Path | None = None,
-    artifact_id: str | None = None,
 ) -> bool:
     """The human's latest verdict on this file of the Change is this one, and the file is still what
     the verdict wrote (the latest `decide` record of the Change's journal naming the path)."""
     return receipts.verdict_stands(
-        receipts.records(change_path), rel=rel, verdict=verdict, status=status, artifact=artifact,
-        artifact_id=artifact_id,
+        receipts.records(change_path), rel=rel, subject=subject, decision=decision, artifact=artifact,
     )
 
 
@@ -123,17 +122,17 @@ def latest_gate(change_path: Path | str, gate: str) -> dict[str, Any] | None:
 
 
 def task_verdict(change_path: Path | str, task: str) -> str | None:
-    """The human's latest verdict on this task of the Change (`cancelled`, `reopened`), or None."""
+    """The human's latest decision on this task of the Change (`cancelled`, `returned`), or None."""
     return receipts.task_verdict(change_path, task)
 
 
 def task_reopened(change_path: Path | str, task: str) -> bool:
-    return task_verdict(change_path, task) == "reopened"
+    return task_verdict(change_path, task) == "returned"
 
 
 # Closes the human records with `deltafuse decide <change-dir> --close --status <status> --note ...`.
 CLOSE_STATUSES = frozenset({"rejected", "duplicate", "superseded", "not-reproduced"})
-CLOSE_VERDICT = "close"
+CLOSE_VERDICT = "change"  # the subject of a close (3.4 П5)
 
 
 def _record_trace_warnings(change_path: Path) -> None:

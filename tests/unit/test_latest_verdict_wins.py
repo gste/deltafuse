@@ -24,7 +24,7 @@ from tests.fixtures.change_builder import MockChangeBuilder
 
 def _accepted(repo: Path, delta: Path, cid: str) -> bool:
     return verdict_stands(
-        delta.parent, verdict="spec", status="accepted", artifact_id=cid, rel=delta.relative_to(repo).as_posix(),
+        delta.parent, subject="spec", decision="accepted", rel=delta.relative_to(repo).as_posix(),
         artifact=delta,
     )
 

@@ -126,8 +126,8 @@ def test_reopen_needs_a_blocked_task_and_a_note_needs_reopen(tmp_path: Path, rep
     builder = _decomposed(tmp_path, repo_root)
     with pytest.raises(DecideError, match="only a blocked task is reopened"):
         apply_decision(builder.change_dir, status="reopened", task="TASK-001")
-    with pytest.raises(DecideError, match="--note goes only with --status reopened"):
-        apply_decision(builder.change_dir, status="cancelled", task="TASK-001", note="why")
+    with pytest.raises(DecideError, match="cancelling a task needs the reason"):
+        apply_decision(builder.change_dir, status="cancelled", task="TASK-001")
     assert builder.task_status() == "pending"
     assert fold(builder.change_dir).last_gate == "decomposed"  # nothing was recorded
 

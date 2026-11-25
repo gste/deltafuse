@@ -112,7 +112,7 @@ def test_a_superseded_task_whose_red_is_no_longer_already_green_is_refused(tmp_p
 def test_the_humans_cancel_and_the_cores_supersede_close_a_task(tmp_path: Path, repo_root: Path):
     builder = _decomposed(tmp_path, repo_root, "CHG-753")
     change = builder.change_dir
-    apply_decision(change, status="cancelled", task="TASK-002")
+    apply_decision(change, status="cancelled", task="TASK-002", note="not needed")
     builder.step_declare("TASK-001")
     assert check_gate(change, "declared") == []
     assert next_payload(tmp_path)[0]["halt"] is None  # the Worker's `done` records the gate
@@ -120,7 +120,7 @@ def test_the_humans_cancel_and_the_cores_supersede_close_a_task(tmp_path: Path, 
 
 def test_a_cancel_in_another_change_does_not_vouch_for_this_one(tmp_path: Path, repo_root: Path):
     first = _decomposed(tmp_path, repo_root, "CHG-754")
-    apply_decision(first.change_dir, status="cancelled", task="TASK-002")
+    apply_decision(first.change_dir, status="cancelled", task="TASK-002", note="not needed")
     second = MockChangeBuilder(tmp_path, change_id="CHG-755", title="Other").step_intake().step_analyze().step_specify()
     second.step_decompose(tasks=TWO)
     _hand_set(second.change_dir / "tasks" / "TASK-002.md", status="cancelled")

@@ -289,7 +289,7 @@ def accepted_elsewhere(product_root: Path | str, change_id: str | None) -> dict[
             continue
         row = fold(folder).spec_verdict()
         act = (row or {}).get("act") or {}
-        if act.get("status") != "accepted" or not receipts.intact(row):
+        if act.get("decision") != "accepted" or not receipts.intact(row):
             continue
         for ref, digest in (act.get("delta") or {}).items() if isinstance(act.get("delta"), dict) else []:
             out.setdefault(str(ref), set()).add(str(digest))

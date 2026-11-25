@@ -32,7 +32,9 @@ def test_a_readme_edit_passes_the_hook_and_ci_with_the_allowance(product_at):
     record = result["written"][0]
     assert record.startswith(".deltafuse/receipts/") and "git add -f" in result["commit"]
     data = json.loads((root / record).read_text(encoding="utf-8"))
-    assert data["kind"] == "allow" and data["by"] == "human" and data["act"] == {"note": "the human's own edit"}
+    assert data["kind"] == "allow" and data["by"] == "human" and data["act"] == {"subject": "allow", "decision": "accepted",
+                                                                       "note": "the human's own edit"}
+    assert data["who"]  # 3.4 П5: who allowed it
     assert data["paths"] == {"README.md": receipts.file_digest(root / "README.md")}
     assert commit(root, "readme", verify=True).returncode == 0
     code, payload = leash(root, "--base", start, "--head", "HEAD")

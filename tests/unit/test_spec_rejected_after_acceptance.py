@@ -58,7 +58,7 @@ def _accept_again(builder: MockChangeBuilder) -> dict:
 
 
 def _rejection(change: Path) -> dict:
-    act = [r for r in fold(change).verdicts if (r.get("act") or {}).get("verdict") == "spec"][-1]["act"]
+    act = [r for r in fold(change).verdicts if (r.get("act") or {}).get("subject") == "spec"][-1]["act"]
     return act
 
 
@@ -72,7 +72,7 @@ def test_rejecting_after_decompose_returns_the_change_to_analyzed(tmp_path: Path
     # no file is rewritten.
     state = fold(change)
     assert state.last_gate == "analyzed" and state.current == "specified"
-    assert _rejection(change)["status"] == "rejected" and _rejection(change)["void_from"] == "specified"
+    assert _rejection(change)["decision"] == "returned" and _rejection(change)["void_from"] == "specified"
     assert state.bit("specify", "system.core") is None
     assert not state.chain_errors
     # No gate ahead opens on the rejected specification: `specified` waits for the human again.

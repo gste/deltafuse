@@ -34,7 +34,7 @@ def _model_holds(root: Path, archived: Path) -> list[dict]:
 
 
 def _spec_verdict(rows: list[dict]) -> dict:
-    return [r["act"] for r in rows if r["kind"] == "decide" and r["act"].get("verdict") == "spec"][-1]
+    return [r["act"] for r in rows if r["kind"] == "decide" and r["act"].get("subject") == "spec"][-1]
 
 
 def _two_capabilities(root: Path) -> None:

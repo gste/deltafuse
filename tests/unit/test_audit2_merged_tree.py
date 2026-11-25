@@ -69,7 +69,7 @@ def test_closing_a_change_from_any_status_passes_the_hook(product_at, stage):
     archived = next((root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}"))
     from deltafuse.core.gates import fold
 
-    assert ((fold(archived).closed or {}).get("act") or {}).get("status") == "rejected"
+    assert ((fold(archived).closed or {}).get("act") or {}).get("reason") == "rejected"
     _clean(root)
     _hooked(root, "the human closes the Change and it is archived")
 

@@ -42,7 +42,7 @@ def _change(tmp_path: Path) -> Path:
     _record(change, "red", "TASK-002", "already-green", failed=[], passed=["tests.test_net::test_in_process"])
     _task(change, "TASK-003")
     _record(change, "red", "TASK-003", "expected-failure", failed=["tests.test_dropped::test_x"], passed=[])
-    record(change, "CHG-001", "decide", {"verdict": "task", "status": "cancelled", "id": "TASK-003"}, by="human")
+    record(change, "CHG-001", "decide", {"subject": "task:TASK-003", "decision": "cancelled", "note": "n"}, by="human")
     return change
 
 

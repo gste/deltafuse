@@ -116,8 +116,33 @@ def _check_password(product_root: Path, password_prompt: Callable[[], str] | Non
     return "password"
 
 
+def who_decides(product_root: Path) -> str:
+    """Who decided (3.4 П5, owner's decision 4): `git config user.name` and `user.email` where `decide` runs;
+    without git, the user of the operating system. An attribution for people, not a check of identity - the
+    Human Gate password is the check (`human_check`)."""
+    import getpass
+    import subprocess
+
+    def git(key: str) -> str:
+        try:
+            out = subprocess.run(["git", "config", key], cwd=product_root, capture_output=True, text=True,
+                                 timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return out.stdout.strip() if out.returncode == 0 else ""
+
+    name, email = git("user.name"), git("user.email")
+    if name or email:
+        return f"{name} <{email}>".strip() if email else name
+    try:
+        return getpass.getuser()
+    except Exception:  # noqa: BLE001 - no user name known to the OS
+        return "unknown"
+
+
 def _record(change_dir: Path, **kwargs: Any) -> dict[str, Any]:
-    """The one `decide` record of this act (transitions.record_decide)."""
+    """The one `decide` record of this act (transitions.record_decide), naming who decided."""
+    kwargs.setdefault("who", who_decides(find_repo_root(change_dir)))
     try:
         return record_decide(change_dir, **kwargs)
     except (ReceiptError, TransitionError, OSError) as ex:
@@ -173,6 +198,7 @@ def cancel_task(
     change_dir: Path,
     task: str,
     *,
+    note: str | None = None,
     password_prompt: Callable[[], str] | None = None,
 ) -> dict[str, Any]:
     """The human cancels a task: what it promised is dropped from the Change.
@@ -181,6 +207,9 @@ def cancel_task(
     human's answers to that halt. 3.4 П9: the verdict is the record - no status is written.
     """
     _require_change_dir(change_dir, "--task")
+    _check_note(note)
+    if not (note or "").strip():
+        raise DecideError('cancelling a task needs the reason: --note "<why>"; nothing was written')
     product_root = find_repo_root(change_dir)
     try:
         task_file, task_id = _artifact_file(change_dir / "tasks", task, "task")
@@ -195,7 +224,8 @@ def cancel_task(
         with ProductMutationLock(product_root):
             _record(
                 change_dir,
-                act={"verdict": "task", "status": "cancelled", "id": task_id, "task_from": state_now},
+                act={"subject": f"task:{task_id}", "decision": "cancelled", "note": str(note).strip(),
+                     "task_from": state_now},
                 human_check=human_check,
             )
     rel = _rel(product_root, task_file)
@@ -299,6 +329,7 @@ def reopen_task(
         raise DecideError("cannot reopen: " + "; ".join(problems) + "; nothing was written")
     human_check = _check_password(product_root, password_prompt)
     rel = _rel(product_root, task_file)
+    was = gates.subject_digest(gates.Ctx(change_dir, state=state), "declare", task_id)
     with ProductMutationLock(product_root):
         archive = _new_archive(change_dir, task_id)
         pairs: list[tuple[Path, Path]] = []
@@ -323,8 +354,9 @@ def reopen_task(
         # back - what the leash vouches for until the human commits.
         paths = _moved(product_root, pairs)
         paths.update(receipts.digests_of(product_root, [archive / "reopen.yaml", *restored]))
-        act: dict[str, Any] = {"verdict": "task", "status": "reopened", "id": task_id, "task_from": "blocked",
-                               "archive": _rel(product_root, archive), "void_from": "declared"}
+        act: dict[str, Any] = {"subject": f"task:{task_id}", "decision": "returned", "to": "declare",
+                               "task": task_id, "task_from": "blocked", "archive": _rel(product_root, archive),
+                               "void_from": "declared", "was": was}
         if note:
             act["note"] = note
         _record(change_dir, act=act, paths=paths, human_check=human_check)
@@ -378,7 +410,8 @@ def reopen_gap(
     with ProductMutationLock(product_root):
         archive = _archive_verification(
             change_dir, product_root, change_id, human_check=human_check, gap=gap, note=note,
-            act={"verdict": "gap", "status": "reopened", "id": change_id, "gap": gap, "void_from": "analyzed"},
+            act={"subject": "routing", "decision": "returned", "to": "analyze", "gap": gap, "void_from": "analyzed",
+                 "was": gates.subject_digest(gates.Ctx(change_dir, state=state), "analyze")},
         )
     written = [_rel(product_root, archive)]
     return _result("gap", "reopened", human_check, {"gap": gap, "from": state.last_gate}, written)
@@ -518,7 +551,7 @@ def close_change(
     with ProductMutationLock(product_root):
         _record(
             change_dir,
-            act={"verdict": CLOSE_VERDICT, "status": status, "id": change_id, "note": note.strip()},
+            act={"subject": CLOSE_VERDICT, "decision": "closed", "reason": status, "note": note.strip()},
             human_check=human_check,
         )
         try:
@@ -558,7 +591,7 @@ def decide_plan(
     product_root = find_repo_root(change_dir)
     state = _fold(change_dir)
     ctx = gates.Ctx(change_dir, state=state)
-    act: dict[str, Any] = {"verdict": "plan", "status": status, "id": state.change_id}
+    act: dict[str, Any] = {"subject": "plan", "decision": "accepted" if status == "accepted" else "returned"}
     if note:
         act["note"] = note.strip()
     if status == "accepted":
@@ -566,13 +599,13 @@ def decide_plan(
         if answer is None or answer.id != "decomposed.plan":
             named = answer.id if answer is not None else f"the current gate {state.current!r}"
             raise DecideError(f"there is no plan for the Human Gate to answer: {named} comes first; nothing was written")
-        act["write_set_digest"] = gates.write_set_now(ctx)["digest"]
+        act["write_set_digest"] = act["was"] = gates.write_set_now(ctx)["digest"]
     else:
         if not note or not note.strip():
             raise DecideError('rejecting a plan needs the reason for Decompose: --note "<why>"')
         if state.held.get("specified") is None:
             raise DecideError(f"the Change has no plan to reject yet (current gate {state.current!r}); nothing was written")
-        act["void_from"] = "decomposed"
+        act.update({"to": "decompose", "void_from": "decomposed", "was": gates.subject_digest(ctx, "decompose")})
     human_check = _check_password(product_root, password_prompt)
     recorded: list[str] = []
     gate_errors: list[str] = []
@@ -580,7 +613,7 @@ def decide_plan(
         _record(change_dir, act=act, human_check=human_check)
         if status == "accepted":
             try:
-                recorded = record_gates(change_dir, by="human")
+                recorded = record_gates(change_dir, by="human", who=who_decides(product_root))
             except Refused as ex:
                 gate_errors = ex.errors
     return _result(
@@ -652,7 +685,7 @@ def allow_paths(
         raise DecideError("--allow cannot cover " + "; ".join(refused) + "; nothing was written")
     human_check = _check_password(product_root, password_prompt)
     allowed = {rel: receipts.file_digest(product_root / rel) for rel in files}
-    act: dict[str, Any] = {"note": note.strip()}
+    act: dict[str, Any] = {"subject": "allow", "decision": "accepted", "note": note.strip()}
     from deltafuse.core.spec_acceptance import ANCHORS, is_anchor_file, sections_now
 
     spec_files = [rel for rel in files if is_anchor_file(rel)]
@@ -672,7 +705,7 @@ def allow_paths(
         try:
             target, _ = receipts.write_product_record(
                 product_root, kind="allow", act=act, paths=allowed, by="human",
-                human_check=human_check,
+                human_check=human_check, who=who_decides(product_root),
             )
         except (ReceiptError, OSError) as ex:
             raise DecideError(f"the allowance was not recorded: {ex}") from ex
@@ -734,13 +767,11 @@ def apply_decision(
             raise DecideError("Pass exactly one of --decision, --spec or --task")
         if status == "reopened":
             return reopen_task(Path(start).resolve(), task, note=note, password_prompt=password_prompt)
-        if note is not None:
-            raise DecideError("--note goes only with --status reopened (--task or --gap) or with --close")
         if status != "cancelled":
             raise DecideError(f"--task takes only --status cancelled or reopened, got {status!r}")
-        return cancel_task(Path(start).resolve(), task, password_prompt=password_prompt)
+        return cancel_task(Path(start).resolve(), task, note=note, password_prompt=password_prompt)
     if note is not None:
-        raise DecideError("--note goes only with --status reopened (--task or --gap) or with --close")
+        raise DecideError("--note goes with --task, --gap, --plan or --close, not with --spec or --decision")
     if status not in DECIDE_STATUSES:
         raise DecideError(f"status must be accepted or rejected, got {status!r}")
     if bool(decision) == bool(spec):
@@ -768,7 +799,7 @@ def apply_decision(
         before = dec_path.read_bytes()
         atomic_replace(dec_path, new_text.encode("utf-8"))
         paths = {written[0]: receipts.content_digest(new_text.encode("utf-8"))}
-        act = {"verdict": "decision", "status": status, "id": dec_id}
+        act = {"subject": f"decision:{dec_id}", "decision": status}
         change_dir = None
         if change_id and (start_path / "change.yaml").is_file():
             change_dir = start_path
@@ -791,7 +822,8 @@ def apply_decision(
             else:
                 # No Change: a product-level record (3.4 П1), a file of its own.
                 receipts.write_product_record(
-                    product_root, kind="decide", act=act, paths=paths, by="human", human_check=human_check
+                    product_root, kind="decide", act=act, paths=paths, by="human", human_check=human_check,
+                    who=who_decides(product_root),
                 )
         except (DecideError, ReceiptError, OSError) as ex:
             if change_status is None:
@@ -837,7 +869,8 @@ def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], st
     change_id = state.change_id
     rel = _rel(product_root, delta)
     written = [rel] if delta.is_file() else []
-    act: dict[str, Any] = {"verdict": "spec", "status": status, "id": change_id}
+    act: dict[str, Any] = {"subject": "spec", "decision": "accepted" if status == "accepted" else "returned",
+                           "was": gates.subject_digest(ctx, "specify")}
     paths = {rel: receipts.file_digest(delta)}
     gate_errors: list[str] = []
     recorded: list[str] = []
@@ -864,13 +897,13 @@ def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], st
                 written.append(CATALOG_REL)
             _record(change_dir, act=act, paths=paths, human_check=human_check)
             try:
-                recorded = record_gates(change_dir, by="human")
+                recorded = record_gates(change_dir, by="human", who=who_decides(product_root))
             except Refused as ex:
                 # The verdict is recorded; the gate is not - `deltafuse done` records it once the
                 # write leash passes. The click landed, the gate did not: say so.
                 gate_errors = ex.errors
         else:
-            act["void_from"] = "specified"
+            act.update({"to": "specify", "void_from": "specified"})
             if state.held.get("specified") is not None:
                 archive = _archive_verification(
                     change_dir, product_root, change_id, human_check=human_check, gap="spec-rejected", note=None,

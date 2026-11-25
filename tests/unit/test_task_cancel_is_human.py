@@ -50,7 +50,7 @@ def test_the_human_cancels_a_blocked_task_and_the_receipt_says_so(tmp_path: Path
     assert code == 0 and data["recorded"] == ["blocked TASK-001"]
     assert _halted_on(tmp_path, "TASK-001")
 
-    result = apply_decision(builder.change_dir, status="cancelled", task="TASK-001")
+    result = apply_decision(builder.change_dir, status="cancelled", task="TASK-001", note="not needed")
     assert result["ok"] and result["gate"] == "task" and result["from"] == "blocked"
     assert builder.task_status() == "cancelled"
     assert task_verdict(builder.change_dir, "TASK-001") == "cancelled"
@@ -64,5 +64,5 @@ def test_decide_task_takes_only_cancelled_and_honours_the_password(tmp_path: Pat
 
     monkeypatch.setattr(gate_password, "is_enabled", lambda root: True)
     with pytest.raises(DecideError, match="password"):
-        apply_decision(builder.change_dir, status="cancelled", task="TASK-001")
+        apply_decision(builder.change_dir, status="cancelled", task="TASK-001", note="not needed")
     assert builder.task_status() == "pending"

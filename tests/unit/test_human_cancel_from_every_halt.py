@@ -44,7 +44,7 @@ def test_the_already_green_halt_names_a_cancel_that_works(tmp_path: Path, repo_r
     commands = [row["command"] or "" for row in data["halt"]["choices"]]
     assert any("--task TASK-001 --status cancelled" in c for c in commands)
 
-    result = apply_decision(change, status="cancelled", task="TASK-001")
+    result = apply_decision(change, status="cancelled", task="TASK-001", note="not needed")
     # `from` is the task's computed state: its Red stands.
     assert result["ok"] and result["from"] == "declared"
     from deltafuse.core.gates import Ctx
@@ -60,7 +60,7 @@ def test_the_human_cancels_a_task_in_Implement(tmp_path: Path, repo_root: Path):
     change = builder.change_dir
     builder._core_advance("declared")
     # The task is `declared` by its Red (no status is read); the human cancels it all the same.
-    assert apply_decision(change, status="cancelled", task="TASK-001")["from"] == "declared"
+    assert apply_decision(change, status="cancelled", task="TASK-001", note="not needed")["from"] == "declared"
 
 
 def test_the_worker_has_no_command_that_cancels(tmp_path: Path, repo_root: Path):

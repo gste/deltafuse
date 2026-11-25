@@ -157,8 +157,8 @@ def test_the_plan_gate_rejected_with_a_note_then_accepted(tmp_path: Path):
 
     [archive] = (root / "docs" / "archive" / "changes").glob(f"*-{change_id}")
     rows = receipts.records(archive)
-    verdicts = [r["act"] for r in rows if r["kind"] == "decide" and r["act"].get("verdict") == "plan"]
-    assert [v["status"] for v in verdicts] == ["rejected", "accepted"]
+    verdicts = [r["act"] for r in rows if r["kind"] == "decide" and r["act"].get("subject") == "plan"]
+    assert [v["decision"] for v in verdicts] == ["returned", "accepted"]
     assert verdicts[0]["void_from"] == "decomposed" and verdicts[0]["note"] == "what to change"
     decomposed = [r for r in rows if r["kind"] == "gate" and r["act"]["gate"] == "decomposed"]
     assert len(decomposed) == 1 and decomposed[0]["act"]["write_set"]["digest"] == verdicts[1]["write_set_digest"]

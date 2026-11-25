@@ -159,7 +159,7 @@ def archive_change(change_path: Path | str) -> Path:
                 "Overwriting historical archive records is strictly prohibited."
             )
         moves = intake_moves(root, change_data, cpath)
-        reason = str((state.closed.get("act") or {}).get("status")) if state.closed is not None else GATES[-1]
+        reason = str((state.closed.get("act") or {}).get("reason")) if state.closed is not None else GATES[-1]
         receipts.append(
             cpath, change=cid, kind="archive",
             act={"dest": dest_dir.relative_to(root).as_posix(), "from": cpath.relative_to(root).as_posix(),

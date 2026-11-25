@@ -707,7 +707,7 @@ def test_a_record_decide_gap_archived_is_the_humans_whatever_its_line_endings(tm
     green.unlink()
     other.unlink()  # deleted, but not by `decide`
     record(change, "CHG-001", "decide",
-           {"verdict": "gap", "status": "reopened", "void_from": "analyzed",
+           {"subject": "routing", "decision": "returned", "to": "analyze", "void_from": "analyzed",
             "archive": "docs/changes/CHG-001/reopened/verify.1"},
            {"docs/changes/CHG-001/evidence/green/TASK-001.yaml": "deleted",
             "docs/changes/CHG-001/reopened/verify.1/evidence/green/TASK-001.yaml": content_digest(moved.read_bytes())},

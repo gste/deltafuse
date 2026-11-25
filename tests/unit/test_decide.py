@@ -75,7 +75,8 @@ def test_bootstrap_decision_with_null_change(tmp_path: Path, repo_root: Path):
 
     [record] = [r for r in product_records(tmp_path) if r["kind"] == "decide"]
     assert record["kind"] == "decide" and record["change"] is None
-    assert record["act"] == {"verdict": "decision", "status": "accepted", "id": "DEC-0001"}
+    assert record["act"] == {"subject": "decision:DEC-0001", "decision": "accepted"}
+    assert record["who"]  # 3.4 П5: who decided
 
 
 def test_hand_written_spec_accepted_does_not_close_specified(tmp_path: Path, repo_root: Path):
@@ -136,7 +137,7 @@ def test_decide_spec_accepted_applies_the_transition_with_a_receipt(tmp_path: Pa
     rows = flat_records(builder.change_dir)
     verdict = [r for r in rows if r.get("kind") == "decide"][-1]
     last = [r for r in rows if r.get("kind") == "gate"][-1]
-    assert (verdict["verdict"], verdict["status"]) == ("spec", "accepted")
+    assert (verdict["subject"], verdict["decision"]) == ("spec", "accepted")
     assert last["gate"] == "specified" and last["by"] == "human" and last["seq"] > verdict["seq"]
     assert fold(builder.change_dir).chain_errors == []
     assert check_gate(builder.change_dir, "specified") == []
@@ -243,7 +244,7 @@ def test_decide_spec_checks_before_it_records_an_acceptance(
     # verdict is the record (void_from specified); spec-delta.md is not rewritten.
     assert main(["decide", str(builder.change_dir), "--spec", "--status", "rejected"]) == 0
     rejection = [r for r in records(builder.change_dir) if r.get("kind") == "decide"][-1]["act"]
-    assert (rejection["status"], rejection["void_from"]) == ("rejected", "specified")
+    assert (rejection["decision"], rejection["void_from"]) == ("returned", "specified")
 
 
 def test_decide_spec_reports_a_transition_that_did_not_land(tmp_path: Path, repo_root: Path, capsys):

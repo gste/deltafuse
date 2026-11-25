@@ -117,7 +117,7 @@ def test_a_root_file_a_task_declares_is_not_unowned(tmp_path: Path):
     from tests.fixtures.change_builder import record as journal
 
     journal(root / CHANGE, Path(CHANGE).name, "decide",
-            {"verdict": "task", "status": "cancelled", "id": "TASK-002"}, by="human")
+            {"subject": "task:TASK-002", "decision": "cancelled", "note": "n"}, by="human")
     # 3.4 П2: what a task declares is the Change's write set, recorded when Decompose closes - the live
     # tasks' paths, so a cancelled task's are not in it.
     ws = writeset.compute(root / CHANGE, held={})

@@ -337,7 +337,7 @@ class MockChangeBuilder:
             })
         elif status == "cancelled":
             record(self.change_dir, self.change_id, "decide",
-                   {"verdict": "task", "status": "cancelled", "id": task_id}, by="human")
+                   {"subject": f"task:{task_id}", "decision": "cancelled", "note": "n"}, by="human")
         else:
             raise AssertionError(f"fixture bug: a task is closed as cancelled or superseded, not {status!r}")
         return self

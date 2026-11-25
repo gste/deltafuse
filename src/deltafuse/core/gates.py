@@ -155,27 +155,111 @@ class Fold:
     def bit(self, step: str, unit: str | None = None) -> dict[str, Any] | None:
         return self.bits.get((step, unit))
 
-    def spec_verdict(self) -> dict[str, Any] | None:
-        """The human's standing word on the specification: the latest `--spec` verdict no later
+    def verdict_on(self, subject: str) -> dict[str, Any] | None:
+        """The human's standing word on a subject (3.4 П5, section 2.2): the latest verdict on it no later
         verdict voided."""
         for row in reversed(self.verdicts):
-            if (row.get("act") or {}).get("verdict") == "spec":
+            if (row.get("act") or {}).get("subject") == subject:
                 return row
         return None
 
+    def spec_verdict(self) -> dict[str, Any] | None:
+        return self.verdict_on("spec")
+
     def task_verdict(self, task: str) -> dict[str, Any] | None:
-        for row in reversed(self.verdicts):
-            act = row.get("act") or {}
-            if act.get("verdict") == "task" and act.get("id") == task:
-                return row
-        return None
+        return self.verdict_on(f"task:{task}")
 
     def last_void(self) -> dict[str, Any] | None:
         return self.voids[-1] if self.voids else None
 
 
-# The gate a verdict stands on: a later verdict that voids from it or an earlier gate drops it.
-_VERDICT_GATE = {"spec": "specified", "plan": "decomposed"}
+# --- the human's verdict: one record, its subject and the gate it stands on (3.4 П5) ------------------
+
+
+@dataclass(frozen=True)
+class Subject:
+    """A subject of the human's verdict (section 2.2): the gate it stands on, the step `return --to` names,
+    what is written again, and what its digest `was` is taken over."""
+
+    name: str
+    gate: str
+    step: str
+    writes: str
+    digest_of: str
+
+
+# One table: `void_from` of a return, the Writer's "the step is closed", the halts' choices and
+# docs/state-machine.md are built from it.
+SUBJECTS: tuple[Subject, ...] = (
+    Subject("request", "intake", "intake", "the request (claims)", "the request's claims"),
+    Subject("routing", "analyzed", "analyze", "routing, slices", "routing.yaml and the slices"),
+    Subject("spec", "specified", "specify", "spec-delta, the specification files", "the difference and spec-delta.md"),
+    Subject("plan", "decomposed", "decompose", "tasks", "the write set (`write_set.digest`)"),
+    Subject("task", "declared", "declare", "the task's Red", "the task's oracle as Red froze it"),
+    Subject("task", "implemented", "implement", "the task's Green", "the task's product files"),
+)
+RETURN_STEPS: dict[str, Subject] = {row.step: row for row in SUBJECTS}
+GATE_SUBJECT: dict[str, Subject] = {row.gate: row for row in SUBJECTS}
+# What a verdict decides; `rejected` answers a Decision only.
+DECISIONS = ("accepted", "returned", "cancelled", "closed", "dismissed", "rejected")
+
+
+def subject_of(step: str, task: str | None = None) -> str:
+    """The subject a return to *step* (and *task*) names: `task:<ID>`, or `tasks` for every task."""
+    row = RETURN_STEPS[step]
+    if row.name != "task":
+        return row.name
+    return f"task:{task}" if task else "tasks"
+
+
+def verdict_gate(act: dict[str, Any]) -> str | None:
+    """The gate a verdict stands on (section 2.2): a return - the gate it voids from; an accepted
+    specification or plan - its gate. A later verdict that voids from that gate or an earlier one drops it;
+    the other verdicts (a cancelled task, a Decision, a close, a dismissal) stand on none."""
+    decision = act.get("decision")
+    if decision == "returned":
+        gate = act.get("void_from")
+        return gate if isinstance(gate, str) and gate in GATES else None
+    if decision == "accepted":
+        return {"spec": "specified", "plan": "decomposed"}.get(str(act.get("subject")))
+    return None
+
+
+def _digest(value: Any) -> str:
+    import hashlib
+
+    return "sha256:" + hashlib.sha256(receipts.canonical(value)).hexdigest()
+
+
+def subject_digest(ctx: "Ctx", step: str, task: str | None = None) -> str:
+    """The digest of a subject as it is now (section 2.2, `was`): what the human saw when they decided,
+    and what a proposal must differ from after the human returned it."""
+    if step == "intake":
+        from deltafuse.core.model import request_claim_rows
+
+        return _digest(request_claim_rows(ctx.path))
+    if step == "analyze":
+        files = [ctx.path / "routing.yaml", *sorted((ctx.path / "slices").glob("*.md"))]
+        return _digest({receipts.rel_to(ctx.root, f): receipts.file_digest(f) for f in files})
+    if step == "specify":
+        return _digest({"delta": ctx.difference, "prose": receipts.file_digest(ctx.delta)})
+    if step == "decompose":
+        return str(write_set_now(ctx).get("digest"))
+    tasks = [task] if task else list(ctx.tasks)
+    if step == "declare":
+        oracles: dict[str, Any] = {}
+        for tid in tasks:
+            red = ctx.record("red", tid) or {}
+            oracles[tid] = red.get("red_oracle_tests") or red.get("red_oracle")
+        return _digest(oracles)
+    from deltafuse.core.task_snapshot import task_product_paths
+
+    files_now: dict[str, str] = {}
+    for tid in tasks:
+        meta = (ctx.tasks.get(tid) or (None, {}))[1]
+        for rel in task_product_paths(meta):
+            files_now[rel] = receipts.file_digest(ctx.root / rel)
+    return _digest(files_now)
 
 
 def void_from_of(row: dict[str, Any]) -> str | None:
@@ -219,14 +303,14 @@ def fold_rows(rows: list[dict[str, Any]], change_id: str, chain_errors: list[str
                 }
                 state.verdicts = [
                     r for r in state.verdicts
-                    if gate_index(_VERDICT_GATE.get(str((r.get("act") or {}).get("verdict")), GATES[0])) < first
-                    or (r.get("act") or {}).get("verdict") not in _VERDICT_GATE
+                    if (stands := verdict_gate(r.get("act") or {})) is None or gate_index(stands) < first
                 ]
                 state.voids.append(row)
             state.verdicts.append(row)
-            if act.get("verdict") == "task" and isinstance(act.get("id"), str):
-                state.blocked.pop(act["id"], None)  # the human answered the blocked task
-            if act.get("verdict") == "close":
+            subject = str(act.get("subject") or "")
+            if subject.startswith("task:"):
+                state.blocked.pop(subject.split(":", 1)[1], None)  # the human answered the blocked task
+            if subject == "change" and act.get("decision") == "closed":
                 state.closed = row
         elif kind == "archive":
             state.archived = row
@@ -449,7 +533,7 @@ def closed_tasks(change_dir: Path | str) -> dict[str, str]:
         if not isinstance(tid, str):
             continue
         verdict = state.task_verdict(tid)
-        if verdict is not None and (verdict.get("act") or {}).get("status") == "cancelled":
+        if verdict is not None and (verdict.get("act") or {}).get("decision") == "cancelled":
             out[tid] = "cancelled"
             continue
         red = _load_mapping(change_dir / "evidence" / "red" / f"{tid}.yaml")
@@ -663,7 +747,7 @@ def _open_blocked(ctx: Ctx) -> Outcome | None:
             + (f" (the Worker said: {why})" if why else "")
             + f". The human cancels it, or reopens it for Declare with a note",
             [
-                (f"cancel:{task}", f"Cancel {task}", _decide(ctx, f"--task {task} --status cancelled")),
+                (f"cancel:{task}", f"Cancel {task}", _decide(ctx, f'--task {task} --status cancelled --note "<why>"')),
                 (f"reopen:{task}", f"Reopen {task} for Declare",
                  _decide(ctx, f'--task {task} --status reopened --note "<why>"')),
             ],
@@ -863,7 +947,7 @@ def _specified_delta(ctx: Ctx) -> Outcome | None:
 def standing_acceptance(ctx: Ctx) -> dict[str, Any] | None:
     """The human's standing `--spec accepted` verdict, whatever spec-delta.md holds now, or None."""
     row = ctx.state.spec_verdict()
-    if row is None or (row.get("act") or {}).get("status") != "accepted" or not receipts.intact(row):
+    if row is None or (row.get("act") or {}).get("decision") != "accepted" or not receipts.intact(row):
         return None
     return row
 
@@ -987,10 +1071,7 @@ def _decomposed_done(ctx: Ctx) -> Outcome | None:
 
 def plan_verdict(ctx: Ctx) -> dict[str, Any] | None:
     """The human's standing word on the plan: the latest `--plan` verdict no later verdict voided."""
-    for row in reversed(ctx.state.verdicts):
-        if (row.get("act") or {}).get("verdict") == "plan":
-            return row
-    return None
+    return ctx.state.verdict_on("plan")
 
 
 def _plan_lines(ws: dict[str, Any]) -> str:
@@ -1011,9 +1092,9 @@ def _decomposed_plan(ctx: Ctx) -> Outcome | None:
     ws = write_set_now(ctx)
     row = plan_verdict(ctx)
     act = (row or {}).get("act") or {}
-    if act.get("status") == "accepted" and act.get("write_set_digest") == ws.get("digest"):
+    if act.get("decision") == "accepted" and act.get("write_set_digest") == ws.get("digest"):
         return None
-    again = " (the set changed after the human accepted it)" if act.get("status") == "accepted" else ""
+    again = " (the set changed after the human accepted it)" if act.get("decision") == "accepted" else ""
     return human(
         "plan",
         f"The plan of {ctx.change_id} waits for the human's verdict{again}: what the Change may change - "
@@ -1031,7 +1112,7 @@ def plan_rejection_note(ctx: Ctx) -> str:
     """The human's note on a rejected plan, for the Decompose instruction (until П5: `act.note`)."""
     last = ctx.state.last_void()
     act = (last or {}).get("act") or {}
-    if act.get("verdict") != "plan" or ctx.state.bit("decompose") is not None:
+    if act.get("subject") != "plan" or act.get("decision") != "returned" or ctx.state.bit("decompose") is not None:
         return ""
     note = str(act.get("note") or "").strip()
     return f". The human rejected the plan: {note}" if note else ". The human rejected the plan"
@@ -1097,7 +1178,7 @@ def _declared_contradiction(ctx: Ctx) -> Outcome | None:
             f"Task {tid}: its Red is already-green, yet it promises requirement_delta "
             f"'{meta.get('requirement_delta')}'. The human decides: cancel it if the behaviour already exists, "
             f"or delete {ctx.rel}/evidence/red/{tid}.yaml and have it declared again",
-            [(f"cancel:{tid}", f"Cancel {tid}", _decide(ctx, f"--task {tid} --status cancelled"))],
+            [(f"cancel:{tid}", f"Cancel {tid}", _decide(ctx, f'--task {tid} --status cancelled --note "<why>"'))],
             unit=tid,
         )
     return None
@@ -1107,7 +1188,7 @@ def _declare_instruction(ctx: Ctx, tid: str) -> str:
     from deltafuse.core.decide import latest_reopen
 
     reopen = latest_reopen(ctx.path, tid) if ctx.state.task_verdict(tid) is not None else None
-    if reopen is None or (ctx.state.task_verdict(tid).get("act") or {}).get("status") != "reopened":
+    if reopen is None or (ctx.state.task_verdict(tid).get("act") or {}).get("decision") != "returned":
         title = (ctx.tasks.get(tid) or (None, {}))[1].get("title")
         named = f"{tid} ({title.strip()})" if isinstance(title, str) and title.strip() else tid
         return (f"Declare {named}: write the test that shows the missing behaviour and record Red against the "

@@ -123,9 +123,8 @@ def validate_decision_ref(design_ref: str | None, repo_root: Path) -> list[str]:
             )
         elif not verdict_stands(
             decision_rows(repo_root, meta.get("change") if isinstance(meta.get("change"), str) else None),
-            verdict="decision",
-            status="accepted",
-            artifact_id=str(meta.get("id") or "") or None,
+            subject=f"decision:{meta.get('id') or dec_path.stem}",
+            decision="accepted",
             rel=dec_path.resolve().relative_to(repo_root.resolve()).as_posix(),
             artifact=dec_path,
         ):
@@ -319,9 +318,8 @@ def find_unrecorded_terminal_decisions_for_change(change_id: str, repo_root: Pat
         # path alone let a rewritten or id-reusing record pass as answered (df-gates #7).
         if verdict_stands(
             decision_rows(repo_root, change_id),
-            verdict="decision",
-            status=str(status),
-            artifact_id=dec_id,
+            subject=f"decision:{dec_id}",
+            decision=str(status),
             rel=rel,
             artifact=dec_file,
         ):

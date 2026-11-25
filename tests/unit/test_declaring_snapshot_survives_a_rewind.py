@@ -89,8 +89,8 @@ def test_a_file_a_task_gained_after_the_first_gate_is_snapshotted_as_it_is(tmp_p
     task.write_text(task.read_text(encoding="utf-8").replace("allowed_paths: [src/core.py]", "allowed_paths: [src/core.py, src/extra.py]"), encoding="utf-8")
     code.write_bytes(AFTER.encode())
     # The declared gate recorded a second time (after a reopen voided it), as `done` records it.
-    record(builder.change_dir, "CHG-811", "decide", {"verdict": "task", "status": "reopened", "id": "TASK-001",
-                                                     "void_from": "declared"}, by="human")
+    record(builder.change_dir, "CHG-811", "decide", {"subject": "task:TASK-001", "decision": "returned", "to": "declare",
+                                                     "task": "TASK-001", "void_from": "declared"}, by="human")
     copies = record_declaring_snapshot(tmp_path, builder.change_dir)
     record(builder.change_dir, "CHG-811", "gate", {"gate": "declared", "copied": declaring_paths(builder.change_dir)},
            copies, manifest.record_tree(tmp_path, builder.change_dir))

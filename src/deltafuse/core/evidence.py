@@ -351,8 +351,9 @@ def red_taken_errors(change_path: Path, task: str) -> str | None:
     if state.chain_errors:
         return None  # the gate names the journal
     reopened = {
-        str((row.get("act") or {}).get("id")) for row in state.voids
-        if (row.get("act") or {}).get("verdict") == "task" and (row.get("act") or {}).get("status") == "reopened"
+        str((row.get("act") or {}).get("task")) for row in state.voids
+        if str((row.get("act") or {}).get("subject") or "").startswith("task:")
+        and (row.get("act") or {}).get("decision") == "returned"
     }
     has_red = (Path(change_path) / "evidence" / "red" / f"{task}.yaml").is_file()
     if state.held.get("declared") is None and not (reopened and has_red and task not in reopened):

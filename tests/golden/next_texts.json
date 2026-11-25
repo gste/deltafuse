@@ -362,7 +362,7 @@
         "instruction: Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or reopens it for Declare with a note",
         "halt: blocked",
         "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Task TASK-001 is blocked: it waits for the human (the Worker said: the oracle cannot pass). The human cancels it, or reopens it for Declare with a note Show them as buttons in the chat; a click runs the command.",
-        "choice: Cancel TASK-001: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled",
+        "choice: Cancel TASK-001: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
         "choice: Reopen TASK-001 for Declare: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status reopened --note \"<why>\"",
         "choice: Stop and inspect"
       ]
@@ -377,7 +377,7 @@
         "halt": {
           "choices": [
             {
-              "command": "deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled",
+              "command": "deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
               "id": "cancel:TASK-001",
               "label": "Cancel TASK-001"
             },

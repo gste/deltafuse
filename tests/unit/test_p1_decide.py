@@ -31,8 +31,9 @@ def test_a_gap_reopen_is_one_record_with_every_byte_it_moved_or_rewrote(tmp_path
     act, paths = record["act"], record["paths"]
     assert (record["kind"], record["by"]) == ("decide", "human")
     # 3.4 П9: the verdict voids from `analyzed`; no status is written.
-    assert (act["verdict"], act["status"], act["void_from"], act["gap"]) == ("gap", "reopened", "analyzed", "spec-gap")
-    assert "to" not in act and "rewind" not in act
+    assert (act["subject"], act["decision"], act["void_from"], act["gap"]) == ("routing", "returned", "analyzed",
+                                                                              "spec-gap")
+    assert act["to"] == "analyze" and "rewind" not in act
     rel = "docs/changes/CHG-730"
     assert paths[f"{rel}/verification.md"] == receipts.DELETED
     assert paths[f"{rel}/reopened/verify.1/verification.md"] == receipts.file_digest(
@@ -50,8 +51,8 @@ def test_a_close_is_one_record_that_names_change_yaml(tmp_path: Path, repo_root:
     # 3.4 П9 (decision 1): the verdict, then the archive record; the journal went with the Change.
     [archived] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-731")
     verdict, moved = receipts.records(archived)[before:]
-    assert (verdict["kind"], verdict["act"]["verdict"], verdict["act"]["status"]) == ("decide", "close", "rejected")
-    assert "to" not in verdict["act"] and moved["kind"] == "archive"
+    assert (verdict["kind"], verdict["act"]["subject"], verdict["act"]["decision"]) == ("decide", "change", "closed")
+    assert verdict["act"]["reason"] == "rejected" and moved["kind"] == "archive"
     assert receipts.chain_errors(archived) == []
 
 
@@ -61,15 +62,15 @@ def test_a_verdict_no_longer_stands_once_its_file_changed(tmp_path: Path, repo_r
     builder.step_specify()
     delta = builder.change_dir / "spec-delta.md"
     rel = "docs/changes/CHG-732/spec-delta.md"
-    assert verdict_stands(builder.change_dir, rel=rel, verdict="spec", status="accepted", artifact=delta)
+    assert verdict_stands(builder.change_dir, rel=rel, subject="spec", decision="accepted", artifact=delta)
     # 3.4 П9: decide no longer rewrites spec-delta.md, so the fixture's own bytes stand; make them LF
     # first, then give them a CRLF checkout.
     delta.write_bytes(delta.read_bytes().replace(b"\r\n", b"\n"))
-    assert verdict_stands(builder.change_dir, rel=rel, verdict="spec", status="accepted", artifact=delta)
+    assert verdict_stands(builder.change_dir, rel=rel, subject="spec", decision="accepted", artifact=delta)
     delta.write_bytes(delta.read_bytes().replace(b"\n", b"\r\n"))  # a checkout's line endings: still it
-    assert verdict_stands(builder.change_dir, rel=rel, verdict="spec", status="accepted", artifact=delta)
+    assert verdict_stands(builder.change_dir, rel=rel, subject="spec", decision="accepted", artifact=delta)
     delta.write_text(delta.read_text(encoding="utf-8") + "\nmore\n", encoding="utf-8")
-    assert not verdict_stands(builder.change_dir, rel=rel, verdict="spec", status="accepted", artifact=delta)
+    assert not verdict_stands(builder.change_dir, rel=rel, subject="spec", decision="accepted", artifact=delta)
 
 
 def test_a_decision_without_a_change_is_a_product_level_record(tmp_path: Path, repo_root: Path):
@@ -78,8 +79,8 @@ def test_a_decision_without_a_change_is_a_product_level_record(tmp_path: Path, r
     dec.write_text("---\nid: DEC-0007\nstatus: proposed\nchange: null\n---\n\n# Use X\n", encoding="utf-8")
     apply_decision(tmp_path, status="accepted", decision="DEC-0007")
     [record] = [r for r in receipts.product_records(tmp_path) if r["kind"] == "decide"]
-    assert record["change"] is None and record["act"]["id"] == "DEC-0007"
+    assert record["change"] is None and record["act"]["subject"] == "decision:DEC-0007"
     assert record["paths"] == {"docs/decisions/DEC-0007.md": receipts.file_digest(dec)}
     assert verdict_stands  # the reader goes through receipts.decision_rows
     assert receipts.verdict_stands(receipts.decision_rows(tmp_path, None), rel="docs/decisions/DEC-0007.md",
-                                   verdict="decision", status="accepted", artifact=dec)
+                                   subject="decision:DEC-0007", decision="accepted", artifact=dec)

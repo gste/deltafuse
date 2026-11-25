@@ -97,5 +97,5 @@ def test_a_cancelled_siblings_red_holds_no_test(tmp_path: Path, repo_root: Path)
     # 3.4 П9: cancelled is the human's verdict in the Change's journal, not a status.
     from deltafuse.core.decide import apply_decision
 
-    apply_decision(builder.change_dir, status="cancelled", task="TASK-001")
+    apply_decision(builder.change_dir, status="cancelled", task="TASK-001", note="not needed")
     assert _red(builder, "TASK-002").authentic

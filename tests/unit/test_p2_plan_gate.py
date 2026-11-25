@@ -51,7 +51,7 @@ def test_accept_records_the_gate_on_the_digest_of_the_set(product_at):
     assert code == 0, out
     state = gates.fold(change)
     record = state.held["decomposed"]
-    verdict = [r for r in receipts.records(change) if (r.get("act") or {}).get("verdict") == "plan"][-1]
+    verdict = [r for r in receipts.records(change) if (r.get("act") or {}).get("subject") == "plan"][-1]
     assert verdict["act"]["write_set_digest"] == record["act"]["write_set"]["digest"]
     assert record["by"] == "human"
 
@@ -60,7 +60,7 @@ def test_a_set_changed_after_the_verdict_is_not_the_one_accepted(product_at):
     root, change = _with_plan_gate(product_at)
     _decompose(root, change)
     receipts.append(change, change=CHANGE, kind="decide", by="human",
-                    act={"verdict": "plan", "status": "accepted", "id": CHANGE, "write_set_digest": "sha256:other"})
+                    act={"subject": "plan", "decision": "accepted", "write_set_digest": "sha256:other"})
     answer = gates.first_unmet(gates.Ctx(change))
     assert answer.id == "decomposed.plan" and "changed after" in answer.outcome.instruction, answer
 

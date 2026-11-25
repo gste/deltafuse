@@ -58,7 +58,7 @@ def test_tasks_and_evidence_follow_the_tasks_now(tmp_path: Path, repo_root: Path
     from tests.fixtures.change_builder import record
 
     record(builder.change_dir, builder.change_id, "decide",
-           {"verdict": "task", "status": "cancelled", "id": "TASK-001"}, by="human")
+           {"subject": "task:TASK-001", "decision": "cancelled", "note": "n"}, by="human")
     t1 = (builder.change_dir / "tasks" / "TASK-001.md").read_text(encoding="utf-8")
     (builder.change_dir / "tasks" / "TASK-002.md").write_text(t1.replace("TASK-001", "TASK-002"), encoding="utf-8")
     claim = build_coverage_document(builder.change_dir)["claims"]["CR-001"]

@@ -194,7 +194,7 @@ def chain_errors(change_dir: Path | str, change_id: str | None = None) -> list[s
 
 
 def _base_record(kind: str, *, change: str | None, act: dict[str, Any], paths: dict[str, str] | None,
-                 by: str, human_check: str) -> dict[str, Any]:
+                 by: str, human_check: str, who: str | None = None) -> dict[str, Any]:
     if kind not in KINDS:
         raise ReceiptError(f"unknown record kind {kind!r}")
     if by not in BY:
@@ -202,7 +202,7 @@ def _base_record(kind: str, *, change: str | None, act: dict[str, Any], paths: d
     if human_check not in HUMAN_CHECKS:
         raise ReceiptError(f"unknown human_check {human_check!r}")
     clean = {posix_relpath(str(k)): str(v) for k, v in (paths or {}).items()}
-    return {
+    record: dict[str, Any] = {
         "v": VERSION,
         "change": change,
         "kind": kind,
@@ -212,6 +212,10 @@ def _base_record(kind: str, *, change: str | None, act: dict[str, Any], paths: d
         "act": dict(act),
         "paths": dict(sorted(clean.items())),
     }
+    if who is not None:
+        # 3.4 П5 (section 2.1): who decided - an attribution for people, not a check (the password is).
+        record["who"] = str(who)
+    return record
 
 
 def append(
@@ -224,6 +228,7 @@ def append(
     tree: dict[str, str] | None = None,
     by: str = "worker",
     human_check: str = "none",
+    who: str | None = None,
 ) -> dict[str, Any]:
     """Append one record to the Change's journal; the caller holds the product mutation lock.
 
@@ -237,7 +242,7 @@ def append(
     broken = chain_errors_of(rows, change_id=change, problems=problems)
     if broken:
         raise ReceiptError(f"the journal of {change} is damaged, nothing was recorded: " + "; ".join(broken[:3]))
-    record = _base_record(kind, change=change, act=act, paths=paths, by=by, human_check=human_check)
+    record = _base_record(kind, change=change, act=act, paths=paths, by=by, human_check=human_check, who=who)
     record = {"v": VERSION, "seq": len(rows) + 1, "prev": rows[-1]["digest"] if rows else "", **record}
     if tree is not None:
         record["tree"] = dict(sorted(tree.items()))
@@ -285,13 +290,14 @@ def write_product_record(
     by: str = "human",
     human_check: str = "none",
     change: str | None = None,
+    who: str | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Write one product-level record as its own file; never replaces one."""
     from deltafuse.core.artifact_storage import atomic_create
 
     if kind not in PRODUCT_KINDS:
         raise ReceiptError(f"a product-level record is not {kind!r}")
-    record = _base_record(kind, change=change, act=act, paths=paths, by=by, human_check=human_check)
+    record = _base_record(kind, change=change, act=act, paths=paths, by=by, human_check=human_check, who=who)
     record["digest"] = record_digest(record)
     stamp = record["ts"].replace("-", "").replace(":", "")
     target = product_dir(product_root) / f"{stamp}-{record['digest'][:12]}.json"
@@ -377,19 +383,17 @@ def verdict_stands(
     rows: list[dict[str, Any]],
     *,
     rel: str,
-    verdict: str,
-    status: str,
+    subject: str,
+    decision: str,
     artifact: Path | None = None,
-    artifact_id: str | None = None,
 ) -> bool:
-    """The human's latest verdict on this file is this one, and the file is still what it wrote."""
+    """The human's latest verdict on this file is this one (its subject and decision, 3.4 П5), and the file
+    is still what it wrote."""
     record = latest_decide(rows, rel)
     if record is None:
         return False
     act = record.get("act") or {}
-    if act.get("verdict") != verdict or act.get("status") != status:
-        return False
-    if artifact_id and act.get("id") != artifact_id:
+    if act.get("subject") != subject or act.get("decision") != decision:
         return False
     if artifact is not None and Path(artifact).is_file():
         return record["paths"].get(posix_relpath(rel)) == file_digest(artifact)
@@ -406,12 +410,12 @@ def decision_rows(product_root: Path | str, change_id: str | None) -> list[dict[
 
 
 def task_verdict(change_dir: Path | str, task: str) -> str | None:
-    """The human's latest verdict on this task of the Change (`cancelled`, `reopened`), or None."""
+    """The human's latest decision on this task of the Change (`cancelled`, `returned`), or None."""
     for row in reversed(records(change_dir)):
         act = row.get("act") or {}
-        if row.get("kind") == "decide" and act.get("verdict") == "task" and act.get("id") == task and intact(row):
-            status = act.get("status")
-            return status if isinstance(status, str) else None
+        if row.get("kind") == "decide" and act.get("subject") == f"task:{task}" and intact(row):
+            decision = act.get("decision")
+            return decision if isinstance(decision, str) else None
     return None
 
 
