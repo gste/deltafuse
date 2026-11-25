@@ -56,6 +56,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | id | owner | unit | fact |
 |---|---|---|---|
 | `intake.request` | worker | - | request.md holds claims |
+| `intake.changed` | worker | - | the claims differ from what the human returned |
 | `intake.done` | worker | - | `done` of Intake (bit) |
 | `intake.phase` | worker | - | the intake step changed only what it writes |
 | `intake.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
@@ -65,9 +66,9 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | id | owner | unit | fact |
 |---|---|---|---|
 | `analyzed.routing` | worker | - | routing.yaml |
-| `analyzed.gap` | worker | - | after a reopened gap, the gap pass's `done` (bit) |
 | `analyzed.slices` | worker | capability | a slice per primary capability |
 | `analyzed.draft_code` | worker | - | no draft capability over code |
+| `analyzed.changed` | worker | - | routing and slices differ from what the human returned |
 | `analyzed.coverage` | core | - | coverage derives |
 | `analyzed.phase` | worker | - | the analyze step changed only what it writes |
 | `analyzed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
@@ -78,6 +79,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 |---|---|---|---|
 | `specified.slice` | worker | slice | `done` of each slice's Specify (bit) |
 | `specified.delta` | worker | - | the spec delta passes the machine checks |
+| `specified.changed` | worker | - | the difference and the prose differ from what the human returned |
 | `specified.verdict` | human | - | with a difference, or an expectation and none: the human accepted this specification |
 | `specified.drafts` | human | - | the routed capabilities are active |
 | `specified.phase` | worker | - | the specify step changed only what it writes |
@@ -91,6 +93,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `decomposed.spec` | worker | - | the accepted specification stands |
 | `decomposed.bounds` | worker | - | the tasks' paths inside their slices' bounds |
 | `decomposed.ownership` | worker | - | the tasks' paths in the primary capabilities' code |
+| `decomposed.changed` | worker | - | the write set differs from what the human returned |
 | `decomposed.done` | worker | - | `done` of Decompose (bit) |
 | `decomposed.plan` | human | - | the human accepted this write set (`plan` in workflow.human_gates) |
 | `decomposed.baseline` | core | - | the suite on the gate's tree, nothing unexpected |
@@ -104,6 +107,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 | `declared.live` | human | - | a live task |
 | `declared.contradiction` | human | task | no already-green Red against a delta |
 | `declared.red` | worker | task | an authentic Red per task |
+| `declared.changed` | worker | task | a returned task's oracle differs from what the human returned |
 | `declared.spec` | worker | - | the accepted specification stands |
 | `declared.phase` | worker | - | the declare step changed only what it writes |
 | `declared.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
@@ -114,6 +118,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 |---|---|---|---|
 | `implemented.green` | worker | task | an authentic Green per task |
 | `implemented.preserves` | worker | task | a `preserves` task changed the product, the tests stand |
+| `implemented.changed` | worker | task | a returned task's product files differ from what the human returned |
 | `implemented.spec` | worker | - | the accepted specification stands |
 | `implemented.suite` | core | - | the suite on the current tree passes; every frozen test passed |
 | `implemented.coverage` | core | - | coverage.yaml with the evidence summary |

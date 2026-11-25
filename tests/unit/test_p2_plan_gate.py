@@ -74,10 +74,13 @@ def test_reject_with_a_note_sends_decompose_back_and_the_writer_takes_tasks_agai
     state = gates.fold(change)
     assert state.bit("decompose") is None and "decomposed" not in state.held
     data = _next(root)
-    assert data["requirement"]["id"] == "decomposed.done" and "split the banner task" in data["instruction"], data
-    code, out = write(root, "task", {"identity": "TASK-002", "fields": {**TASK_FIELDS, "title": "Second"},
+    # 3.4 П5: the same plan as the human returned is refused (`decomposed.changed`), the reason in the instruction.
+    assert data["requirement"]["id"] == "decomposed.changed" and "split the banner task" in data["instruction"], data
+    code, out = write(root, "task", {"identity": "TASK-002", "fields": {**TASK_FIELDS, "title": "Second",
+                                                                       "allowed_paths": ["src/second.py"]},
                                      "body": "b"}, check=False)
     assert code == 0, out  # Decompose is open again
+    assert _next(root)["requirement"]["id"] == "decomposed.done"
     cli("done", change, check=False)
     assert _next(root)["requirement"]["id"] == "decomposed.plan"
     cli("decide", change, "--plan", "--status", "accepted")

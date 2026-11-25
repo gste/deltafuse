@@ -245,6 +245,15 @@ class MockChangeBuilder:
             self._core_advance("specified")
         return self
 
+    def rework(self, step: str, text: str = "Reworked after the human's return.") -> MockChangeBuilder:
+        """3.4 П5: after a return the Worker changes what the human returned (`<gate>.changed`) - a slice's prose
+        (Analyze), spec-delta.md's prose (Specify) - as the Writer records it."""
+        targets = {"analyze": sorted((self.change_dir / "slices").glob("*.md")),
+                   "specify": [self.change_dir / "spec-delta.md"]}[step]
+        for path in targets:
+            path.write_text(path.read_text(encoding="utf-8").rstrip("\n") + f"\n\n{text}\n", encoding="utf-8")
+        return self.vouch_written()
+
     def specify_slices(self) -> MockChangeBuilder:
         """Each slice's Specify done (the bits `specified.slice` asks for)."""
         self.vouch_written()
@@ -525,8 +534,9 @@ def implement_product_file(product_root: Path, change_dir: Path, task_id: str) -
     return rel
 
 
-def record_red(change_dir: Path, task_id: str = "TASK-001") -> Path:
-    """An authentic Red the Core recorded for a code-route task: what declares it (3.4 П9, П3 schema 4)."""
+def record_red(change_dir: Path, task_id: str = "TASK-001", *, freeze: bool = False) -> Path:
+    """An authentic Red the Core recorded for a code-route task: what declares it (3.4 П9, П3 schema 4); *freeze*:
+    with the oracle frozen per test, as the Core records it (`red_oracle_tests`)."""
     from deltafuse.core.fsm import find_repo_root
 
     change_dir = Path(change_dir)
@@ -538,11 +548,20 @@ def record_red(change_dir: Path, task_id: str = "TASK-001") -> Path:
     rel = test.relative_to(root).as_posix()
     write_v4(change_dir, "red", task_id, {
         "exit_code": 1, "result": "expected-failure", "red": "authentic", "summary": "Test failed as expected",
-        "changed_paths": [rel], "test_files": [rel],
+        "changed_paths": [rel], "test_files": [rel], **_frozen(root, rel, task_id, freeze),
         "tests": {"source": "pytest", "failed": [red_test_id(task_id)], "passed": [], "not_run": [], "skipped": [],
                   "cases": [{"id": red_test_id(task_id), "red": "assertion", "type": "AssertionError"}]},
     })
     return change_dir / "evidence" / "red" / f"{task_id}.yaml"
+
+
+def _frozen(root: Path, rel: str, task_id: str, freeze: bool) -> dict[str, Any]:
+    if not freeze:
+        return {}
+    from deltafuse.core.oracle import freeze_red_oracle
+
+    frozen = freeze_red_oracle(root, [rel], [red_test_id(task_id)], test_files=[rel])
+    return {"red_oracle_tests": frozen} if frozen else {}
 
 
 def record_green_attempt(change_dir: Path, task_id: str = "TASK-001") -> Path:

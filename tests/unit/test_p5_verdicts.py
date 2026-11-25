@@ -159,7 +159,6 @@ def _returned_spec(tmp_path: Path, name: str, spec_text: list[list[str]]) -> Wal
     return walker
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 4: the reason of a returned specification reaches Specify")
 def test_the_reason_of_a_returned_specification_reaches_specify(tmp_path: Path):
     """A-1/E2: `--note` was refused on a rejection, and the instruction repeated the same prose."""
     seen: list[str] = []
@@ -177,7 +176,6 @@ def test_the_reason_of_a_returned_specification_reaches_specify(tmp_path: Path):
     assert seen and "REQ-02 must also cover floats" in seen[0], seen
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 4: the specification the human returned is refused again")
 def test_the_same_specification_again_is_refused(tmp_path: Path):
     """A-1: the rejected specification came back unchanged and the human was asked about it again."""
     walker = _returned_spec(tmp_path, "same", [["## REQ-02\n\nThe system SHALL add."]])

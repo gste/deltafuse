@@ -202,7 +202,7 @@ def test_a_blocked_task_is_reopened_declared_and_implemented_again(tmp_path: Pat
 def test_a_verify_gap_goes_back_to_analyze_and_converges_after(tmp_path: Path):
     root = product(tmp_path / "p")
     # verification.md is not moved by the return (3.4 П5): the Worker writes it again in the next Verify.
-    plan = Plan("CHG-964", outcomes=["spec-gap", "converged"], before={"analyzed.gap": lambda d: (d.change / "verification.md").unlink(missing_ok=True)},
+    plan = Plan("CHG-964", outcomes=["spec-gap", "converged"], before={"analyzed.changed": lambda d: (d.change / "verification.md").unlink(missing_ok=True)},
                 answers={"spec": ["accept-spec:CHG-964"], "converged.outcome": ["return-analyze"]})
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())

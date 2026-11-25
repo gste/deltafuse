@@ -45,6 +45,7 @@ class Task:
     capability: str = "system.core"  # the slice it delivers
     ref: str | None = None  # the requirement it delivers (default: what the Change specified, else REQ-01)
     file: str = "src/calc.py"  # the product file Implement writes
+    extra: list[str] = field(default_factory=list)  # more paths the task lists (a plan changed after a return)
 
 
 @dataclass
@@ -82,6 +83,7 @@ class Driver:
         self.done_calls = 0
         self.verify_passes = 0
         self.spec_passes = 0
+        self.analyze_passes = 0
         self.blocked_done: set[str] = set()
         self.answered: dict[str, int] = {}
         self.halts: list[dict[str, Any]] = []
@@ -233,7 +235,8 @@ class Driver:
             # 3.4 П10: claims are Intake's typed input; the Core numbers them CR-001, CR-002, ...
             self.write_form(data, [self.plan.claim_kind], [f"{t.tid} works." for t in self.plan.tasks]
                             + ["Calculator operations.\n\n## Provenance\n\nTest."], items=len(self.plan.tasks))
-        elif rid in ("analyzed.routing", "analyzed.gap"):
+        elif rid in ("analyzed.routing", "analyzed.changed"):
+            self.analyze_passes += 1
             routes = self.plan.routes or [t.capability for t in self.plan.tasks]
             self.write_form(data, routes)
             # The slices the routing makes, each from the form `next` hands out for it, before `done`.
@@ -242,6 +245,16 @@ class Driver:
                 if (data.get("requirement") or {}).get("id") != "analyzed.slices":
                     break
                 self.write_form(data, [], ["The calculator's operations."])
+            if rid == "analyzed.changed":
+                # 3.4 П5: back in Analyze by the human's return, the Worker changes what it returned (a slice's
+                # prose here); the same routing and slices are refused (`analyzed.changed`).
+                from deltafuse.core.model import form
+                from deltafuse.core.protocol import FORM_KINDS
+
+                kind = FORM_KINDS["analyzed.slices"]
+                for sid in sorted({t.capability for t in self.plan.tasks}):
+                    self.write_form({"form": form(kind, self.change, self.root, ident=sid)}, [],
+                                    [f"The calculator's operations (pass {self.analyze_passes})."])
         elif rid == "specified.slice":
             self.spec_passes += 1
             if not self.plan.spec_change:
@@ -254,14 +267,24 @@ class Driver:
                             + f"\n## {anchor}\n\nTHE SYSTEM SHALL calculate (pass {self.spec_passes}).\n",
                             encoding="utf-8")
             self.write_form(data, [], [f"Adds {anchor} to {rel}."])
-        elif rid == "decomposed.tasks":
+        elif rid in ("decomposed.tasks", "decomposed.changed"):
+            # 3.4 П5: a plan the human returned is changed (`decomposed.changed`): each task gains a file.
             for task in self.plan.tasks:
+                if rid == "decomposed.changed" and task.delta != "preserves":
+                    task.extra = [*task.extra, f"src/{task.tid.lower().replace('-', '_')}_more.py"]
                 prefer = [task.capability, task.delta, self.ref_of(task), *task.depends_on]
                 self.write_form(data, prefer, [f"Do {task.tid}", f"{task.tid}. Oracle: {self.test_path(task)}."],
-                                self.paths(task), identity=task.tid)
+                                [*self.paths(task), *task.extra], identity=task.tid)
         elif rid == "declared.red":
             task = self.task_of(unit)
             self.oracle(task)
+            self.evidence("red", task.tid)
+        elif rid == "declared.changed":
+            # 3.4 П5: the human returned the task's oracle - the Worker declares another one and takes Red again.
+            task = self.task_of(unit)
+            path = self.root / self.oracle(task)
+            path.write_text(path.read_text(encoding="utf-8").replace("not implemented", "not implemented yet"),
+                            encoding="utf-8")
             self.evidence("red", task.tid)
         elif rid == "implemented.green":
             task = self.task_of(unit)
@@ -321,8 +344,10 @@ class Driver:
             extra = self.act(data)
             dcode, ddata = self.done(*extra)
             if not extra:
-                # A refusal is planned only where the human answers next (a halt).
-                assert dcode == 0 or ddata.get("halt") is not None, ddata
+                # A refusal is planned only where the human answers next (a halt), or where the Worker proposed again
+                # what the human returned (3.4 П5, `<gate>.changed`): it changes it next.
+                changed = str((ddata.get("requirement") or {}).get("id") or "").endswith(".changed")
+                assert dcode == 0 or ddata.get("halt") is not None or changed, ddata
         raise AssertionError(f"the lifecycle did not end in {limit} steps; last: {data}")
 
 

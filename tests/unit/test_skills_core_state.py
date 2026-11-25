@@ -33,16 +33,16 @@ def test_skills_do_not_instruct_hand_status_writes() -> None:
     assert not offenders, "skills instruct setting a status:\n" + "\n".join(offenders)
 
 
-# The commands a step skill may name: content writers only. `next`, `done` and `decide`
-# are `/run`'s (the protocol is written once).
+# The commands a step skill may name: content writers only, and the Worker's `issue` (3.4 П5). `next`, `done`,
+# `decide` and `return` are `/run`'s (the protocol is written once) or the human's.
 STEP_SKILL_COMMANDS = {
-    "intake": {"new", "artifact"},
-    "analyze": {"artifact", "capability"},
-    "specify": {"artifact"},
-    "decompose": {"artifact"},
-    "declare": {"evidence"},
-    "implement": {"evidence"},
-    "verify": {"evidence"},
+    "intake": {"new", "artifact", "issue"},
+    "analyze": {"artifact", "capability", "issue"},
+    "specify": {"artifact", "issue"},
+    "decompose": {"artifact", "issue"},
+    "declare": {"evidence", "issue"},
+    "implement": {"evidence", "issue"},
+    "verify": {"evidence", "issue"},
 }
 
 

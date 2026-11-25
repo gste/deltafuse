@@ -49,8 +49,9 @@ def test_reopening_after_the_implemented_gate_returns_the_change_to_declared(tmp
 
     data = _next(tmp_path)
     assert (data["step"], data["requirement"]["unit"]) == ("declare", "TASK-001")
-    # The step `next` names can be carried out: Red again, then `done` records `declared` again.
-    record_red(change)
+    # The step `next` names can be carried out: Red again - on another oracle than the human returned (3.4 П5,
+    # `declared.changed`) - then `done` records `declared` again.
+    record_red(change, freeze=True)
     again = _next(tmp_path)
     assert (again["step"], again["gate"], again["requirement"]) == ("declare", "declared", None)
     _, code = done(change)

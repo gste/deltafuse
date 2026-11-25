@@ -42,6 +42,7 @@ def test_the_analyzed_gate_passes_after_a_gap_reopen_nobody_committed(tmp_path: 
     _git_commit_all(tmp_path)
 
     return_change(builder.change_dir, to="analyze", note="the catalogue row is missing")
+    builder.rework("analyze")
     leash = scope_at_gate(builder.change_dir, tmp_path)
     assert leash is not None and leash["checked"], leash
     assert leash["violations"] == [], leash["violations"]
@@ -64,6 +65,7 @@ def test_the_gap_pass_is_committed_after_the_analyzed_gate(tmp_path: Path, repo_
     _git_commit_all(tmp_path)
     return_change(builder.change_dir, to="analyze", note="the catalogue row is missing")
     _git_commit_all(tmp_path)
+    builder.rework("analyze")
 
     from deltafuse.core.protocol import done
 

@@ -13,7 +13,7 @@ the specification).
 from __future__ import annotations
 
 from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
-    CHANGE, ORACLE, cli, commit, git, leash, product_at, put, walk,
+    CHANGE, ORACLE, cli, commit, git, leash, product_at, put, walk, write,
 )
 
 TASK_FILE = f"docs/changes/{CHANGE}/tasks/TASK-001.md"
@@ -140,6 +140,8 @@ def test_a_rejection_not_committed_before_the_next_step_is_no_dead_end(product_a
     # Recorded again and not committed: what `decide` archives is not what the last commit holds.
     cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     cli("return", change, "--to", "specify", "--note", "the specification is wrong")
+    # 3.4 П5: Specify proposes something else than what the human returned (`specified.changed`).
+    write(root, "spec-delta", {"identity": "system.core", "body": "Adds REQ-02: a banner on start, in words."})
     cli("done", change)  # the slice specified again (3.4 П9)
     _clean(root)
     code, out = cli("decide", change, "--spec", "--status", "accepted", check=False)

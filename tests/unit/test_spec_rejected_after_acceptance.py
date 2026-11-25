@@ -51,8 +51,9 @@ def _moved(errors: list[str]) -> bool:
 
 
 def _accept_again(builder: MockChangeBuilder) -> dict:
-    """The Worker specifies each slice again (decision 4: the rejection voided its bits), the human
-    accepts."""
+    """The Worker specifies each slice again (decision 4: the rejection voided its bits) - changing what the
+    human returned (3.4 П5, `specified.changed`) - and the human accepts."""
+    builder.rework("specify")
     builder.specify_slices()
     return apply_decision(builder.change_dir, status="accepted", spec=True)
 

@@ -13,7 +13,7 @@
     "schemas/slice.schema.yaml": "de710073d0d0ac17430681d7ea260288ad9a8a275f69a0f8dabbdc130d8305f4",
     "schemas/spec-delta.schema.yaml": "1f6bfe89a703d27ed4837f447c879089cfe31dff347daaa15816046eb1e3b2ad",
     "schemas/task.schema.yaml": "9888f57d3ca8572f97bd06ee18217a23d44223777bdfffe740aa521ab59f69fc",
-    "skills/analyze/SKILL.md": "c5c73aba0e17f12af30c1808f14d6e6e6171e3b219832ddb21aaad075270e039",
+    "skills/analyze/SKILL.md": "1546c96f8b041f27b6401bd2eaa18ad39e7f08254d53a149e4dc28839bf639bf",
     "skills/declare/SKILL.md": "dcfd8689899b525f3adc0cb67452bfecc66862b1ea1b61d6429f0c0665f6e348",
     "skills/decompose/SKILL.md": "b3347cab1e906d453c540421a26d8531dfb142f0fdafaab1c0b88c43f726149f",
     "skills/implement/SKILL.md": "b621ba5b922e3afa4e81212966e911693481f9e80f39a6deb36fbdacdcfa0312",

@@ -46,6 +46,7 @@ def test_an_acceptance_before_a_gap_reopen_is_not_replayed_by_restoring_its_byte
     return_change(change, to="analyze", note="REQ-01 lacks the banner text")
     # 3.4 П9: the reopen voids `analyzed` on, the acceptance with it - the fold, not the bytes.
     assert accepted_verdict(Ctx(change)) is None
+    builder.rework("analyze")
     assert done(change)[1] == 0  # the gap pass
     builder.specify_slices()
 

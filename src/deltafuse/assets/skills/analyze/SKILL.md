@@ -17,7 +17,7 @@ Analyze is written one requirement at a time - the one the Core names (`requirem
 
 - `analyzed.routing`: `routing.yaml` from `request.md` and `docs/spec/_capabilities.yaml`. Do not load spec module bodies.
 - `analyzed.slices`: one `slices/<slice_id>.md` for the capability it names (`unit`). Read only the spec files it lists. Do not collapse two capabilities into one file.
-- `analyzed.gap`: the human reopened a Verify `spec-gap` or `tasks-missing`; read the archived verification it names. For `spec-gap`, bound the slices so Specify can write what the gap names - add the specification file to a slice's `spec_refs` (`deltafuse artifact write --kind slice`), or route the capability that owns it and write its slice. For `tasks-missing`, route each claim it names to the slice whose task implements and tests it (`routing.yaml` and the slices' claims), or keep the claim in its slice for Decompose to give that slice a task.
+- `analyzed.changed`: the human returned the Change to Analyze; the instruction carries the reason. Change the routing or the slices as it says - add a specification file to a slice's `spec_refs` (`deltafuse artifact write --kind slice`), route a claim to the slice whose task implements and tests it, or route the capability that owns it and write its slice. The same routing and slices as the human returned are refused; if there is nothing to change, raise `deltafuse issue`.
 
 The Core derives `coverage.yaml` itself when it records the gate; do not write it.
 

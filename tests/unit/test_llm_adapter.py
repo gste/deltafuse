@@ -57,7 +57,7 @@ def test_intake_skill_does_not_teach_src_writes(repo_root: Path):
 
 def test_analyze_skill_follows_the_named_requirement(repo_root: Path):
     text = (repo_root / "process" / "skills" / "analyze" / "SKILL.md").read_text(encoding="utf-8")
-    for needle in ("analyzed.routing", "analyzed.slices", "analyzed.gap", "primary_capability", "CR-001"):
+    for needle in ("analyzed.routing", "analyzed.slices", "analyzed.changed", "primary_capability", "CR-001"):
         assert needle in text, needle
     assert "do not write it" in text  # coverage.yaml is the Core's
 

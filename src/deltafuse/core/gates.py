@@ -583,6 +583,56 @@ def _done(ctx: Ctx) -> str:
     return f"deltafuse done {ctx.rel}"
 
 
+def _who(row: dict[str, Any]) -> str:
+    who = str(row.get("who") or "").strip()
+    return f" ({who.split(' <', 1)[0]})" if who else ""
+
+
+def standing_return(ctx: Ctx, gate: str) -> dict[str, Any] | None:
+    """The human's return that voided *gate* and still stands on it (3.4 П5): the latest standing verdict
+    with `void_from` this gate - a later return to an earlier step drops it, as it drops the gate."""
+    for row in reversed(ctx.state.verdicts):
+        act = row.get("act") or {}
+        if act.get("decision") == "returned" and act.get("void_from") == gate:
+            return row
+    return None
+
+
+def standing_note(ctx: Ctx, gate: str) -> str:
+    """The human's reason, for the instruction of the first unmet requirement of the step it concerns (3.4 П5,
+    section 2.4): while the step is open, the return that voided its gate (with who returned it, the task,
+    the product files put back); the answers to this Change's Decisions and the dismissal of an issue given
+    since the step began. One function - it replaces the rejected plan's note, the gap pass and the reopened
+    task's text."""
+    if gate in ctx.state.held:
+        return ""
+    parts: list[str] = []
+    back = standing_return(ctx, gate)
+    if back is not None and back is ctx.state.last_void():
+        act = back.get("act") or {}
+        what = str(act.get("task") or "the Change")
+        text = f"The human{_who(back)} returned {what} to {GATE_STEP[gate].capitalize()}"
+        note = str(act.get("note") or "").strip()
+        text += f": {note}" if note else ""
+        restored = sorted(str(p) for p, d in (back.get("paths") or {}).items())
+        if restored:
+            text += f"; its product files are back as the declared gate found them ({', '.join(restored)})"
+        parts.append(text)
+    began = max([int(r.get("seq") or 0) for r in ctx.state.held.values()] + [int(back.get("seq") or 0)
+                                                                         if back is not None else 0])
+    for row in ctx.state.verdicts:
+        act = row.get("act") or {}
+        if int(row.get("seq") or 0) <= began or not str(act.get("note") or "").strip():
+            continue
+        subject = str(act.get("subject") or "")
+        if subject.startswith("decision:"):
+            parts.append(f"The human{_who(row)} answered {subject.split(':', 1)[1]} ({act.get('decision')}): "
+                         f"{str(act['note']).strip()}")
+        elif act.get("decision") == "dismissed":
+            parts.append(f"The human{_who(row)} dismissed the issue: {str(act['note']).strip()}")
+    return "".join(f". {p}" for p in parts)
+
+
 def _write(ctx: Ctx, kind: str) -> str:
     return f"deltafuse artifact write --kind {kind} --change {ctx.rel} --input .deltafuse/tmp/<file>.json"
 
@@ -787,6 +837,43 @@ def _open_blocked(ctx: Ctx) -> Outcome | None:
     return None
 
 
+# --- the same proposal the human returned (3.4 П5, section 2.4) -----------------------------------------
+
+
+def _changed(gate: str) -> Callable[[Ctx], Outcome | None]:
+    """`<gate>.changed`: while a return of the human stands on this gate, the subject differs from what the human
+    returned (`was`). One requirement per gate, from the subject table."""
+    row = GATE_SUBJECT[gate]
+
+    def check(ctx: Ctx) -> Outcome | None:
+        back = standing_return(ctx, gate)
+        if back is None:
+            return None
+        act = back.get("act") or {}
+        task = act.get("task") if isinstance(act.get("task"), str) else None
+        if not act.get("was") or subject_digest(ctx, row.step, task) != act["was"]:
+            return None
+        note = str(act.get("note") or "").strip()
+        what = f"{row.digest_of} of {task}" if task else row.digest_of
+        writes = {"intake": ["request"], "analyzed": ["routing", "slice"], "specified": ["spec-delta"],
+                  "decomposed": ["task"]}.get(gate, [])
+        envelope: dict[str, Any] = {}
+        if gate == "analyzed":
+            from deltafuse.core.analyze import _ROUTING_READ, _ROUTING_WRITE, _SLICE_READ, _SLICE_WRITE
+
+            envelope = {"read": [*_ROUTING_READ, *_SLICE_READ, "docs/spec/**"],
+                        "write": list(dict.fromkeys([*_ROUTING_WRITE, *_SLICE_WRITE]))}
+        return errors_of(
+            [f"Gate {gate}: {what} - the same as the human returned" + (f": {note}" if note else "")],
+            f"This is the same as what the human returned{_who(back)}"
+            + f". Change {row.writes}, or raise `deltafuse issue {ctx.rel} --note \"<why>\"` if there is nothing "
+            "to change",
+            unit=task, do=[*(_write(ctx, kind) for kind in writes), _done(ctx)], **envelope,
+        )
+
+    return check
+
+
 # --- intake ------------------------------------------------------------------------------------
 
 
@@ -824,30 +911,6 @@ def _analyzed_routing(ctx: Ctx) -> Outcome | None:
         "and docs/spec/_capabilities.yaml)",
         do=[_write(ctx, "routing"), _done(ctx)],
         read=analyze_allowed_read("routing"), write=analyze_allowed_write("routing"),
-    )
-
-
-def gap_reopen(ctx: Ctx) -> dict[str, Any] | None:
-    """The `act` of the standing return the Change is back in Analyze for, or None."""
-    last = ctx.state.last_void()
-    if last is None or void_from_of(last) != "analyzed":
-        return None
-    return dict(last.get("act") or {})
-
-
-def _analyzed_gap(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.analyze import _ROUTING_READ, _ROUTING_WRITE, _SLICE_READ, _SLICE_WRITE
-
-    act = gap_reopen(ctx)
-    if act is None or ctx.state.bit("analyze") is not None:
-        return None
-    note = str(act.get("note") or "").strip()
-    return missing(
-        "The human returned the Change to Analyze" + (f": {note}" if note else "") + ". Route and bound the "
-        "slices again (routing.yaml, the slices), then say so; every slice is specified again after this",
-        do=[_write(ctx, "routing"), _write(ctx, "slice"), _done(ctx)],
-        read=[*_ROUTING_READ, *_SLICE_READ, "docs/spec/**"],
-        write=list(dict.fromkeys([*_ROUTING_WRITE, *_SLICE_WRITE])),
     )
 
 
@@ -1049,7 +1112,7 @@ def _spec_requirement(gate: str) -> Callable[[Ctx], Outcome | None]:
 
 def _decomposed_tasks(ctx: Ctx) -> Outcome | None:
     if not ctx.tasks:
-        return missing("Decompose the slices into tasks, each one result with its tests" + plan_rejection_note(ctx),
+        return missing("Decompose the slices into tasks, each one result with its tests",
                        do=[_write(ctx, "task"), _done(ctx)])
     covered = {
         meta.get("slice") for tid, (_, meta) in ctx.tasks.items() if ctx.task_state(tid) != "cancelled"
@@ -1085,8 +1148,8 @@ def _decomposed_ownership(ctx: Ctx) -> Outcome | None:
 def _decomposed_done(ctx: Ctx) -> Outcome | None:
     if ctx.state.bit("decompose") is not None:
         return None
-    return missing("When every requirement of the accepted specification has a task, say so: Decompose closes"
-                   + plan_rejection_note(ctx), do=[_done(ctx)])
+    return missing("When every requirement of the accepted specification has a task, say so: Decompose closes",
+                   do=[_done(ctx)])
 
 
 def plan_verdict(ctx: Ctx) -> dict[str, Any] | None:
@@ -1126,16 +1189,6 @@ def _decomposed_plan(ctx: Ctx) -> Outcome | None:
              _return(ctx, '--to decompose --note "<what to change>"')),
         ],
     )
-
-
-def plan_rejection_note(ctx: Ctx) -> str:
-    """The human's note on a returned plan, for the Decompose instruction."""
-    last = ctx.state.last_void()
-    act = (last or {}).get("act") or {}
-    if act.get("subject") != "plan" or act.get("decision") != "returned" or ctx.state.bit("decompose") is not None:
-        return ""
-    note = str(act.get("note") or "").strip()
-    return f". The human returned the plan: {note}" if note else ". The human returned the plan"
 
 
 def _decomposed_baseline(ctx: Ctx) -> Outcome | None:
@@ -1205,22 +1258,10 @@ def _declared_contradiction(ctx: Ctx) -> Outcome | None:
 
 
 def _declare_instruction(ctx: Ctx, tid: str) -> str:
-    red = _load_mapping(ctx.path / "evidence" / "red" / f"{tid}.yaml")
-    back = returned_after(ctx.state, red, "red", tid) if red is not None else None
-    if back is None:
-        title = (ctx.tasks.get(tid) or (None, {}))[1].get("title")
-        named = f"{tid} ({title.strip()})" if isinstance(title, str) and title.strip() else tid
-        return (f"Declare {named}: write the test that shows the missing behaviour and record Red against the "
-                "unchanged product")
-    act = back.get("act") or {}
-    note = str(act.get("note") or "").strip()
-    restored = sorted(str(p) for p in back.get("paths") or {})
-    return (
-        f"The human returned {tid} to Declare: its Red no longer counts"
-        + (f"; its product files are back as the declared gate found them ({', '.join(restored)})" if restored else "")
-        + ". Declare it again: fix the oracle so the accepted specification can pass it, and record Red"
-        + (f". The human's note: {note}" if note else "")
-    )
+    title = (ctx.tasks.get(tid) or (None, {}))[1].get("title")
+    named = f"{tid} ({title.strip()})" if isinstance(title, str) and title.strip() else tid
+    return (f"Declare {named}: write the test that shows the missing behaviour and record Red against the "
+            "unchanged product")
 
 
 def _select_run(ctx: Ctx, phase: str, tid: str) -> dict[str, Any] | None:
@@ -1493,20 +1534,24 @@ PREFIX: tuple[Requirement, ...] = (
 TABLE: dict[str, tuple[Requirement, ...]] = {
     "intake": (
         _r("intake.request", "intake", "worker", None, "request.md holds claims", _intake_request),
+        _r("intake.changed", "intake", "worker", None, "the claims differ from what the human returned",
+           _changed("intake")),
         _r("intake.done", "intake", "worker", None, "`done` of Intake", _intake_done, bit=True),
     ) + _leash_requirements("intake"),
     "analyzed": (
         _r("analyzed.routing", "analyzed", "worker", None, "routing.yaml", _analyzed_routing),
-        _r("analyzed.gap", "analyzed", "worker", None, "after a reopened gap, the gap pass's `done`", _analyzed_gap,
-           bit=True),
         _r("analyzed.slices", "analyzed", "worker", "capability", "a slice per primary capability", _analyzed_slices),
         _r("analyzed.draft_code", "analyzed", "worker", None, "no draft capability over code", _analyzed_draft_code),
+        _r("analyzed.changed", "analyzed", "worker", None, "routing and slices differ from what the human returned",
+           _changed("analyzed")),
         _r("analyzed.coverage", "analyzed", "core", None, "coverage derives", _analyzed_coverage),
     ) + _leash_requirements("analyzed"),
     "specified": (
         _r("specified.slice", "specified", "worker", "slice", "`done` of each slice's Specify", _specified_slice,
            bit=True),
         _r("specified.delta", "specified", "worker", None, "the spec delta passes the machine checks", _specified_delta),
+        _r("specified.changed", "specified", "worker", None, "the difference and the prose differ from what the "
+           "human returned", _changed("specified")),
         _r("specified.verdict", "specified", "human", None, "with a difference, or an expectation and none: the "
            "human accepted this specification", _specified_verdict),
         _r("specified.drafts", "specified", "human", None, "the routed capabilities are active", _specified_drafts),
@@ -1519,6 +1564,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
            _decomposed_bounds),
         _r("decomposed.ownership", "decomposed", "worker", None, "the tasks' paths in the primary capabilities' code",
            _decomposed_ownership),
+        _r("decomposed.changed", "decomposed", "worker", None, "the write set differs from what the human returned",
+           _changed("decomposed")),
         _r("decomposed.done", "decomposed", "worker", None, "`done` of Decompose", _decomposed_done, bit=True),
         _r("decomposed.plan", "decomposed", "human", None, "the human accepted this write set (`plan` in "
            "workflow.human_gates)", _decomposed_plan),
@@ -1530,6 +1577,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("declared.contradiction", "declared", "human", "task", "no already-green Red against a delta",
            _declared_contradiction),
         _r("declared.red", "declared", "worker", "task", "an authentic Red per task", _declared_red),
+        _r("declared.changed", "declared", "worker", "task", "a returned task's oracle differs from what the human "
+           "returned", _changed("declared")),
         _r("declared.spec", "declared", "worker", None, "the accepted specification stands",
            _spec_requirement("declared")),
     ) + _leash_requirements("declared"),
@@ -1537,6 +1586,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("implemented.green", "implemented", "worker", "task", "an authentic Green per task", _implemented_green),
         _r("implemented.preserves", "implemented", "worker", "task", "a `preserves` task changed the product, the "
            "tests stand", _implemented_preserves),
+        _r("implemented.changed", "implemented", "worker", "task", "a returned task's product files differ from "
+           "what the human returned", _changed("implemented")),
         _r("implemented.spec", "implemented", "worker", None, "the accepted specification stands",
            _spec_requirement("implemented")),
         _r("implemented.suite", "implemented", "core", None,
@@ -1585,7 +1636,12 @@ class Answer:
 
 
 def _answer(req: Requirement, ctx: Ctx) -> Answer:
-    return Answer(req, req.check(ctx))
+    outcome = req.check(ctx)
+    if outcome is not None and req.gate is not None and outcome.state != "human":
+        note = standing_note(ctx, req.gate)
+        if note and note.lstrip(". ") not in outcome.instruction:
+            outcome.instruction = outcome.instruction.rstrip(".") + note
+    return Answer(req, outcome)
 
 
 def _judged(ctx: Ctx) -> Any:

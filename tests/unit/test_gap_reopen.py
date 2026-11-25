@@ -91,15 +91,18 @@ def test_the_returned_change_walks_back_through_analyze_and_specify(tmp_path: Pa
     assert not state.chain_errors
 
     ready = build_work_queue(tmp_path).ready
-    assert ready and ready[0].step == "analyze" and ready[0].analyze_pass == "gap"
+    assert ready and ready[0].step == "analyze" and ready[0].analyze_pass == "routing"
     assert "audit.md lacks the row" in ready[0].reason
     assert "docs/changes/*/slices/**" in ready[0].allowed_write
     from deltafuse.core.protocol import next_payload, render_text
 
     answer = next_payload(tmp_path)[0]
-    assert answer["requirement"]["id"] == "analyzed.gap" and answer["do"][-1] == f"deltafuse done {answer['path']}"
-    assert "check-gate" not in render_text(answer)
+    # 3.4 П5: the same routing and slices as the human returned are refused (`analyzed.changed`).
+    assert answer["requirement"]["id"] == "analyzed.changed" and answer["do"][-1] == f"deltafuse done {answer['path']}"
+    assert "check-gate" not in render_text(answer) and "the same as the human returned" in answer["errors"][0]
+    assert done(change)[1] == 1
 
+    builder.rework("analyze")
     assert done(change)[1] == 0 and fold(change).last_gate == "analyzed"
     ready = build_work_queue(tmp_path).ready
     assert ready and ready[0].step == "specify" and ready[0].specify_pass == "slice"
@@ -145,6 +148,7 @@ def test_tasks_missing_leaves_decompose_its_turn_for_a_slice_with_no_task(tmp_pa
     )
     change = builder.change_dir
     return_change(change, to="analyze", note="system.extra needs a task")
+    builder.rework("analyze")
     assert done(change)[1] == 0 and fold(change).last_gate == "analyzed"
     builder.specify_slices()
     accepted = apply_decision(change, status="accepted", spec=True)

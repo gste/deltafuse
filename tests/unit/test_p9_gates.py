@@ -62,7 +62,7 @@ def test_the_steps_bit_stands_last_in_its_gate():
     assert [r.id for r in gates.TABLE["decomposed"]][-4:] == [
         "decomposed.plan", "decomposed.baseline", "decomposed.phase", "decomposed.scope"]
     assert {req.id for req in gates.requirements() if req.bit} == {
-        "intake.done", "analyzed.gap", "specified.slice", "decomposed.done"
+        "intake.done", "specified.slice", "decomposed.done"
     }
 
 
