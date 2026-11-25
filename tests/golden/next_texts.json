@@ -64,7 +64,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-302: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-302 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -194,7 +194,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-303: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-303 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -358,7 +358,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-311: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-311 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -524,7 +524,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-305: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-305 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -660,7 +660,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-308: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-308 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -788,7 +788,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-307: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-307 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -911,7 +911,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.issues (human)",
+        "  human   open.issues (human): The Worker raised an issue on Verify: test-gap: a claim has no test",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -965,7 +965,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: current",
-        "  human   converged.outcome (worker): Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
+        "  missing converged.done (worker): Verify CHG-313: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-313 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",
@@ -980,11 +980,13 @@
         "change: CHG-313 (docs/changes/CHG-313)",
         "gate: converged   step: verify",
         "skill: /verify (.agents/skills/verify/SKILL.md)",
-        "requirement: converged.outcome (worker)",
-        "instruction: Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
+        "requirement: open.issues (human)",
+        "instruction: The Worker raised an issue on Verify: test-gap: a claim has no test",
         "halt: blocked",
-        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it Show them as buttons in the chat; a click runs the command.",
-        "choice: Return to Analyze (test-gap): deltafuse return docs/changes/CHG-313 --to analyze --note \"<what the gap names>\"",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: test-gap: a claim has no test Show them as buttons in the chat; a click runs the command.",
+        "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-313 --to specify --note \"<why>\"",
+        "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-313 --to analyze --note \"<why>\"",
+        "choice: Dismiss the issue: deltafuse decide docs/changes/CHG-313 --dismiss 17 --note \"<why>\"",
         "choice: Close as rejected: deltafuse decide docs/changes/CHG-313 --close --status rejected --note \"<why>\"",
         "choice: Stop and inspect"
       ]
@@ -999,9 +1001,19 @@
         "halt": {
           "choices": [
             {
-              "command": "deltafuse return docs/changes/CHG-313 --to analyze --note \"<what the gap names>\"",
+              "command": "deltafuse return docs/changes/CHG-313 --to specify --note \"<why>\"",
+              "id": "return-specify",
+              "label": "Return the Change to Specify"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-313 --to analyze --note \"<why>\"",
               "id": "return-analyze",
-              "label": "Return to Analyze (test-gap)"
+              "label": "Return the Change to Analyze"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-313 --dismiss 17 --note \"<why>\"",
+              "id": "dismiss:17",
+              "label": "Dismiss the issue"
             },
             {
               "command": "deltafuse decide docs/changes/CHG-313 --close --status rejected --note \"<why>\"",
@@ -1016,14 +1028,14 @@
           ],
           "human_check": "none",
           "kind": "blocked",
-          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it Show them as buttons in the chat; a click runs the command."
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: test-gap: a claim has no test Show them as buttons in the chat; a click runs the command."
         },
-        "instruction": "Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
+        "instruction": "The Worker raised an issue on Verify: test-gap: a claim has no test",
         "path": "docs/changes/CHG-313",
         "read": [],
         "requirement": {
-          "id": "converged.outcome",
-          "owner": "worker",
+          "id": "open.issues",
+          "owner": "human",
           "unit": null
         },
         "schema_version": 2,
@@ -1101,7 +1113,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: current",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-309: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-309 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",
@@ -1116,8 +1128,8 @@
         "change: CHG-309 (docs/changes/CHG-309)",
         "gate: converged   step: verify",
         "skill: /verify (.agents/skills/verify/SKILL.md)",
-        "requirement: converged.outcome (worker)",
-        "instruction: Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "requirement: converged.done (worker)",
+        "instruction: Verify CHG-309: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-309 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "read: docs/changes/*/*.md",
         "read: docs/changes/*/*.yaml",
         "read: docs/changes/*/slices/**",
@@ -1126,7 +1138,6 @@
         "read: docs/changes/*/reopened/**",
         "read: docs/spec/**",
         "read: tests/**",
-        "write: docs/changes/CHG-309/verification.md",
         "write: docs/changes/CHG-309/evidence/verification/**",
         "write: docs/changes/CHG-309/evidence/suite/**",
         "write: docs/changes/CHG-309/coverage.yaml",
@@ -1145,7 +1156,7 @@
         "errors": [],
         "gate": "converged",
         "halt": null,
-        "instruction": "Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "instruction": "Verify CHG-309: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-309 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "path": "docs/changes/CHG-309",
         "read": [
           "docs/changes/*/*.md",
@@ -1158,7 +1169,7 @@
           "tests/**"
         ],
         "requirement": {
-          "id": "converged.outcome",
+          "id": "converged.done",
           "owner": "worker",
           "unit": null
         },
@@ -1169,7 +1180,6 @@
         "waiting": [],
         "warnings": [],
         "write": [
-          "docs/changes/CHG-309/verification.md",
           "docs/changes/CHG-309/evidence/verification/**",
           "docs/changes/CHG-309/evidence/suite/**",
           "docs/changes/CHG-309/coverage.yaml",
@@ -1244,7 +1254,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-301: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-301 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -1323,7 +1333,7 @@
         "  ok      open.chain (human)",
         "  ok      open.change (human)",
         "  ok      open.tests (human)",
-        "  ok      open.issues (human)",
+        "  human   open.issues (human): The Worker raised an issue on Verify: spec-gap: the catalogue row is missing",
         "  ok      open.package (worker)",
         "  ok      open.decisions (human)",
         "  ok      open.decisions_recorded (human)",
@@ -1377,7 +1387,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: current",
-        "  human   converged.outcome (worker): Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
+        "  missing converged.done (worker): Verify CHG-312: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-312 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",
@@ -1392,11 +1402,13 @@
         "change: CHG-312 (docs/changes/CHG-312)",
         "gate: converged   step: verify",
         "skill: /verify (.agents/skills/verify/SKILL.md)",
-        "requirement: converged.outcome (worker)",
-        "instruction: Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
+        "requirement: open.issues (human)",
+        "instruction: The Worker raised an issue on Verify: spec-gap: the catalogue row is missing",
         "halt: blocked",
-        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it Show them as buttons in the chat; a click runs the command.",
-        "choice: Return to Analyze (spec-gap): deltafuse return docs/changes/CHG-312 --to analyze --note \"<what the gap names>\"",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: spec-gap: the catalogue row is missing Show them as buttons in the chat; a click runs the command.",
+        "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-312 --to specify --note \"<why>\"",
+        "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-312 --to analyze --note \"<why>\"",
+        "choice: Dismiss the issue: deltafuse decide docs/changes/CHG-312 --dismiss 17 --note \"<why>\"",
         "choice: Close as rejected: deltafuse decide docs/changes/CHG-312 --close --status rejected --note \"<why>\"",
         "choice: Stop and inspect"
       ]
@@ -1411,9 +1423,19 @@
         "halt": {
           "choices": [
             {
-              "command": "deltafuse return docs/changes/CHG-312 --to analyze --note \"<what the gap names>\"",
+              "command": "deltafuse return docs/changes/CHG-312 --to specify --note \"<why>\"",
+              "id": "return-specify",
+              "label": "Return the Change to Specify"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-312 --to analyze --note \"<why>\"",
               "id": "return-analyze",
-              "label": "Return to Analyze (spec-gap)"
+              "label": "Return the Change to Analyze"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-312 --dismiss 17 --note \"<why>\"",
+              "id": "dismiss:17",
+              "label": "Dismiss the issue"
             },
             {
               "command": "deltafuse decide docs/changes/CHG-312 --close --status rejected --note \"<why>\"",
@@ -1428,14 +1450,14 @@
           ],
           "human_check": "none",
           "kind": "blocked",
-          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it Show them as buttons in the chat; a click runs the command."
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: spec-gap: the catalogue row is missing Show them as buttons in the chat; a click runs the command."
         },
-        "instruction": "Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently; the human returns it to a step or closes it",
+        "instruction": "The Worker raised an issue on Verify: spec-gap: the catalogue row is missing",
         "path": "docs/changes/CHG-312",
         "read": [],
         "requirement": {
-          "id": "converged.outcome",
-          "owner": "worker",
+          "id": "open.issues",
+          "owner": "human",
           "unit": null
         },
         "schema_version": 2,
@@ -1513,7 +1535,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-304: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-304 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -1651,7 +1673,7 @@
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
         "gate converged: ahead",
-        "  missing converged.outcome (worker): Write verification.md: each claim against its evidence, and one `- Outcome:` line",
+        "  missing converged.done (worker): Verify CHG-306: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-306 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
@@ -1831,8 +1853,8 @@
         "  ok      implemented.coverage (core)",
         "  ok      implemented.phase (worker)",
         "  ok      implemented.scope (worker)",
-        "gate converged: recorded (seq 17)",
-        "  ok      converged.outcome (worker)",
+        "gate converged: recorded (seq 18)",
+        "  ok      converged.done (worker)",
         "  ok      converged.drafts (human)",
         "  ok      converged.spec (worker)",
         "  ok      converged.suite (core)",

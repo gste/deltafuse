@@ -193,7 +193,6 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     cli("done", change)  # the implemented gate; the Core runs the whole suite in it
     done("implemented")
-    put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
     cli("done", change)  # the converged gate; the Change goes to the archive (3.4 П9)
     done("converged")
 

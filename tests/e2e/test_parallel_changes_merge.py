@@ -105,7 +105,6 @@ def _to_archive(root: Path, change: Path, part: str, *, label=None) -> Path:
     cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     cli("done", change)  # the implemented gate: the Core runs the whole suite in it
     step("implemented")
-    put(root, f"{change.relative_to(root).as_posix()}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
     cli("done", change)  # the converged gate: the Change goes to the archive (3.4 П9)
     return next((root / "docs" / "archive" / "changes").glob(f"*-{change.name}"))
 
@@ -221,8 +220,6 @@ def test_active_changes_merge_mid_implement_and_both_go_on(tmp_path: Path):
     for change in (change_a, change_b):
         cli("done", change)  # the implemented gate, judged by its own write set
     for change in (change_a, change_b):
-        put(root, f"{change.relative_to(root).as_posix()}/verification.md",
-            "# Change Verification\n\n- Outcome: `converged`\n")
         cli("done", change)  # the converged gate: to the archive
     assert not change_a.exists() and not change_b.exists()
     archived = {cid for cid, folder in _archived(root).items() if "archive" in folder.parts}

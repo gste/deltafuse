@@ -68,7 +68,6 @@ def test_a_slice_whose_only_task_is_superseded_converges(tmp_path: Path, repo_ro
     _implement_task_2(b, tmp_path)
     ver = run_evidence(b.change_dir, phase="suite")  # 3.4 П3: the whole suite on the tree, the gate's record
     assert ver.authentic, ver.errors
-    write(b.change_dir / "verification.md", "# Verification\n\n- Outcome: `converged`\n")
     assert check_gate(b.change_dir, "converged") == []
     coverage = yaml.safe_load((b.change_dir / "coverage.yaml").read_text(encoding="utf-8"))
     if isinstance(coverage, dict) and isinstance(coverage.get("claims"), dict) and "CR-001" in coverage["claims"]:
@@ -85,5 +84,4 @@ def test_the_superseded_tasks_test_must_still_pass_in_verification(tmp_path: Pat
     write(tmp_path / "src/limiter.py", "def cooldown():\n    return 30\n\n\ndef burst():\n    return 4\n")
     ver = run_evidence(b.change_dir, phase="suite")
     assert not ver.authentic and ver.payload["unexpected"] == ["tests.test_met::test_burst"]
-    write(b.change_dir / "verification.md", "# Verification\n\n- Outcome: `converged`\n")
     assert check_gate(b.change_dir, "converged")

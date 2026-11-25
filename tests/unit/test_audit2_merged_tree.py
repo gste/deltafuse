@@ -80,7 +80,6 @@ def test_the_archive_after_converged_passes_the_hook_and_the_ci_range(product_at
     root, change = product_at("implemented")
     base = git(root, "rev-parse", "HEAD").stdout.strip()
     first = git(root, "rev-list", "--max-parents=0", "HEAD").stdout.strip()
-    put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
     code, out = cli("done", change, check=False)  # the converged gate, then the archive (3.4 П9)
     assert code == 0, out
     assert not change.exists()

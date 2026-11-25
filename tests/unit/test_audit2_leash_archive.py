@@ -27,8 +27,7 @@ def _commit_of(root, label: str) -> str:
 
 
 def _verify(root, change) -> None:
-    """Verify's writes; `done` then records `converged` and moves the Change to the archive."""
-    put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
+    """Verify writes nothing (3.4 П5); `done` records its bit, `converged`, and moves the Change to the archive."""
 
 
 def test_control_the_whole_lifecycle_and_its_archive_pass_ci(product_at):

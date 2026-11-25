@@ -142,19 +142,15 @@ def test_not_reproduced_from_declare_needs_a_red_that_did_not_fail(tmp_path: Pat
     assert _closed_as(tmp_path, "CHG-402") == "not-reproduced"
 
 
-def test_a_verify_verdict_not_reproduced_halts_for_the_human(tmp_path: Path, repo_root: Path):
+def test_not_reproduced_after_implement_is_proved_by_red_not_by_prose(tmp_path: Path, repo_root: Path):
+    """3.4 П5 (section 2.5): once `implemented` is recorded `not-reproduced` is proved as from Declare - by a Red that
+    did not fail - never by the Worker's verification.md."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-403").step_through_decompose().step_declare().step_implement()
     change = builder.change_dir
-    with pytest.raises(DecideError, match="Outcome: not-reproduced"):
-        apply_decision(change, status="not-reproduced", close=True, note="no-op")
     (change / "verification.md").write_text("# V\n\n- Outcome: not-reproduced\n", encoding="utf-8")
-    from tests.unit.test_gap_reopen import _halt_commands
-
-    ready, blocked = _queue(tmp_path)
-    assert not ready and "not-reproduced" in blocked[0].instruction()
-    assert any("--close --status not-reproduced" in c for c in _halt_commands(tmp_path))
-    assert apply_decision(change, status="not-reproduced", close=True, note="no-op")["ok"]
+    with pytest.raises(DecideError, match="no Red record shows the defect did not reproduce"):
+        apply_decision(change, status="not-reproduced", close=True, note="no-op")
 
 
 def test_close_is_behind_the_gate_password_and_on_the_cli(tmp_path: Path, repo_root: Path, monkeypatch, capsys):

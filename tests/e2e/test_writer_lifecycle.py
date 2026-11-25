@@ -148,11 +148,8 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     _cli(capsys, "done", str(change))  # the Core runs the whole suite on this tree, then records the gate
     _step_done(root, capsys, "implement")
 
-    # Verify: the report, the Change-level run; coverage is the Core's.
+    # Verify: the Worker reads the Core's summary and says `done` (3.4 П5); coverage is the Core's.
     assert _selected(root)["skill"] == "verify"
-    (change / "verification.md").write_text(
-        "# Change Verification\n\n- Outcome: `converged`\n", encoding="utf-8"
-    )
     _cli(capsys, "done", str(change))  # the converged gate, then the archive (3.4 П9)
     assert not change.exists()
     [archived] = (root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")

@@ -132,12 +132,8 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
     assert _answer(tmp_path)["requirement"] == {"id": "implemented.suite", "owner": "core", "unit": None}
     assert _done(change) == ["run implemented.suite", "gate implemented"]
 
-    # Verify: the Worker writes the report and maps the evidence, the Core closes.
+    # Verify: the Worker reads the Core's summary and says `done`; the Core closes (3.4 П5: no prose is read).
     assert _next(tmp_path).skill == "verify"
-    (change / "verification.md").write_text(
-        "# Change Verification\n\n- Outcome: `converged`\n\nBoth claims verified.\n",
-        encoding="utf-8",
-    )
     # The Core maps claims to their tasks and evidence; the Worker does not
     # write that structure by hand.
     write_coverage(change)
@@ -147,7 +143,8 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
     assert check_gate(change, "converged") == []
     recorded = _done(change)
     # 3.4 П9 (decision 1): recording `converged` closes the Change to the archive.
-    assert recorded[0] == "gate converged" and recorded[1].startswith("archive ")
+    # 3.4 П5: Verify's `done` (the bit `converged.done`), the gate, the archive
+    assert recorded[:2] == ["done verify", "gate converged"] and recorded[2].startswith("archive ")
     [archived] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-990")
     assert gates.fold(archived).chain_errors == [] and gates.fold(archived).archived is not None
     remaining = _answer(tmp_path)
@@ -209,12 +206,9 @@ def test_ops_route_change_is_routed_by_the_queue_to_converged(tmp_path: Path, re
     assert _done(change) == ["gate implemented"]
 
     assert _next(tmp_path).skill == "verify"
-    (change / "verification.md").write_text(
-        "# Change Verification\n\n- Outcome: `converged`\n", encoding="utf-8"
-    )
     write_coverage(change)
     assert check_gate(change, "converged") == []
-    assert _done(change)[0] == "gate converged"
+    assert _done(change)[:2] == ["done verify", "gate converged"]
 
 
 # df-gates #1: `advance --gate decomposed` from `analyzed` is the bugfix path (spec unchanged); it

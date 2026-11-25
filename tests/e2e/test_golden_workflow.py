@@ -42,7 +42,10 @@ def test_golden_lifecycle_flow(tmp_path: Path, repo_root: Path):
     # Gate 6: Implemented (TDD Green + Regression)
     builder.step_implement("TASK-001")
     assert check_gate(builder.change_dir, "implemented") == []
-    assert len(check_gate(builder.change_dir, "converged")) > 0
+    from deltafuse.core.gates import gate_errors
+
+    # 3.4 П5: the facts of `converged` hold; Verify's `done` (the bit `converged.done`) is what is left
+    assert any("converged.done" in e for e in gate_errors(builder.change_dir, "converged"))
 
     # Gate 7: Converged & Verified
     builder.step_verify()

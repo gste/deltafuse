@@ -41,9 +41,11 @@ def _gap_found(tmp_path: Path, repo_root: Path, outcome: str = "spec-gap") -> Mo
         .step_declare()
         .step_implement()
     )
-    (builder.change_dir / "verification.md").write_text(
-        f"# Verification\n\n- Outcome: {outcome}\n\nThe catalogue row is missing.\n", encoding="utf-8"
-    )
+    # 3.4 П5: Verify raises what it found as an issue (no verification.md is read)
+    from tests.fixtures.change_builder import raise_issue
+
+    data, code = raise_issue(builder.change_dir, f"{outcome}: the catalogue row is missing", task=None)
+    assert code == 0, data
     return builder
 
 
@@ -59,7 +61,7 @@ def test_a_recorded_gap_halts_for_the_human_instead_of_verifying_again(tmp_path:
     queue = build_work_queue(tmp_path)
     assert not queue.ready
     reason = queue.blocked[0].reason
-    assert "Verify recorded the gap 'spec-gap'" in reason
+    assert "The Worker raised an issue on Verify: spec-gap" in reason
     assert any("deltafuse return docs/changes/CHG-220 --to analyze" in c for c in _halt_commands(tmp_path))
 
 
@@ -83,7 +85,7 @@ def test_the_returned_change_walks_back_through_analyze_and_specify(tmp_path: Pa
     state = fold(change)
     assert state.current == "analyzed" and state.last_gate == "intake"
     assert state.bit("specify", "system.core") is None and state.spec_verdict() is None
-    assert not (change / "reopened").exists() and (change / "verification.md").is_file()
+    assert not (change / "reopened").exists()
     assert (change / "evidence" / "green" / "TASK-001.yaml").is_file()
     ctx = Ctx(change)
     assert ctx.record("green", "TASK-001") is None  # a Green taken before the return does not count

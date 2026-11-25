@@ -79,7 +79,6 @@ def test_the_gap_pass_is_committed_after_the_analyzed_gate(tmp_path: Path, repo_
 
 def test_a_reopened_task_is_judged_as_the_humans_write_before_a_commit(tmp_path: Path, repo_root: Path):
     builder = _gap_found(tmp_path, repo_root)  # a Change in Implement with TASK-001's code written
-    (builder.change_dir / "verification.md").unlink()
     _enforce(tmp_path)
     _git_commit_all(tmp_path)
 

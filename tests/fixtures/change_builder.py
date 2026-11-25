@@ -433,10 +433,8 @@ class MockChangeBuilder:
         return self
 
     def step_verify(self) -> MockChangeBuilder:
-        (self.change_dir / "verification.md").write_text(
-            "# Change Verification\n\n- Outcome: `converged`\n\nAll claims verified.\n",
-            encoding="utf-8",
-        )
+        # 3.4 П5: Verify reads the Core's summary and says `done` (the bit `converged.done`); no prose is read.
+        self.done_bit("verify")
         if self.route == "code":
             record_suite(self.change_dir)  # the suite on the gate's tree (`converged.suite`); usually the same
 

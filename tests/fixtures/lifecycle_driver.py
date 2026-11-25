@@ -65,8 +65,8 @@ class Plan:
     before: dict[str, Callable[["Driver"], None]] = field(default_factory=dict)
     # halt kind or requirement id -> the choice ids to take, one per time the halt is met
     answers: dict[str, list[str]] = field(default_factory=dict)
-    # the outcomes verification.md records, one per Verify pass (the last one repeats)
-    outcomes: list[str] = field(default_factory=lambda: ["converged"])
+    # requirement id -> the issue the Worker raises there once (3.4 П5: `deltafuse issue`), e.g. a gap Verify found
+    issues: dict[str, str] = field(default_factory=dict)
     # tasks whose first Implement fails against the oracle and is raised as an issue (3.4 П5: `deltafuse issue`)
     blocked_once: set[str] = field(default_factory=set)
     # an already-met oracle: the product holds the flags before Declare
@@ -231,6 +231,11 @@ class Driver:
         rid, unit = req.get("id"), req.get("unit")
         if rid in self.plan.before:
             self.plan.before.pop(rid)(self)
+        if rid in self.plan.issues:
+            self.verify_passes += rid == "converged.done"
+            code, out = self.cli("issue", self.change, "--note", self.plan.issues.pop(rid))
+            assert code == 0, out
+            return []
         if rid == "intake.request":
             # 3.4 П10: claims are Intake's typed input; the Core numbers them CR-001, CR-002, ...
             self.write_form(data, [self.plan.claim_kind], [f"{t.tid} works." for t in self.plan.tasks]
@@ -301,12 +306,8 @@ class Driver:
         elif rid == "implemented.preserves":
             # 3.4 П4: no Red, no Green - the product changes, every test stays; `done` runs the whole suite.
             self.implement(self.task_of(unit))
-        elif rid == "converged.outcome":
-            outcomes = self.plan.outcomes
-            outcome = outcomes[min(self.verify_passes, len(outcomes) - 1)]
-            self.verify_passes += 1
-            (self.change / "verification.md").write_text(
-                f"# Change Verification\n\n- Outcome: `{outcome}`\n", encoding="utf-8")
+        elif rid == "converged.done":
+            self.verify_passes += 1  # Verify reads the Core's summary (coverage.yaml) and says `done`
         elif req.get("owner") == "core":
             self.core_runs += 1  # the Core fulfils it itself (the whole suite) in the `done` that follows
         return []

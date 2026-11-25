@@ -141,7 +141,7 @@ def test_a_feature_goes_from_intake_to_the_archive_in_nine_dones(tmp_path: Path)
                 answers={"spec": ["accept-spec:CHG-960"]})
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
-    # 3.4 П3: nine - Verify writes only verification.md; the suite record of `implemented` stands
+    # 3.4 П3: nine - Verify writes nothing (3.4 П5: it says `done`); the suite record of `implemented` stands
     assert driver.done_calls == 9 and driver.done_exits == [0] * 9, driver.done_exits
     assert [a["gate"] for a in _gates(archived)] == list(GATE_ORDER)
     decides = [argv for argv in driver.commands if argv[0] == "decide"]
@@ -203,9 +203,9 @@ def test_a_blocked_task_is_reopened_declared_and_implemented_again(tmp_path: Pat
 
 def test_a_verify_gap_goes_back_to_analyze_and_converges_after(tmp_path: Path):
     root = product(tmp_path / "p")
-    # verification.md is not moved by the return (3.4 П5): the Worker writes it again in the next Verify.
-    plan = Plan("CHG-964", outcomes=["spec-gap", "converged"], before={"analyzed.changed": lambda d: (d.change / "verification.md").unlink(missing_ok=True)},
-                answers={"spec": ["accept-spec:CHG-964"], "converged.outcome": ["return-analyze"]})
+    # 3.4 П5: Verify raises the gap as an issue; the human returns the Change to Analyze.
+    plan = Plan("CHG-964", issues={"converged.done": "spec-gap: REQ-02 lacks the banner text"},
+                answers={"spec": ["accept-spec:CHG-964"], "open.issues": ["return-analyze"]})
     driver = Driver(root, plan)
     archived = _ends_archived(driver, driver.run())
     assert driver.verify_passes == 2 and driver.spec_passes == 2

@@ -134,7 +134,6 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
             "tests/**",
         ],
         "allowed_write": [
-            "docs/changes/*/verification.md",
             "docs/changes/*/evidence/verification/**",
             "docs/changes/*/evidence/suite/**",
             "docs/changes/*/coverage.yaml",

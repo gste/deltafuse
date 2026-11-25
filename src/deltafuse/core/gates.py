@@ -1483,34 +1483,19 @@ LEASH_REQUIREMENTS = (".phase", ".scope")
 # --- converged ---------------------------------------------------------------------------------
 
 
-def _converged_outcome(ctx: Ctx) -> Outcome | None:
-    from deltafuse.core.fsm import _verification_outcome_errors, verification_gap, verification_verdict
-
-    ver = ctx.path / "verification.md"
-    if not ver.is_file():
-        return missing("Write verification.md: each claim against its evidence, and one `- Outcome:` line",
-                       do=[_done(ctx)])
-    verdict = verification_verdict(ctx.path)
-    if verdict == "not-reproduced":
-        return human(
-            "blocked",
-            f"Change {ctx.change_id}: Verify recorded `not-reproduced` in verification.md. The human closes it",
-            [("close-not-reproduced", "Close as not reproduced",
-              _decide(ctx, '--close --status not-reproduced --note "<what was tried>"'))],
-        )
-    gap = verification_gap(ctx.path)
-    if gap is not None:
-        choices: list[tuple[str, str, str | None]] = [
-            ("return-analyze", f"Return to Analyze ({gap})", _return(ctx, '--to analyze --note "<what the gap names>"')),
-            ("close-rejected", "Close as rejected", _decide(ctx, '--close --status rejected --note "<why>"')),
-        ]
-        return human(
-            "blocked",
-            f"Change {ctx.change_id}: Verify recorded the gap '{gap}' in verification.md, so it does not converge "
-            "and is not repaired silently; the human returns it to a step or closes it",
-            choices,
-        )
-    return errors_of(_verification_outcome_errors(ver), "fix the verdict line of verification.md", do=[_done(ctx)])
+def _converged_done(ctx: Ctx) -> Outcome | None:
+    """`converged.done` (3.4 П5, section 2.5, owner's decision 6): Verify is the Worker's step - it reads the Core's
+    summary (coverage.yaml) and raises an issue for what is wrong, or says `done`. No prose of the Worker is read:
+    `converged` holds on the Core's facts (the earlier gates on the current manifest, the whole suite, no open
+    issue, no draft capability)."""
+    if ctx.state.bit("verify") is not None:
+        return None
+    return missing(
+        f"Verify {ctx.change_id}: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the "
+        f"Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue "
+        f"{ctx.rel} --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        do=[_done(ctx)],
+    )
 
 
 def _converged_drafts(ctx: Ctx) -> Outcome | None:
@@ -1608,8 +1593,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
            _core_requirement),
     ) + _leash_requirements("implemented"),
     "converged": (
-        _r("converged.outcome", "converged", "worker", None, "verification.md records `converged`",
-           _converged_outcome),
+        _r("converged.done", "converged", "worker", None, "`done` of Verify: the Worker read the Core's summary",
+           _converged_done, bit=True),
         _r("converged.drafts", "converged", "human", None, "no draft capability", _converged_drafts),
         _r("converged.spec", "converged", "worker", None, "the accepted specification stands",
            _spec_requirement("converged")),

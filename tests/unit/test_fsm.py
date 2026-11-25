@@ -428,11 +428,9 @@ def test_already_green_red_cannot_carry_the_implemented_gate(
         run_evidence(builder.change_dir, phase="green", task="TASK-001")
 
 
-def test_converged_gate_reads_the_verification_verdict(tmp_path: Path, repo_root: Path):
-    """F3: verification.md is hand-written prose that structural_kind excludes, so
-    the converged gate asked only `.is_file()`. A file recording a gap - the very
-    thing verify/SKILL.md says must stop the Change - closed the gate it was
-    telling the Core not to close."""
+def test_converged_reads_no_prose_of_the_worker(tmp_path: Path, repo_root: Path):
+    """F3 asked the gate to read verification.md's verdict; 3.4 П5 (section 2.5) reads no prose: `converged`
+    holds on the Core's facts and the Worker's `done` of Verify. A gap is an issue (`deltafuse issue`)."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = (
         MockChangeBuilder(tmp_path, change_id="CHG-103", title="Gap verdict")
@@ -441,30 +439,9 @@ def test_converged_gate_reads_the_verification_verdict(tmp_path: Path, repo_root
         .step_implement()
         .step_verify()
     )
-    ver_file = builder.change_dir / "verification.md"
     assert check_gate(builder.change_dir, "converged") == []
-
-    ver_file.write_text(
-        "# Change Verification\n\n- Outcome: `test-gap`\n\n"
-        "TASK-001 has no regression evidence. Do not converge.\n",
-        encoding="utf-8",
-    )
-    errs = check_gate(builder.change_dir, "converged")
-    assert any("test-gap" in e for e in errs), errs
-
-    # The template's own placeholder line is not a verdict.
-    ver_file.write_text(
-        "# Change Verification\n\n"
-        "- Outcome: `converged | tasks-missing | spec-gap | test-gap`\n",
-        encoding="utf-8",
-    )
-    errs = check_gate(builder.change_dir, "converged")
-    assert any("is not one of" in e for e in errs), errs
-
-    # Neither is prose with no outcome line at all.
-    ver_file.write_text("# Verification\nAll claims verified.\n", encoding="utf-8")
-    errs = check_gate(builder.change_dir, "converged")
-    assert any("records no outcome" in e for e in errs), errs
+    (builder.change_dir / "verification.md").write_text("# V\n\n- Outcome: `test-gap`\n", encoding="utf-8")
+    assert check_gate(builder.change_dir, "converged") == []
 
 
 def test_targeting_rejects_import_error_red(tmp_path: Path, repo_root: Path):

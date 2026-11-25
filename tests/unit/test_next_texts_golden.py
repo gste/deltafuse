@@ -100,9 +100,9 @@ def _gap(root: Path) -> None:
         _builder(root, "CHG-312").step_through_decompose()
         .step_declare().step_implement()
     )
-    (builder.change_dir / "verification.md").write_text(
-        "# Verification\n\n- Outcome: spec-gap\n\nThe catalogue row is missing.\n", encoding="utf-8"
-    )
+    # 3.4 П5: a gap Verify finds is the Worker's issue
+    record(builder.change_dir, "CHG-312", "issue",
+           {"step": "verify", "note": "spec-gap: the catalogue row is missing", "digest": "sha256:x"}, by="worker")
 
 
 def _no_route_gap(root: Path) -> None:
@@ -110,9 +110,8 @@ def _no_route_gap(root: Path) -> None:
         _builder(root, "CHG-313").step_through_decompose()
         .step_declare().step_implement()
     )
-    (builder.change_dir / "verification.md").write_text(
-        "# Verification\n\n- Outcome: test-gap\n\nA claim has no test.\n", encoding="utf-8"
-    )
+    record(builder.change_dir, "CHG-313", "issue",
+           {"step": "verify", "note": "test-gap: a claim has no test", "digest": "sha256:x"}, by="worker")
 
 
 SCENARIOS: dict[str, Callable[[Path], None]] = {

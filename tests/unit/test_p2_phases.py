@@ -124,7 +124,6 @@ def test_a_change_file_removed_in_verify_is_refused_and_the_change_stays(product
     """FW-4's twin: a file of the Change that is in neither place was deleted - the `converged` gate's
     phase refuses it, so the Change is not closed to the archive with the file missing."""
     root, change = product_at("implemented")
-    put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
     (change / "request.md").unlink()
     code, out = _done(change)
     assert code == 1 and "request.md" in out and change.is_dir(), out

@@ -298,24 +298,12 @@ _CHANGE_REF = re.compile(r"\bCHG-[0-9]{3,}(?:-[a-z0-9-]+)?\b")
 _NOT_REPRODUCED_RED = frozenset({"not-reproduced", "already-green"})
 
 
-def verification_outcome(change_dir: Path) -> str | None:
-    """The verdict verification.md stands for, lower-cased, or None (fsm.verification_verdict:
-    with several `- Outcome:` lines, the first that is not `converged`)."""
-    from deltafuse.core.fsm import verification_verdict
-
-    return verification_verdict(Path(change_dir))
-
-
 def _not_reproduced_proof(change_dir: Path, state: gates.Fold) -> str | None:
     """Why `not-reproduced` lacks its proof (docs/state-machine.md), or None.
 
-    From Analyze the human's note is the diagnosis; from Declare and Implement a Red record shows
-    the oracle did not fail; once `implemented` is recorded, verification.md records the verdict.
+    From Analyze the human's note is the diagnosis; from Declare on a Red record shows the oracle did
+    not fail (3.4 П5: no prose of the Worker is read).
     """
-    if state.held.get("implemented") is not None:
-        if verification_outcome(change_dir) != "not-reproduced":
-            return "verification.md does not record `- Outcome: not-reproduced`"
-        return None
     if state.held.get("decomposed") is not None:
         for record in sorted((change_dir / "evidence" / "red").glob("*.yaml")):
             try:

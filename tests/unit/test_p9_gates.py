@@ -62,7 +62,7 @@ def test_the_steps_bit_stands_last_in_its_gate():
     assert [r.id for r in gates.TABLE["decomposed"]][-4:] == [
         "decomposed.plan", "decomposed.baseline", "decomposed.phase", "decomposed.scope"]
     assert {req.id for req in gates.requirements() if req.bit} == {
-        "intake.done", "specified.slice", "decomposed.done"
+        "intake.done", "specified.slice", "decomposed.done", "converged.done"  # 3.4 П5: Verify's `done`
     }
 
 
@@ -231,15 +231,15 @@ def test_a_proposed_decision_halts_every_gate(tmp_path: Path, repo_root: Path):
 
 
 def test_a_verify_gap_is_the_humans(tmp_path: Path, repo_root: Path):
+    """3.4 П5: Verify raises a gap as an issue; `open.issues` halts for the human."""
+    from tests.fixtures.change_builder import raise_issue
+
     root = _product(tmp_path, repo_root)
     builder = MockChangeBuilder(root).step_through_decompose().step_declare().step_implement()
-    builder.step_verify()
-    (builder.change_dir / "verification.md").write_text("# V\n\n- Outcome: spec-gap\n", encoding="utf-8")
-    state = gates.fold_rows(
-        [r for r in gates.fold(builder.change_dir).rows if (r.get("act") or {}).get("gate") != "converged"], "CHG-001"
-    )
-    answer = gates.first_unmet(gates.Ctx(builder.change_dir, state=state))
-    assert answer is not None and answer.id == "converged.outcome" and answer.owner == "worker"
+    assert gates.first_unmet(gates.Ctx(builder.change_dir)).id == "converged.done"
+    raise_issue(builder.change_dir, "spec-gap: REQ-01 lacks the banner text", task=None)
+    answer = gates.first_unmet(gates.Ctx(builder.change_dir))
+    assert answer is not None and answer.id == "open.issues" and answer.owner == "human"
     assert answer.outcome.state == "human" and answer.outcome.halt == "blocked"
     assert any("deltafuse return docs/changes/CHG-001 --to analyze" in (c[2] or "") for c in answer.outcome.choices)
 

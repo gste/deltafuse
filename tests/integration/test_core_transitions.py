@@ -72,7 +72,6 @@ def test_converged_content_does_not_record_converged_out_of_turn(tmp_path: Path,
     """Even with every converged artifact on disk, the gates are recorded in their order."""
     builder = _builder(tmp_path, repo_root, "CHG-410")
     builder.step_intake().step_analyze().step_specify().step_decompose()
-    (builder.change_dir / "verification.md").write_text("# V\n\n- Outcome: `converged`\n", encoding="utf-8")
     _write_status(builder.change_dir, "converged")
     _refused_for_the_status(builder.change_dir)
     _drop_status(builder.change_dir)

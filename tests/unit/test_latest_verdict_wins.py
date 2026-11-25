@@ -42,7 +42,6 @@ def test_an_acceptance_before_a_gap_reopen_is_not_replayed_by_restoring_its_byte
     accepted_bytes = delta.read_bytes()
     assert _accepted(tmp_path, delta, "CHG-710")
 
-    (change / "verification.md").write_text("# V\n\n- Outcome: spec-gap\n", encoding="utf-8")
     return_change(change, to="analyze", note="REQ-01 lacks the banner text")
     # 3.4 П9: the reopen voids `analyzed` on, the acceptance with it - the fold, not the bytes.
     assert accepted_verdict(Ctx(change)) is None

@@ -86,6 +86,7 @@ def test_f01b_archive_refuses_a_change_that_never_reached_converged(
         line
         for line in journal.read_text(encoding="utf-8").splitlines()
         if not (json.loads(line)["kind"] == "gate" and json.loads(line)["act"].get("gate") in {"implemented", "converged"})
+        and not (json.loads(line)["kind"] == "done" and json.loads(line)["act"].get("step") == "verify")
     ]
     journal.write_text("\n".join(kept) + "\n", encoding="utf-8")
 

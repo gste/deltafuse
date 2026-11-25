@@ -222,7 +222,6 @@ def test_a_refusal_of_the_writer_names_issue_not_the_human_command(tmp_path: Pat
 # --- step 7: `converged` without prose ---------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 7: verification.md is read by no gate")
 def test_verification_md_is_read_by_no_gate(tmp_path: Path):
     """The Worker's line `- Outcome:` decided convergence: rewritten to `converged`, the Change was archived."""
     def write_gap(w: Walker, data: dict[str, Any]) -> bool:
@@ -427,3 +426,10 @@ def test_a_dismissed_issue_is_not_raised_again_unchanged(tmp_path: Path):
     assert walker.after["halt"] is None and "they are clear enough" in walker.after["instruction"], walker.after
     code, out = walker.returned
     assert code == 1 and "dismissed this issue" in out, out
+
+
+def test_no_module_of_the_core_reads_verification_md(repo_root: Path):
+    """3.4 П5 (section 2.5): `converged` is computed by the Core; the Worker's prose is read by no gate."""
+    found = [p.name for p in (repo_root / "src" / "deltafuse").rglob("*.py")
+             if "verification.md" in p.read_text(encoding="utf-8")]
+    assert found == [], found

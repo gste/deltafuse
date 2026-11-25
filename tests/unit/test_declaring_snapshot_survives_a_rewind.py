@@ -42,7 +42,6 @@ def _implemented_then_reopened_from_a_gap(tmp_path: Path, repo_root: Path, cid: 
     builder._core_advance = forge
     assert done(change)[0]["recorded"] == ["gate implemented"]
 
-    (change / "verification.md").write_text("# V\n\n- Outcome: spec-gap\n", encoding="utf-8")
     return_change(change, to="analyze", note="a row is missing")
     builder.rework("analyze")
     assert done(change)[1] == 0  # the gap pass: `analyzed` again

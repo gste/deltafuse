@@ -20,7 +20,6 @@ def test_a_return_is_one_record_that_moves_nothing(tmp_path: Path, repo_root: Pa
     builder = MockChangeBuilder(tmp_path, change_id="CHG-730", title="Gap").step_through_decompose().step_declare()
     builder.step_implement()
     change = builder.change_dir
-    (change / "verification.md").write_text("# V\n\n- Outcome: spec-gap\n", encoding="utf-8")
     before = len(receipts.records(change))
 
     return_change(change, to="analyze", note="a row is missing")
@@ -35,7 +34,7 @@ def test_a_return_is_one_record_that_moves_nothing(tmp_path: Path, repo_root: Pa
     assert (act["subject"], act["decision"], act["void_from"], act["to"]) == ("routing", "returned", "analyzed",
                                                                             "analyze")
     assert act["note"] == "a row is missing" and act["was"].startswith("sha256:") and record["who"]
-    assert paths == {} and (change / "verification.md").is_file() and not (change / "reopened").exists()
+    assert paths == {} and not (change / "reopened").exists()
 
 
 def test_a_close_is_one_record_that_names_change_yaml(tmp_path: Path, repo_root: Path):

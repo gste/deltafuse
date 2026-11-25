@@ -80,8 +80,8 @@ def test_a_feature_with_two_capabilities_and_three_tasks_goes_to_the_archive(tmp
 def test_the_gap_pass_writes_the_routing_again(tmp_path: Path):
     """A Verify gap the human reopens for Analyze voids `analyzed`: routing is the Worker's to write again."""
     root = product(tmp_path / "p")
-    plan = Plan("CHG-991", outcomes=["spec-gap", "converged"], before={"analyzed.changed": lambda d: (d.change / "verification.md").unlink(missing_ok=True)},
-                answers={"spec": ["accept-spec:CHG-991"], "converged.outcome": ["return-analyze"]})
+    plan = Plan("CHG-991", issues={"converged.done": "spec-gap: REQ-02 lacks the banner text"},
+                answers={"spec": ["accept-spec:CHG-991"], "open.issues": ["return-analyze"]})
     driver = Driver(root, plan)
     assert driver.run()["halt"]["kind"] == "done"
     _model_holds(root, _archive(root, "CHG-991"))

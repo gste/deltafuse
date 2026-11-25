@@ -95,7 +95,6 @@ def test_rejecting_after_implement_takes_the_evidence_of_the_rejected_spec_along
     """The bypass the audit walked: reject at `implemented`, then go on to Verify."""
     builder = _specified(tmp_path, repo_root, "CHG-731").step_decompose().step_declare().step_implement()
     change = builder.change_dir
-    (change / "verification.md").write_text("# V\n\n- Outcome: `converged`\n", encoding="utf-8")
 
     result = return_change(change, to="specify", note="the specification is wrong")
     assert result["change_status"] == "analyzed" and fold(change).current == "specified"

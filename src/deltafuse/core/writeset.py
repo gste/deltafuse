@@ -466,7 +466,7 @@ PHASE_CHANGE_FILES: dict[str, tuple[str, ...]] = {
     # 3.4 П3 (owner's decision 7): a docs/ops task's check file is written in Declare, then frozen by its Red.
     "declared": ("evidence/red/**", "checks/**"),
     "implemented": ("evidence/green/**",),
-    "converged": ("verification.md", "evidence/verification/**"),
+    "converged": ("evidence/verification/**",),
 }
 # Written by the Core in any step: the whole suite's records (3.4 П3) come from `done` at a gate and from
 # `evidence --phase suite` on request, whatever the step - never the Worker's write.

@@ -129,7 +129,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 
 | id | owner | unit | fact |
 |---|---|---|---|
-| `converged.outcome` | worker | - | verification.md records `converged` |
+| `converged.done` | worker | - | `done` of Verify: the Worker read the Core's summary (bit) |
 | `converged.drafts` | human | - | no draft capability |
 | `converged.spec` | worker | - | the accepted specification stands |
 | `converged.suite` | core | - | the suite on the gate's tree passes |
