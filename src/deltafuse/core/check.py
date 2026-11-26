@@ -497,8 +497,9 @@ def brought(tree: Tree, base: str | None) -> dict[str, Any] | None:
 
 
 def judge(product_root: Path | str, *, base: str | None = None) -> dict[str, Any]:
-    """`deltafuse check`: the pins of every closed Change against the tree. The answer (`--json`, schema 1): `ok`,
-    `exit` (0 green, 1 findings, 2 cannot judge), `findings`, what the merge brought."""
+    """`deltafuse check`: the pins of every closed Change against the tree, and one run of the whole suite. The answer
+    (`--json`, schema 1): `ok`, `exit` (0 green, 1 findings, 2 cannot judge), `findings`, `suite`, what the merge
+    brought."""
     from deltafuse.core.lock import product_pin_errors
     from deltafuse.core.queue import QueueError, load_product_root
 
@@ -512,6 +513,11 @@ def judge(product_root: Path | str, *, base: str | None = None) -> dict[str, Any
     tree = Tree(root)
     findings = static_findings(tree)
     suite: dict[str, Any] | None = None
+    try:
+        suite, found = suite_findings(tree)
+    except CannotJudge as ex:
+        return _cannot(root, str(ex), tree=tree, findings=findings)
+    findings += found
     merge = brought(tree, base)
     code = EXIT_RED if findings else EXIT_GREEN
     return {"schema_version": 1, "ok": code == EXIT_GREEN, "exit": code, "head": _git(root, "rev-parse", "HEAD"),
@@ -576,3 +582,62 @@ def render(data: dict[str, Any]) -> str:
     if data.get("intake"):
         lines.append(f"check: intake {data['intake']} - `deltafuse next` proposes a bugfix Change for it")
     return "\n".join(lines)
+
+
+# --- the run: R3, R4 ------------------------------------------------------------------------------------
+
+
+def suite_findings(tree: Tree) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """One run of `workflow.tests.suite` through the Core's runner (the classifier of П3). R3: every frozen test no
+    act replaced is in the report and passed - named by its Change, task and requirements. R4: the rest of the suite
+    passed, but for the Red tests of live tasks without a Green (`lagging_reds`, as `expected_failures` reads them).
+    Raises CannotJudge without `workflow.tests` while a test is frozen, and on a blocked run."""
+    from deltafuse.core import test_runs
+    from deltafuse.core.fsm import task_test_ids
+
+    templates = test_runs.load(tree.root)
+    pinned = [f for f in freezes(tree) if standing_files(tree, f)]
+    if templates is None or not templates.runs_tests:
+        if pinned:
+            raise CannotJudge("the closed Changes froze tests and the product has no `workflow.tests` to run them "
+                              "with (the human's templates in .deltafuse/config.yaml)")
+        return None, []
+    timeout = int(templates.timeout or test_runs.BASELINE_TIMEOUT)
+    got = test_runs.run(tree.root, list(templates.suite), templates, timeout=timeout, label="check")
+    if got.timed_out:
+        raise CannotJudge(test_runs.timeout_message(timeout, templates, None))
+    if not got.reported:
+        raise CannotJudge(f"the suite left no JUnit report; it exited {got.exit_code}: {got.log[-300:] or 'no output'}")
+    expected: set[str] = set()
+    for change in tree.live:
+        expected |= test_runs.lagging_reds(change.path, tree.root)
+    kind = str(templates.kind)
+    found: list[dict[str, Any]] = []
+    judged: set[str] = set()
+    for freeze in pinned:
+        gone = [rel for rel in freeze.files if rel not in standing_files(tree, freeze)]
+        for test in sorted(task_test_ids(freeze.change.path, freeze.task)):
+            if gone and test_runs.in_files(test, gone, kind, tree.root):
+                continue
+            judged.add(test)
+            case = got.cases.get(test)
+            row: dict[str, Any] = {"change": freeze.change.id, "task": freeze.task, "test": test,
+                                   "requirements": requirements(freeze)}
+            if case is None or case.red in ("absent", "not-run"):
+                found.append({"rule": "frozen-absent", **row})
+            elif case.red != "passed":
+                found.append({"rule": "frozen-failed", **row, **_case(case)})
+    for test, case in sorted(got.cases.items()):
+        if case.red in ("passed", "skipped") or test in judged or test in expected:
+            continue
+        found.append({"rule": "suite-failed", "test": test, **_case(case)})
+    suite = {"result": "failed" if found else "passed", "passed": len(got.ids("passed")),
+             "failed": len([c for c in got.cases.values() if c.red not in ("passed", "skipped")]),
+             "expected": sorted(t for t in expected if t in got.cases and got.cases[t].red != "passed"),
+             "tests_digest": templates.digest}
+    return suite, found
+
+
+def _case(case: Any) -> dict[str, Any]:
+    record = case.as_record()
+    return {k: record[k] for k in ("red", "type", "frame") if record.get(k)}

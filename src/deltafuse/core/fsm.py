@@ -450,13 +450,22 @@ def change_test_ids(change_path: Path) -> set[str]:
     closed = closed_tasks(change_path)
     ids: set[str] = set()
     for task_file, meta in _frontmatters(change_path / "tasks"):
-        tid = str(meta.get("id") or task_file.stem)
-        if closed.get(tid) == "cancelled":
-            continue
-        red = _load_record(change_path / "evidence" / "red" / f"{tid}.yaml")
-        ids |= _record_tests(red, "failed")
-        if closed.get(tid) == "superseded":
-            ids |= _record_tests(red, "passed")
+        ids |= task_test_ids(change_path, str(meta.get("id") or task_file.stem), closed)
+    return ids
+
+
+def task_test_ids(change_path: Path, task: str, closed: dict[str, str] | None = None) -> set[str]:
+    """The tests one task's records name (`change_test_ids` per task; 3.4 П6: `check` names a failing one by its
+    task): Red's failing tests, and the already-passing ones of a superseded task; none for a cancelled task."""
+    from deltafuse.core.gates import closed_tasks
+
+    closed = closed_tasks(change_path) if closed is None else closed
+    if closed.get(task) == "cancelled":
+        return set()
+    red = _load_record(Path(change_path) / "evidence" / "red" / f"{task}.yaml")
+    ids = _record_tests(red, "failed")
+    if closed.get(task) == "superseded":
+        ids |= _record_tests(red, "passed")
     return ids
 
 

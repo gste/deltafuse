@@ -120,3 +120,47 @@ def test_the_exit_codes_and_the_text(tmp_path: Path):
     assert "check: red - 1 finding over 1 closed Changes" in out, out
     code, out = cli(tmp_path, "check", tmp_path / "nowhere", "--ci", "--json")
     assert code == 2 and json.loads(out[out.find("{"):])["exit"] == 2, out
+
+
+# --- step 5: the run ------------------------------------------------------------------------------------
+
+
+def test_a_failing_test_no_change_froze_is_the_suites_finding(tmp_path: Path):
+    """R4: the whole suite passes, but for the Red tests of live tasks without a Green."""
+    root = product(tmp_path / "p")
+    (root / "tests" / "test_human.py").write_text("def test_human():\n    assert False, 'the human broke it'\n",
+                                                  encoding="utf-8")
+    data = check.judge(root)
+    assert data["exit"] == 1, data
+    [found] = data["findings"]
+    assert (found["rule"], found["test"], found["red"]) == ("suite-failed", "tests.test_human::test_human",
+                                                            "assertion"), found
+    assert data["suite"]["passed"] == 1 and data["suite"]["failed"] == 1, data["suite"]
+
+
+def test_a_frozen_test_that_fails_is_named_by_its_change_task_and_requirement(tmp_path: Path):
+    """R3: a frozen test of a closed Change fails - named by the Change, its task and the requirement."""
+    root = product(tmp_path / "p")
+    (root / "tests" / "test_base.py").write_text(
+        "from pathlib import Path\n\n\ndef test_base():\n"
+        "    assert 'X = 1' in Path('src/calc.py').read_text(encoding='utf-8')\n", encoding="utf-8")
+    _closed(root, "CHG-001", refs=[REF])
+    assert check.judge(root)["exit"] == 0
+    (root / "src" / "calc.py").write_text("X = 2\n", encoding="utf-8")
+    data = check.judge(root)
+    assert data["exit"] == 1, data
+    [found] = data["findings"]
+    assert (found["rule"], found["change"], found["task"], found["test"], found["requirements"]) == (
+        "frozen-failed", "CHG-001", "TASK-001", "tests.test_base::test_base", [REF]), found
+    assert found["red"] == "assertion", found
+
+
+def test_frozen_tests_without_test_templates_cannot_be_judged(tmp_path: Path):
+    root = product(tmp_path / "p")
+    _closed(root, "CHG-001", refs=[REF])
+    config = root / ".deltafuse" / "config.yaml"
+    data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    del data["workflow"]["tests"]
+    config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    found = check.judge(root)
+    assert found["exit"] == 2 and "workflow.tests" in found["error"], found

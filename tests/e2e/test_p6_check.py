@@ -128,7 +128,6 @@ def _one_id_on_two_branches(s1: Merged, tmp_path: Path) -> Path:
     return root
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П6 step 5: no `deltafuse check` runs the whole suite after a merge")
 def test_s1_b_code_breaks_a_frozen_test(s1: Merged):
     code, data = check(s1.root, "--ci")
     assert code == 1, data
