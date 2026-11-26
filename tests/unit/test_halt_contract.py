@@ -59,7 +59,7 @@ def _next_json(product: Path, capsys) -> tuple[int, dict]:
 def test_halt_schema_is_draft_2020(repo_root: Path):
     schema = _halt_schema(repo_root)
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    assert "halt/v1" in schema["$id"]
+    assert "halt/v2" in schema["$id"]
 
 
 def test_next_json_done_halt_matches_contract(tmp_path: Path, repo_root: Path, capsys):
@@ -218,3 +218,19 @@ def test_decide_without_a_terminal_names_the_command_to_type(tmp_path: Path, rep
     assert code == 1
     assert "interactive terminal" in err
     assert f"deltafuse decide {change} --spec --status accepted" in err
+
+
+def test_the_halt_contract_is_v2_and_a_return_choice_validates(repo_root: Path):
+    """Owner's decision 2026-11-26: since 3.4 a choice's `command` may be `deltafuse return …` - the contract is v2."""
+    schema = _halt_schema(repo_root)
+    assert schema["$id"].endswith("/halt/v2"), schema["$id"]
+    halt = {"kind": "spec", "prompt": "Specification accept is a Human Gate.",
+            "choices": [{"id": "accept-spec:CHG-20261126-fee-3f9a", "label": "Accept the specification",
+                         "command": "deltafuse decide docs/changes/CHG-20261126-fee-3f9a --spec --status accepted"},
+                        {"id": "return-specify", "label": "Return it to Specify",
+                         "command": 'deltafuse return docs/changes/CHG-20261126-fee-3f9a --to specify --note "<why>"'},
+                        {"id": "inspect", "label": "Stop and inspect", "command": None}]}
+    _assert_valid_halt(halt, repo_root)
+    halt["choices"][1]["command"] = "deltafuse merge docs/changes/CHG-20261126-fee-3f9a"
+    validator_cls = validator_for(schema)
+    assert list(validator_cls(schema).iter_errors(halt)), "a command other than decide or return is refused"

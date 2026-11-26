@@ -2,7 +2,7 @@
 
 [**English**](halt.md) | [Русский](halt.ru.md)
 
-Machine schema: [halt.schema.yaml](halt.schema.yaml) (contract v1).
+Machine schema: [halt.schema.yaml](halt.schema.yaml) (contract v2).
 
 This is the **producer-canonical** host contract. Cursor, an IDE, or any orchestrator pins the same schema. It is not a product artifact schema and the installer must not copy `docs/contracts/**` into a product.
 
@@ -45,7 +45,7 @@ deltafuse return <change-dir> --to specify --note "<why>"
 |---|---|
 | `--json` | The **only** stdout content is one JSON object (UTF-8). Diagnostics go to stderr. |
 | Ready Worker step | Exit `0`, `halt` is `null`, `change`, `step` and `requirement` name it (`owner: worker`). |
-| Human Gate / nothing left | `halt` validates against this schema. Exit `1` for `decision`, `spec`, `plan` and `blocked` (the requirement's `owner` is `human`); a `blocked` halt carries the `deltafuse decide` choices that answer it (an addition v1 allows). Exit `0` with `kind: done` when nothing is left. Exit `2` when the product cannot be read. |
+| Human Gate / nothing left | `halt` validates against this schema. Exit `1` for `decision`, `spec`, `plan` and `blocked` (the requirement's `owner` is `human`); a `blocked` halt carries the `deltafuse decide` and `deltafuse return` choices that answer it. Exit `0` with `kind: done` when nothing is left. Exit `2` when the product cannot be read. |
 | Non-null `command` | Starts with `deltafuse decide ` or `deltafuse return `. Host MUST NOT treat `prompt` as a command. A `<placeholder>` in it (`--note "<why>"`) is the human's text: the host asks for it before running the command. |
 | Stable choice ids | `accept-spec:<CHG>`, `return-specify` (spec); `accept-plan:<CHG>`, `return-decompose` (plan); `accept:<DEC>`, `reject:<DEC>` (decision); on a Worker's issue (`blocked`, requirement `open.issues`): `return-declare:<task>`, `return-implement:<task>`, `return-<step>`, `cancel:<task>`, `dismiss:<seq>`, `close-rejected`. A host answers by id. |
 | `covers` (spec) | Optional (3.4): what the human accepts - `difference` (each section: `added`, `modified`, `removed`) and `cited` (each section the delta and the slices cite, with its digest). |
@@ -55,12 +55,22 @@ deltafuse return <change-dir> --to specify --note "<why>"
 
 ## Compatibility
 
-The parent `next --json` answer uses `schema_version: 2` (3.4). That integer is **not** `change.yaml` `schema_version` (that is `3`). This halt schema versions independently via `$id` `.../halt/v1`.
+The parent `next --json` answer uses `schema_version: 2` (3.4). That integer is **not** `change.yaml` `schema_version` (that is `3`). This halt schema versions independently via `$id` `.../halt/v2`.
+
+**v2 (3.4, owner's decision 2026-11-26)** changes from v1:
+
+- a choice's `command` matches `^deltafuse (decide|return) ` - since 3.4 a click can also send the Change back to a
+  step (`deltafuse return <change> --to <step> --note "<why>"`), not only record a verdict;
+- choice ids are stable (the table above) - a host answers by id;
+- a `spec` halt may carry `covers` (what the human accepts).
+
+A host built for v1 MUST be updated: it ran only `deltafuse decide …` and refuses (or, worse, ignores) the `return`
+buttons a halt now carries.
 
 | Change | What to do |
 |---|---|
-| Add optional property on `halt` or a choice | Keep v1. Host MUST ignore unknown keys. |
-| Rename, remove, or change meaning of `kind` / `choices` / `command` | Producer MUST bump the halt contract (`v2`). |
+| Add optional property on `halt` or a choice | Keep the version. Host MUST ignore unknown keys. |
+| Rename, remove, or change meaning of `kind` / `choices` / `command` | Producer MUST bump the halt contract (v3). |
 | Host sees a `kind` it does not know | MUST fail visibly. MUST NOT guess a click. |
 | Host sees `command` that is not `deltafuse decide …`, `deltafuse return …` or `null` | MUST refuse to run it. |
 

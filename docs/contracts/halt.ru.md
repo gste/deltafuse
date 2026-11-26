@@ -2,7 +2,7 @@
 
 [English](halt.md) | [**Русский**](halt.ru.md)
 
-Машинная схема: [halt.schema.yaml](halt.schema.yaml) (контракт v1).
+Машинная схема: [halt.schema.yaml](halt.schema.yaml) (контракт v2). **v2** (3.4, решение владельца 2026-11-26) против v1: `command` выбора - `^deltafuse (decide|return) ` (с 3.4 клик может вернуть Change на шаг), id выборов стабильны, у halt `spec` есть необязательное `covers`. Хост, сделанный под v1, обновляется: он запускал только `deltafuse decide …` и откажет кнопкам `return`.
 
 **Канон продюсера** — этот репозиторий. Хост (Cursor, IDE, оркестратор) пинит ту же схему. Это не схема продукта; installer не копирует `docs/contracts/**` в продукт.
 

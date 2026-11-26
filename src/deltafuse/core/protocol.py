@@ -198,7 +198,7 @@ _PROMPTS = {
 
 
 def build_halt(sel: Selection, product_root: Path) -> dict[str, Any]:
-    """The halt of contract v1 for a human's requirement."""
+    """The halt of contract v2 for a human's requirement."""
     from deltafuse.core.queue import _human_gate_halt
 
     outcome = sel.outcome
@@ -214,7 +214,7 @@ def build_halt(sel: Selection, product_root: Path) -> dict[str, Any]:
     else:
         halt = {"kind": kind, "prompt": prompt, "choices": choices}
     if outcome.covers is not None:
-        halt["covers"] = outcome.covers  # 3.4 П5 (E7): an optional property of contract v1
+        halt["covers"] = outcome.covers  # 3.4 П5 (E7): an optional property of contract v2
     return halt
 
 

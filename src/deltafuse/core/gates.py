@@ -56,7 +56,7 @@ GATE_STEP: dict[str, str] = {
 STEP_GATE: dict[str, str] = {step: gate for gate, step in GATE_STEP.items()}
 OWNERS = ("worker", "human", "core")
 UNITS = (None, "capability", "slice", "task")
-# The halt kinds of contract v1 a human requirement stops with.
+# The halt kinds of contract v2 a human requirement stops with.
 HALT_KINDS = ("decision", "spec", "plan", "blocked", "done")
 
 

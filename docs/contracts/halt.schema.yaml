@@ -1,7 +1,7 @@
 # Canonical halt object on `deltafuse next --json` (producer).
 # Hosts (Cursor, IDE, orchestrator) pin this schema. Not a product artifact schema.
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: https://deltafuse.dev/contracts/halt/v1
+$id: https://deltafuse.dev/contracts/halt/v2
 title: DeltaFuse next halt (host button contract)
 description: >
   The `halt` property of `deltafuse next --json` when a Human Gate or empty

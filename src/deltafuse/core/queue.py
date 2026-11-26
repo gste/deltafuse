@@ -217,7 +217,7 @@ def _human_gate_halt(
     terminal and refuses anything else (core/gate_password.py): a button would
     fail, so the halt says the human types the command in a terminal, marks the
     choices, and puts the commands in the prompt to copy. Optional properties of
-    contract v1: a host that ignores them still runs `command` as-is and gets
+    contract v2: a host that ignores them still runs `command` as-is and gets
     `decide`'s own refusal, which names the same thing.
     """
     from deltafuse.core import gate_password
