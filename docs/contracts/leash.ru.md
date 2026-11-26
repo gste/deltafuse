@@ -66,6 +66,10 @@ deltafuse decide <change-dir> --plan --status accepted|rejected --note "<поч�
 
 **Envelope хоста.** `write` ответа `next --json` — фаза шага в пределах набора: для Declare и Implement — `allowed_paths` задачи, которые держит стоящий набор, тестовая сторона и файлы своего Change; до закрытия Decompose кода нет вовсе. Хост режет write-tools этим списком; вердикт ядра — фазы и объём на гейте.
 
+## Рядом с leash: `deltafuse check`
+
+Leash судит разность диапазона: кто что писал. `deltafuse check <product-root> [--base <rev>] [--ci] [--json]` (3.4 П6) судит состояние дерева после слияния: принятые разделы спеки, замороженные тесты закрытых Change, требования, которые они сторожат, и один каталог на номер стоят, пока их не сменил акт человека, видевший их (`over`); полный набор по `workflow.tests` зелёный. Выход 0 - зелёное, 1 - находки, 2 - судить нельзя. В CI - свой workflow `deltafuse-check.yml`; локально красное пишет intake `docs/intake/check-*.md`, и `next` предлагает по нему bugfix-Change.
+
 ## Хост обязан
 
 | Нужно | Источник | MUST |

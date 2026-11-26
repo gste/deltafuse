@@ -347,11 +347,3 @@ def red_oracle_changes(repo_root: Path | str, recorded: dict[str, Any]) -> list[
         changes.append("the pytest configuration on the frozen tests' path changed ("
                        + ", ".join(CONFIG_FILES) + " between the product root and the test)")
     return changes
-
-
-def frozen_test_ids(recorded: dict[str, Any], red_failed: Iterable[str]) -> list[str]:
-    """The ids from Red's `tests.failed` that name a frozen test."""
-    entries = {(str(e.get("path")), str(e.get("test"))) for e in recorded.get("tests") or []}
-    modules = sorted({p for p, _ in entries})
-    return [t for t in dict.fromkeys(map(str, red_failed))
-            if any((rel, "::".join(path)) in entries for rel, path, _ in _resolve(t, modules))]

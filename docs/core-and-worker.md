@@ -59,6 +59,8 @@ The Core is built against a Worker that errs, not one that attacks it. It refuse
 - The missing-hook warning (`leash`, `next`, `validate-layout`) is silent when `CI` is set: a Worker shell that sets it hears nothing about a clone whose commits nobody judges.
 - A Change with no accepted specification converges only while its difference to the specification `deltafuse new` recorded is empty: an edit it made is the human's to accept. Another Change's accepted specification is not in it, and the human's allowance (`decide --allow`) makes a file's text the base again.
 
+- `deltafuse check` (3.4 П6) judges what the closed Changes pinned, from their unkeyed records: an `over` or an allowance can be written by hand like any record. It judges no product code (later Changes change it), no specification text no act is on (a 3.3 specification until a 3.4 Change touches it), no section a Change only cites, and not Fuseback's `baseline.json`: a characterization test a human deletes is the suite's, not a pin, until a `baseline-update` Change freezes it. A flaky test makes a red check and a bugfix intake.
+
 The backstop for all of these is outside the Worker's reach: the CI leash job, the human's review of the diff, and host isolation of the Worker.
 
 ## Through-mode

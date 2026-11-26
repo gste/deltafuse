@@ -7,6 +7,8 @@ DeltaFuse is installed as a versioned external framework. The product repository
 ## Install
 
 > **DF3-005**: two supported channels — nested source checkout (`vendor/deltafuse`) or a wheel. The wheel ships the immutable runtime asset bundle (schemas, templates, skills) and needs no source checkout. Scaffold new Changes with `deltafuse new --title "<title>" --route code|docs|ops` (the Core gives the id) — it never closes Intake. Upgrades fail closed while active Changes exist; evidence stamps are never re-signed.
+>
+> **3.4 П6**: `deltafuse check <product-root>` judges, after a merge, what the closed Changes pinned (accepted sections, frozen tests, the requirements they guard, one directory per id) and runs the whole suite; `init` installs `.github/workflows/deltafuse-check.yml` beside the leash workflow (a product file: add the JDK and Maven of a JVM product there). An existing `deltafuse-leash.yml` is not touched: its `Product tests` step can go once `check` runs.
 
 From a trusted DeltaFuse checkout or package:
 

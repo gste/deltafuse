@@ -281,6 +281,18 @@ The Verifier checks that:
 1. Writes the `archive` record (destination, reason, the intake sources it moves) into the Change's journal, then moves the complete Change directory from `docs/changes/<change-id>` to `docs/archive/changes/<change-id>` in one rename: if the directory cannot be moved (it is in use), the record stands and `deltafuse done` finishes the move.
 2. Moves the intake sources the Change names in `source.intake_refs` from `docs/intake/` to `docs/archive/intake/` - never over an existing entry, and not while another active Change cites the same source.
 3. Leaves the archived Change package as an immutable historical record.
+4. Writes the record of a check of the tree (`.deltafuse/tmp/check/`) when the tree is the one its `converged` suite ran on and passed, and what the closed Changes pin stands: no second run is asked for.
+
+### After a merge: `deltafuse check`
+DeltaFuse vouches for a Change on the tree of its branch; a merge is an event of its own. A closed Change pins, from its own records: the sections of its accepted specification verdict (`act.delta`), the tests its Red froze (a Change whose `converged` gate is recorded), the requirements its tasks deliver, and its id. `deltafuse check <product-root>` judges every pin against the tree and runs the whole suite once:
+
+- a section any act is on has one head - the act no act on it saw (`over`: a verdict and an allowance record the acts they saw when they are written) - and the disk holds its text; two acts that did not see each other are red (two accepted edits merged into one section, a conflict resolved with one side);
+- a frozen test keeps its oracle and passes, unless an act that saw the freeze changed its file: the human's allowance of the file, or a converged Change that changed it under its gates (its baseline froze that test);
+- the requirement a task with a standing frozen test delivers is in the specification;
+- one directory per id; every journal intact;
+- the rest of the suite passes, but for the Red tests of live tasks without a Green.
+
+Exit 0 green, 1 findings, 2 cannot judge (not a product, the pin, no `workflow.tests` while tests are frozen, a blocked run). With `--ci` it writes nothing; CI runs it on every pull request (the merge ref) and push (`deltafuse-check.yml`). Locally it records the check of the tree, and a red one writes `docs/intake/check-<date>-<head>.md` (one per product; green removes one no Change took in). When no Change is active, `next` asks the Worker to run `check` while the tree has no record (`product.check`), and proposes a bugfix Change for the check's intake: the bugfix's baseline expects the tests the intake names, and its gates ask them to pass. A section red because the merged text is right is the human's allowance (`deltafuse decide <product-root> --allow <file> --note "<why>"`).
 
 ---
 

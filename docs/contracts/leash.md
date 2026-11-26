@@ -18,6 +18,7 @@ Since 3.4 (П2) the guard does not rebuild from git which step could write a pat
 |---|---|---|
 | Producer | DeltaFuse Core | Emit `step`, `change`, `read`, `write` that validate when a Worker step is selected. Own `write[]`. |
 | Guard | `deltafuse leash`, the hook, CI, `<gate>.scope` and `<gate>.phase` | Judge the result of a diff against the write sets, and each step's writes at its gate. No product writes. |
+| Check | `deltafuse check`, CI (`deltafuse-check.yml`), `next` (`product.check`) | Judge the state of the tree after a merge against what the closed Changes pinned (accepted sections, frozen tests, the requirements they guard, one directory per id) and run the whole suite. Not a diff: who wrote what is the leash's. |
 | Host | Cursor, IDE, fuse-map | MUST restrict write tools to the `write` of `next --json`. MUST NOT invent extra globs. Fuse-map UI and Cursor buttons live outside `src/deltafuse/**`. |
 | Worker | LLM or human | Write only inside `write[]`. Does not choose the envelope. |
 
@@ -64,6 +65,10 @@ deltafuse decide <change-dir> --plan --status accepted|rejected --note "<why>"
 | Host envelope | `write` of `next --json` is the step's phase within the write set: for Declare and Implement the task's `allowed_paths` that the standing set holds, the test side, and the Change's own files; before Decompose closes no product code at all. The host restricts write tools to it; the Core's own verdict is the phases and the scope at the gate. |
 
 Record digests are not keyed: the guard proves a record has the shape the Core writes, not that the Core wrote it - anyone can recompute an unkeyed digest. The chain catches accidents - a record lost or reordered in a bad merge, a hand edit, a record of another Change - not a forger; the Worker errs, it does not attack. A hand-made record can vouch for a hand-written file, and a Worker can write an allowance record itself where no Human Gate password is set. A clean `git merge` runs no `pre-commit` hook, so what a merge brings in is judged by the CI leash job, not locally. See [What the Core does not stop](../core-and-worker.md#what-the-core-does-not-stop). Provenance needs a channel the Worker cannot reach: host isolation. The optional Human Gate password guards the `decide` command only; see the roadmap, item 4.
+
+## Beside the leash: `deltafuse check`
+
+The leash judges the difference of a range: who wrote what. `deltafuse check <product-root> [--base <rev>] [--ci] [--json]` (3.4 П6) judges the state of the tree after a merge: the sections the human accepted, the tests the closed Changes froze, the requirements they guard and one directory per id stand until an act of the human that saw them replaces them (`over`), and the whole suite passes by `workflow.tests`. Exit 0 green, 1 findings, 2 cannot judge. CI runs it in its own workflow, `deltafuse-check.yml`; locally a red check writes the intake `docs/intake/check-*.md`, and `next` proposes a bugfix Change for it.
 
 ## Host MUST
 

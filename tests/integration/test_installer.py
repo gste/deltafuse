@@ -44,7 +44,9 @@ def test_fresh_installation(tmp_path: Path, repo_root: Path):
     workflow = (tmp_path / ".github" / "workflows" / "deltafuse-leash.yml").read_text(encoding="utf-8")
     assert "vendor/deltafuse" in workflow
     assert "deltafuse leash" in workflow
-    assert "pytest" in workflow
+    assert "pytest" not in workflow  # 3.4 П6: the product's tests run in deltafuse-check.yml, by `workflow.tests`
+    check = (tmp_path / ".github" / "workflows" / "deltafuse-check.yml").read_text(encoding="utf-8")
+    assert "python -m deltafuse check . --ci" in check and "actions/checkout@v5" in check
     assert "actions/checkout@v5" in workflow
     assert "actions/setup-python@v6" in workflow
     assert "actions/checkout@v4" not in workflow

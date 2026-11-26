@@ -130,6 +130,9 @@ TEMPLATE_MAPPINGS = [
     ("process/templates/docs/archive/changes/README.md", "docs/archive/changes/README.md"),
     ("process/templates/CHANGELOG.md", "CHANGELOG.md"),
     ("process/templates/.github/workflows/deltafuse-leash.yml", ".github/workflows/deltafuse-leash.yml"),
+    # 3.4 П6 (owner's decision 10): its own workflow - `init --force` lays down a file that is missing, and leaves the
+    # product's leash workflow as the product edited it.
+    ("process/templates/.github/workflows/deltafuse-check.yml", ".github/workflows/deltafuse-check.yml"),
 ]
 
 BRIDGE_BEGIN = "<!-- deltafuse:bridge -->"
