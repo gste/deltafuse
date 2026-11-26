@@ -505,14 +505,14 @@ def allow_paths(
         # 3.4 П10 (owner's decision 2): the sections of an allowed specification file as they are now - the
         # base a live Change's difference takes for that file from here on.
         act[ANCHORS] = sections_now(product_root, spec_files)
-        # Allowances are read in the order of their time (seconds): a second one in the same second as the
-        # last would be ambiguous, so it waits for the next.
-        import time
+    # 3.4 П6 (owner's decision 1): what the allowance saw - the acts on the sections of its specification files and
+    # the freezes in its files that stand now (core/check.py). Allowances are read after the ones they saw, not by
+    # their time: П10's wait for the next second goes.
+    from deltafuse.core.check import OVER, over_allowance
 
-        last = max((str(r.get("ts") or "") for r in receipts.product_records(product_root)
-                    if r.get("kind") == "allow"), default="")
-        while receipts.utc_now() <= last:
-            time.sleep(0.05)
+    seen = over_allowance(product_root, files)
+    if seen:
+        act[OVER] = seen
     with ProductMutationLock(product_root):
         try:
             target, _ = receipts.write_product_record(
@@ -716,6 +716,11 @@ def _decide_spec(change_dir: Path, status: str, password_prompt: Callable[[], st
         diff = difference(change_dir, product_root) or {}
         act["delta"] = diff
         act["spec_sections"] = section_digests(product_root, cited_spec_refs(change_dir, diff))
+        # 3.4 П6 (owner's decision 1): who saw whom, not the clock - per section of the difference, the acts on it
+        # that stand in the tree now (core/check.py); the head of a section is the act no act on it saw.
+        from deltafuse.core.check import OVER, over_sections
+
+        act[OVER] = over_sections(product_root, diff, exclude=change_dir)
         # A-4: the acceptance answers the drafts this Change routes into as well.
         from deltafuse.core.analyze import routing_primary_capabilities
         from deltafuse.core.capability import CATALOG_REL, CapabilityError, activate_capabilities

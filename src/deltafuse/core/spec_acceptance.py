@@ -21,7 +21,8 @@ computed, not listed by the Worker.
 - The difference is the sections now against that base: `added` (not there at `new`), `removed`
   (gone), `modified` (another digest). The human's allowance (`decide --allow`, 3.4 П2) that names a
   specification file after `new` carries that file's sections as they were then, and they are the
-  file's base from that moment: the human's edit is not the Change's. A section whose text another
+  file's base from that moment: the human's edit is not the Change's. Allowances are applied each after
+  the ones it saw (`over`, 3.4 П6), not by their time. A section whose text another
   Change's standing accepted specification records (`act.delta`) is that Change's, not this one's
   (two Changes merged into one tree).
 - `decide --spec --status accepted` records the difference (`act.delta`) and the digests of every
@@ -265,8 +266,10 @@ def base_sections(change_dir: Path | str, product_root: Path | str) -> dict[str,
     if base is None:
         return None
     since = str(opened.get("ts") or "")
-    for row in receipts.product_records(product_root):
-        if row.get("kind") != "allow" or str(row.get("ts") or "") < since:
+    from deltafuse.core.check import allowances
+
+    for row in allowances(product_root):  # each after the allowances it saw (3.4 П6)
+        if str(row.get("ts") or "") < since:
             continue
         recorded = (row.get("act") or {}).get(ANCHORS)
         recorded = recorded if isinstance(recorded, dict) else {}
