@@ -354,3 +354,225 @@ def over_allowance(product_root: Path | str, files: Iterable[str]) -> dict[str, 
         if seen:
             out[rel] = seen
     return out
+
+
+# --- the rules (section 2.3) ----------------------------------------------------------------------------
+
+EXIT_GREEN, EXIT_RED, EXIT_CANNOT = 0, 1, 2
+
+
+class CannotJudge(Exception):
+    """`check` cannot judge the tree (exit 2): not a product, the pin, no test templates, a blocked run."""
+
+
+def in_progress(tree: Tree) -> set[str]:
+    """The sections a live Change is changing under its own gates: in its difference, and not as its standing
+    accepted verdict holds them (they are its Specify's to judge, not a pin yet)."""
+    from deltafuse.core.spec_acceptance import difference
+
+    out: set[str] = set()
+    for change in tree.live:
+        diff = difference(change.path, tree.root) or {}
+        act = verdict_act(change)
+        held = act.on if act is not None else {}
+        out.update(k for k, v in diff.items() if held.get(k) != v)
+    return out
+
+
+def section_findings(tree: Tree) -> list[dict[str, Any]]:
+    """R1: every section an act is on has one head, and the disk holds its text. Heads that did not see each other
+    but accepted the same text hold too: nothing either accepted was lost."""
+    from deltafuse.core.spec_acceptance import REMOVED, sections_now
+
+    acts = section_acts(tree)
+    now = sections_now(tree.root)
+    busy = in_progress(tree)
+    out: list[dict[str, Any]] = []
+    for key in sorted(section_keys(acts) - busy):
+        found = heads(acts, key)
+        disk = now.get(key, REMOVED)
+        # One head, or heads that accepted the same text (two branches made the same edit), and the disk holds it.
+        if found and {a.on[key] for a in found} == {disk}:
+            continue
+        out.append({"rule": "section", "section": key, "disk": disk,
+                    "heads": [{"by": a.by, "digest": a.on[key], "act": a.id} for a in sorted(found, key=lambda a: a.by)]})
+    return out
+
+
+def standing_files(tree: Tree, freeze: Freeze) -> list[str]:
+    """The files of a freeze no act that saw it replaced."""
+    return [rel for rel in freeze.files if not replaced(tree, freeze, rel)]
+
+
+def freeze_findings(tree: Tree) -> list[dict[str, Any]]:
+    """R2: a frozen test of a converged Change has the oracle Red froze, unless an act that saw the freeze changed
+    its file. R5: the requirement its task delivers is in the specification while the test stands."""
+    from deltafuse.core.oracle import red_oracle_changes
+    from deltafuse.core.spec_acceptance import MISSING, section_digest
+
+    out: list[dict[str, Any]] = []
+    for freeze in freezes(tree):
+        kept = set(standing_files(tree, freeze))
+        if not kept:
+            continue
+        # The configuration on the tests' path (`config`) is the suite's to judge (R3): a later Change that changes
+        # pyproject.toml under its gates moves it for every freeze before it, and it has no file to be replaced by.
+        sub = {"version": freeze.record.get("version"),
+               "tests": [e for e in freeze.record.get("tests") or [] if str(e.get("path")) in kept],
+               "files": [e for e in freeze.record.get("files") or [] if str(e.get("path")) in kept]}
+        for moved in red_oracle_changes(tree.root, sub):
+            out.append({"rule": "frozen-moved", "change": freeze.change.id, "task": freeze.task, "moved": moved})
+        for ref in requirements(freeze):
+            if section_digest(tree.root, ref) == MISSING:
+                out.append({"rule": "ref-missing", "change": freeze.change.id, "task": freeze.task,
+                            "requirement": ref})
+    return out
+
+
+def requirements(freeze: Freeze) -> list[str]:
+    refs = freeze.meta.get("spec_refs") or []
+    return [str(r).strip() for r in refs if isinstance(r, str) and r.strip()] if isinstance(refs, list) else []
+
+
+def id_findings(tree: Tree) -> list[dict[str, Any]]:
+    """R6: one directory per id, live and archived (an archive before 3.4 too)."""
+    seen: dict[str, list[str]] = {}
+    for cid, folder in receipts.change_dirs(tree.root):
+        seen.setdefault(cid, []).append(receipts.rel_to(tree.root, folder))
+    return [{"rule": "id-duplicate", "change": cid, "dirs": dirs} for cid, dirs in sorted(seen.items()) if len(dirs) > 1]
+
+
+def journal_findings(tree: Tree) -> list[dict[str, Any]]:
+    """R7: the journal of every Change is intact."""
+    return [{"rule": "journal", "change": c.id, "dir": receipts.rel_to(tree.root, c.path),
+             "errors": list(c.fold.chain_errors[:3])} for c in tree.changes if c.fold.chain_errors]
+
+
+def static_findings(tree: Tree) -> list[dict[str, Any]]:
+    """R1, R2, R5, R6, R7: digests of files and the records, no git and no run."""
+    return [*journal_findings(tree), *id_findings(tree), *section_findings(tree), *freeze_findings(tree)]
+
+
+# --- what came in: the description (section 3.1) ----------------------------------------------------------
+
+
+def _git(root: Path, *args: str) -> str | None:
+    import subprocess
+
+    try:
+        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def brought(tree: Tree, base: str | None) -> dict[str, Any] | None:
+    """The Changes the merge brought: with `--base`, those whose directory `git diff <base>...HEAD` names (the rule
+    the leash's range uses); without it, at a merge commit, those that came from its second parent. None without
+    a merge and a base."""
+    head = _git(tree.root, "rev-parse", "HEAD")
+    if head is None:
+        return None
+    if base:
+        names = _git(tree.root, "diff", "--name-only", f"{base}...HEAD")
+    elif _git(tree.root, "rev-parse", "-q", "--verify", "HEAD^2") is not None:
+        names = _git(tree.root, "diff", "--name-only", "HEAD^1", "HEAD")
+    else:
+        return None
+    prefix = _git(tree.root, "rev-parse", "--show-prefix") or ""
+    by_dir = {receipts.rel_to(tree.root, folder): cid for cid, folder in receipts.change_dirs(tree.root)}
+    ids: list[str] = []
+    for name in (names or "").splitlines():
+        rel = name[len(prefix):] if prefix and name.startswith(prefix) else name
+        for home in receipts.CHANGE_HOMES:
+            if rel.startswith(home + "/"):
+                folder = home + "/" + rel[len(home) + 1:].split("/", 1)[0]
+                cid = by_dir.get(folder)
+                if cid is not None and cid not in ids:
+                    ids.append(cid)
+    return {"commit": head, "base": base, "brought": ids}
+
+
+# --- the call ----------------------------------------------------------------------------------------------
+
+
+def judge(product_root: Path | str, *, base: str | None = None) -> dict[str, Any]:
+    """`deltafuse check`: the pins of every closed Change against the tree. The answer (`--json`, schema 1): `ok`,
+    `exit` (0 green, 1 findings, 2 cannot judge), `findings`, what the merge brought."""
+    from deltafuse.core.lock import product_pin_errors
+    from deltafuse.core.queue import QueueError, load_product_root
+
+    try:
+        root = load_product_root(Path(product_root).resolve())
+    except QueueError as ex:
+        return _cannot(Path(product_root), str(ex))
+    pin = product_pin_errors(root)
+    if pin:
+        return _cannot(root, "the product's lock does not match: " + "; ".join(pin))
+    tree = Tree(root)
+    findings = static_findings(tree)
+    suite: dict[str, Any] | None = None
+    merge = brought(tree, base)
+    code = EXIT_RED if findings else EXIT_GREEN
+    return {"schema_version": 1, "ok": code == EXIT_GREEN, "exit": code, "head": _git(root, "rev-parse", "HEAD"),
+            "base": base, "merge": merge, "closed": len(tree.closed), "legacy": tree.legacy, "suite": suite,
+            "findings": findings, "root": str(root)}
+
+
+def _cannot(root: Path, why: str, *, tree: Tree | None = None, findings: list[dict[str, Any]] | None = None
+            ) -> dict[str, Any]:
+    return {"schema_version": 1, "ok": False, "exit": EXIT_CANNOT, "error": why, "head": None, "base": None,
+            "merge": None, "closed": len(tree.closed) if tree else 0, "legacy": tree.legacy if tree else 0,
+            "suite": None, "findings": list(findings or []), "root": str(root)}
+
+
+def _short(digest: Any) -> str:
+    text = str(digest)
+    return text.split(":", 1)[-1][:8] if text not in ("removed", "missing", "deleted") else text
+
+
+def render(data: dict[str, Any]) -> str:
+    """The text of `check` (CI, the human): a line per finding, then the verdict."""
+    lines: list[str] = []
+    for f in data.get("findings") or []:
+        rule = f.get("rule")
+        if rule == "section":
+            heads_text = ", ".join(f"{h['by']} accepted {_short(h['digest'])}" for h in f.get("heads") or [])
+            why = "two acts did not see each other" if len(f.get("heads") or []) > 1 else "the disk is not its text"
+            lines.append(f"check: section {f['section']}: on disk {_short(f['disk'])}; {why}: {heads_text} - accept "
+                         f"the text (deltafuse decide . --allow {f['section'].split('#', 1)[0]} --note \"<why>\") or "
+                         "change it in a Change")
+        elif rule == "frozen-moved":
+            lines.append(f"check: frozen-moved {f['change']} {f['task']}: {f['moved']} - restore it, or the human "
+                         "allows the file (deltafuse decide . --allow <file> --note \"<why>\")")
+        elif rule in ("frozen-failed", "frozen-absent"):
+            where = f" ({f.get('red')}, {f.get('frame')})" if f.get("frame") or f.get("red") else ""
+            reqs = ", ".join(f.get("requirements") or []) or "no requirement"
+            lines.append(f"check: {rule} {f['change']} {f['task']} {f['test']}{where} delivers {reqs}")
+        elif rule == "suite-failed":
+            where = f" ({f.get('red')}, {f.get('frame')})" if f.get("frame") or f.get("red") else ""
+            lines.append(f"check: suite-failed {f['test']}{where}: no closed Change froze it")
+        elif rule == "ref-missing":
+            lines.append(f"check: ref-missing {f['change']} {f['task']} delivers {f['requirement']}, which the "
+                         "specification no longer holds, while its frozen test stands")
+        elif rule == "id-duplicate":
+            lines.append(f"check: id-duplicate {f['change']}: {len(f['dirs'])} directories carry it: "
+                         + ", ".join(f["dirs"]))
+        elif rule == "journal":
+            lines.append(f"check: journal {f['change']} ({f['dir']}) is damaged: " + "; ".join(f["errors"]))
+    merge = data.get("merge") or {}
+    if merge.get("brought"):
+        lines.append(f"check: {'range ' + str(merge.get('base'))[:7] + '..' if merge.get('base') else 'merge '}"
+                     f"{str(merge.get('commit'))[:7]} brought " + ", ".join(merge["brought"]))
+    if data.get("exit") == EXIT_CANNOT:
+        lines.append(f"check: cannot judge - {data.get('error')}")
+        return "\n".join(lines)
+    suite = data.get("suite")
+    run = (f"; suite {suite.get('passed', 0)} passed, {suite.get('failed', 0)} failed" if suite else "; no suite run")
+    legacy = f" (legacy: {data['legacy']})" if data.get("legacy") else ""
+    count = len(data.get("findings") or [])
+    verdict = "green" if data.get("ok") else f"red - {count} finding{'s' if count != 1 else ''}"
+    lines.append(f"check: {verdict} over {data.get('closed', 0)} closed Changes{legacy}{run}")
+    if data.get("intake"):
+        lines.append(f"check: intake {data['intake']} - `deltafuse next` proposes a bugfix Change for it")
+    return "\n".join(lines)

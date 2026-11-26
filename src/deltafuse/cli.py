@@ -531,6 +531,21 @@ def _main(argv: list[str] | None = None) -> int:
     cfg_parser.add_argument("product_path", nargs="?", default=".")
     cfg_parser.add_argument("--json", action="store_true")
 
+    # 3.4 П6: what the closed Changes pin, after a merge - the product's state, not a range (that is the leash)
+    check_parser = subparsers.add_parser(
+        "check",
+        help="Judge whether the tree still holds what the closed Changes pinned (accepted sections, frozen tests, "
+        "the requirements they guard, one directory per id) and run the whole suite; exit 0 green, 1 findings, "
+        "2 cannot judge",
+    )
+    check_parser.add_argument("product_path", nargs="?", default=".", help="Product root (default: current dir)")
+    check_parser.add_argument("--base", default=None,
+                              help="Only for the description: the Changes whose directories `git diff <base>...HEAD` "
+                              "names came in (default: at a merge commit, those of its second parent)")
+    check_parser.add_argument("--ci", action="store_true",
+                              help="Write nothing (no record of the check, no intake): the output and the exit code")
+    check_parser.add_argument("--json", action="store_true", help="Write JSON to stdout (schema 1)")
+
     leash_parser = subparsers.add_parser("leash",
                                          help="Check git diff against the current write envelope (no LLM)")
     leash_parser.add_argument("path", nargs="?", default=".", help="Product root (default: current dir)")
@@ -810,6 +825,18 @@ def _main(argv: list[str] | None = None) -> int:
 
     elif args.command == "gate-password":
         return _gate_password_command(args.action, Path(args.path))
+
+    elif args.command == "check":
+        from deltafuse.core.check import judge, render
+
+        data = judge(Path(args.product_path), base=args.base)
+        _journal(Path(args.product_path), cmd="check", ok=data["exit"] == 0, n_errors=len(data["findings"]),
+                 errors=[str(f.get("rule")) for f in data["findings"]])
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print(render(data))
+        return int(data["exit"])
 
     elif args.command == "leash":
         if args.head and not args.base:

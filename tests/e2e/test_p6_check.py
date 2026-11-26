@@ -143,7 +143,6 @@ def test_change_dirs_keeps_both_directories_of_one_id(s1: Merged, tmp_path: Path
     assert found == [f"docs/changes/{s1.a}", f"docs/archive/changes/{s1.a}"], found
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П6 step 4: no `deltafuse check` finds one id on two Changes")
 def test_one_id_on_two_branches_is_a_finding(s1: Merged, tmp_path: Path):
     root = _one_id_on_two_branches(s1, tmp_path)
     code, data = check(root, "--ci")
@@ -152,7 +151,6 @@ def test_one_id_on_two_branches_is_a_finding(s1: Merged, tmp_path: Path):
     assert len(found.get("dirs") or []) == 2, found
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П6 step 4: no `deltafuse check` sees a section merged from two edits")
 def test_s2_a_section_merged_from_two_accepted_edits(s2: Merged):
     text = (s2.root / "docs" / "spec" / "core.md").read_text(encoding="utf-8")
     assert "2 percent" in text and "rounded half up" in text  # git merged both clean
@@ -162,7 +160,6 @@ def test_s2_a_section_merged_from_two_accepted_edits(s2: Merged):
     assert sorted(h["by"] for h in found["heads"]) == sorted([s2.a, s2.b]), found
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П6 step 4: no `deltafuse check`; the human's allowance is not an act")
 def test_s2_the_human_accepts_the_merged_text_by_an_allowance(s2: Merged, tmp_path: Path):
     root = _copy(s2.root, tmp_path)
     code, out = cli(root, "decide", root, "--allow", "docs/spec/core.md", "--note", "both edits stand")
@@ -173,7 +170,6 @@ def test_s2_the_human_accepts_the_merged_text_by_an_allowance(s2: Merged, tmp_pa
     assert rules(data) == [], data
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П6 step 4: no `deltafuse check` sees an accepted text lost in a conflict")
 def test_s3_the_conflict_resolved_with_b_text_loses_a_text(s3: Merged):
     text = (s3.root / "docs" / "spec" / "core.md").read_text(encoding="utf-8")
     assert "3 percent" in text and "2 percent" not in text
@@ -183,7 +179,6 @@ def test_s3_the_conflict_resolved_with_b_text_loses_a_text(s3: Merged):
     assert sorted(h["by"] for h in found["heads"]) == sorted([s3.a, s3.b]), found
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П6 step 4: no `deltafuse check` sees a frozen test edited by hand")
 def test_a_frozen_test_edited_by_hand_until_the_human_allows_it(s1: Merged, tmp_path: Path):
     root = _copy(s1.root, tmp_path)
     path = root / "tests" / "test_a_task_001.py"
