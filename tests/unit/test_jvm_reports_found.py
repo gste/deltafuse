@@ -66,13 +66,17 @@ def test_only_reports_of_the_product_are_read_and_old_ones_are_removed_before_a_
 
 @contextlib.contextmanager
 def _written_in_declare(path: Path):
-    """The test file is the task's: it appears after the decomposed gate (owner's decision 9)."""
-    hidden = path.with_name(path.name + ".later")
-    path.rename(hidden)
+    """The test file is the task's: it appears after the decomposed gate (owner's decision 9). It waits outside the
+    product, so no test file of the base is seen to go (3.4 П5: the tests the Change found are kept)."""
+    import shutil
+    import tempfile
+
+    hidden = Path(tempfile.mkdtemp()) / path.name
+    shutil.move(str(path), str(hidden))
     try:
         yield
     finally:
-        hidden.rename(path)
+        shutil.move(str(hidden), str(path))
 
 
 def _cycle(builder, root: Path, module: str, test_class: str):
