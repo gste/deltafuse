@@ -253,6 +253,35 @@ FORM_KINDS = {"intake.request": "request", "analyzed.routing": "routing", "analy
               "intake.changed": "request", "decomposed.changed": "task", "decomposed.delta": "task"}
 
 
+def check_payload(product_root: Path, others: list[Selection]) -> dict[str, Any]:
+    """3.4 П6 (section 3.5): no Change is active, a closed Change is in the tree, and the tree as it is has no record of
+    a check - the Worker runs `deltafuse check`, which records it (a red one writes an intake)."""
+    from deltafuse.core.queue import product_warnings
+
+    return {
+        "schema_version": SCHEMA_VERSION, "change": None, "path": None, "gate": None, "step": None, "skill": None,
+        "skill_path": None, "requirement": {"id": "product.check", "owner": "worker", "unit": None},
+        "instruction": "The tree was not checked since it changed (a merge, a closed Change, a human's commit): run "
+        "`deltafuse check` - it judges what the closed Changes pinned and runs the whole suite once (minutes on a large "
+        "build); a red check writes an intake, which `next` then proposes as a bugfix Change",
+        "errors": [], "read": [], "write": [], "do": ["deltafuse check <product-root>"], "halt": None,
+        "waiting": [_waiting_row(s) for s in others], "intake_pending": False,
+        "warnings": product_warnings(product_root),
+    }
+
+
+def _pending_intent(product_root: Path) -> str:
+    """The `intent` the waiting intake names in its frontmatter (a check's intake: `bugfix`), else the placeholder."""
+    from deltafuse.core.check import intake_intent
+    from deltafuse.core.queue import pending_intake_sources
+
+    for rel in pending_intake_sources(product_root):
+        intent = intake_intent(product_root, rel)
+        if intent is not None:
+            return intent
+    return "<intent>"
+
+
 def payload(product_root: Path, sel: Selection | None, others: list[Selection], *,
             intake_pending: bool | None = None) -> dict[str, Any]:
     """`next --json` (schema 2) for the selected Change."""
@@ -266,15 +295,17 @@ def payload(product_root: Path, sel: Selection | None, others: list[Selection], 
             from deltafuse.core.queue import _item_for_step
 
             item = _item_for_step("intake", change_id=None, path=None, reason="")
+            intent = _pending_intent(product_root)
             return {
                 **base, "change": None, "path": None, "gate": None, "step": "intake", "skill": "intake",
                 "skill_path": skill_file(product_root, "intake"),
                 "requirement": None,
                 "instruction": "An intake source in docs/intake/ waits for a Change: open one for it (`deltafuse new "
-                "<product-root> --title \"<title>\" --intent <intent>`; the Core gives its id) and normalize its request",
+                f"<product-root> --title \"<title>\" --intent {intent}`; the Core gives its id), cite the source in "
+                "the request's `sources`, and normalize the request",
                 "errors": [], "read": envelope_read_globs(item, product_root),
                 "write": envelope_write_globs(item, product_root),
-                "do": ['deltafuse new <product-root> --title "<title>" --intent <intent>'],
+                "do": [f'deltafuse new <product-root> --title "<title>" --intent {intent}'],
                 "halt": None, "waiting": [_waiting_row(s) for s in others], "intake_pending": True,
                 "warnings": product_warnings(product_root),
             }
@@ -369,6 +400,11 @@ def next_payload(start: Path | str) -> tuple[dict[str, Any], Path]:
     others = [s for s in found if s is not sel]
     if sel is None:
         pending = only is None and intake_sources_pending(product_root)
+        if only is None and not pending and not others:
+            from deltafuse.core.check import check_needed
+
+            if check_needed(product_root):
+                return check_payload(product_root, others), product_root
         return payload(product_root, None, others, intake_pending=pending), product_root
     return payload(product_root, sel, others), product_root
 
@@ -774,7 +810,15 @@ def _finish_close(change_dir: Path, state: gates.Fold) -> list[str]:
         dest = archive_change(change_dir)
     except ArchivalError as ex:
         raise Refused(str(ex)) from ex
-    return [f"archive {receipts.rel_to(gates.Ctx(dest).root, dest)}"]
+    root = gates.Ctx(dest).root
+    out = [f"archive {receipts.rel_to(root, dest)}"]
+    if state.closed is None:
+        # 3.4 П6 (section 3.5): the tree its `converged` suite ran on is checked - no second run for `next`.
+        from deltafuse.core.check import record_at_close
+
+        if record_at_close(root, dest) is not None:
+            out.append("check: the tree is green (the suite of `converged`)")
+    return out
 
 
 __all__ = [

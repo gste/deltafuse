@@ -32,7 +32,7 @@ from deltafuse.cli import main
 from deltafuse.core.installer import install
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LIFECYCLE = ("next", "done", "decide", "return", "issue")
+LIFECYCLE = ("next", "done", "decide", "return", "issue", "check")
 CONTENT = ("artifact", "capability", "evidence", "new")
 
 
@@ -91,6 +91,7 @@ class Driver:
         self.answered: dict[str, int] = {}
         self.halts: list[dict[str, Any]] = []
         self.core_runs = 0
+        self.checks: list[int] = []  # the exit of each `deltafuse check` `next` asked for (3.4 П6)
 
     # --- the CLI, recorded ------------------------------------------------------------------------
 
@@ -360,6 +361,12 @@ class Driver:
                     return data
                 continue
             assert code == 0, data
+            if (data.get("requirement") or {}).get("id") == "product.check":
+                # 3.4 П6: no Change is active and the tree has no check - the Worker runs `deltafuse check`
+                self.checks.append(self.cli("check", self.root)[0])
+                if len(self.checks) > 3:
+                    return data
+                continue
             extra = self.act(data)
             dcode, ddata = self.done(*extra)
             if not extra:

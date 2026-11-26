@@ -137,7 +137,11 @@ def _consumed_intake_refs(product_root: Path) -> set[str]:
 
 
 def intake_sources_pending(product_root: Path) -> bool:
-    """True when docs/intake has a source no Change has taken in yet.
+    return bool(pending_intake_sources(product_root))
+
+
+def pending_intake_sources(product_root: Path) -> list[str]:
+    """The sources in docs/intake no Change has taken in yet, product-relative.
 
     README / .gitkeep never count, and neither does a source named in some
     Change's `source.intake_refs`, archived ones included. q0 run M03
@@ -147,12 +151,13 @@ def intake_sources_pending(product_root: Path) -> bool:
     """
     intake = product_root / "docs" / "intake"
     if not intake.is_dir():
-        return False
+        return []
     from deltafuse.core.product_layout import FUSEBACK_REPORTS
 
     skip = {"readme.md", ".gitkeep"}
     consumed = _consumed_intake_refs(product_root)
-    for path in intake.iterdir():
+    out: list[str] = []
+    for path in sorted(intake.iterdir()):
         if path.name.lower() in skip:
             continue
         if path.relative_to(product_root).as_posix() == FUSEBACK_REPORTS:
@@ -161,8 +166,8 @@ def intake_sources_pending(product_root: Path) -> bool:
         if rel in consumed or any(ref.startswith(rel + "/") for ref in consumed):
             continue
         if path.is_file() or path.is_dir():
-            return True
-    return False
+            out.append(rel)
+    return out
 
 
 def _load_tasks(change_path: Path) -> list[tuple[str, str, Path, dict[str, Any]]]:

@@ -829,7 +829,7 @@ def _main(argv: list[str] | None = None) -> int:
     elif args.command == "check":
         from deltafuse.core.check import judge, render
 
-        data = judge(Path(args.product_path), base=args.base)
+        data = judge(Path(args.product_path), base=args.base, write=not args.ci)
         _journal(Path(args.product_path), cmd="check", ok=data["exit"] == 0, n_errors=len(data["findings"]),
                  errors=[str(f.get("rule")) for f in data["findings"]])
         if args.json:

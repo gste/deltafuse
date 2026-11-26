@@ -164,3 +164,47 @@ def test_frozen_tests_without_test_templates_cannot_be_judged(tmp_path: Path):
     config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     found = check.judge(root)
     assert found["exit"] == 2 and "workflow.tests" in found["error"], found
+
+
+# --- step 6: the record, the intake, `next` -------------------------------------------------------------
+
+
+def _next(root: Path) -> dict:
+    code, out = cli(root, "next", root, "--json")
+    return json.loads(out[out.find("{"):out.rfind("}") + 1])
+
+
+def test_next_asks_for_a_check_of_a_tree_that_has_none_and_ci_writes_nothing(tmp_path: Path):
+    root = product(tmp_path / "p")
+    assert _next(root)["halt"]["kind"] == "done"  # no closed Change: nothing to check
+    _closed(root, "CHG-001", refs=[REF])
+    data = _next(root)
+    assert (data["requirement"]["id"], data["requirement"]["owner"], data["do"]) == (
+        "product.check", "worker", ["deltafuse check <product-root>"]), data
+    assert cli(root, "check", root, "--ci")[0] == 0
+    assert not (root / ".deltafuse" / "tmp" / "check").exists() and _next(root)["requirement"]["id"] == "product.check"
+    assert cli(root, "check", root)[0] == 0
+    record = check.record_of(root)
+    assert record is not None and record["exit"] == 0 and record["tree"] == check.tree_key(root), record
+    assert _next(root)["halt"]["kind"] == "done"
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--no-verify", "-m", "a commit changes no tree")
+    assert _next(root)["halt"]["kind"] == "done"
+    (root / "src" / "calc.py").write_text("X = 1\nY = 2\n", encoding="utf-8")  # a hand edit: another tree
+    assert _next(root)["requirement"]["id"] == "product.check"
+
+
+def test_a_red_check_writes_one_intake_and_next_proposes_a_bugfix(tmp_path: Path):
+    root = product(tmp_path / "p")
+    _closed(root, "CHG-001", refs=[REF])
+    (root / "docs" / "spec" / "core.md").write_text("# Core\n", encoding="utf-8")
+    code, out = cli(root, "check", root, "--json")
+    data = json.loads(out[out.find("{"):out.rfind("}") + 1])
+    assert code == 1 and data["intake"].startswith("docs/intake/check-"), data
+    text = (root / data["intake"]).read_text(encoding="utf-8")
+    assert "source: check" in text and "intent: bugfix" in text and "ref-missing" in text, text
+    assert check.check_intakes(root) == [data["intake"]]
+    assert cli(root, "check", root)[0] == 1 and check.check_intakes(root) == [data["intake"]]  # replaced, one
+    answer = _next(root)
+    assert answer["intake_pending"] and answer["do"] == [
+        'deltafuse new <product-root> --title "<title>" --intent bugfix'], answer

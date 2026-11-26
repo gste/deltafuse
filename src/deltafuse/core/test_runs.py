@@ -717,6 +717,12 @@ def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templ
     timeout = timeout_for(change_dir, templates, baseline=role == "baseline")
     got = run(root, list(templates.suite), templates, timeout=timeout, label="suite")
     expected = expected_failures(change_dir, root, own=role != "baseline")
+    if role == "baseline":
+        # 3.4 П6: a bugfix opened for a red check starts on that red tree - its baseline expects the tests the check
+        # found failing; every later run asks them to pass.
+        from deltafuse.core.check import cited_failures
+
+        expected |= cited_failures(change_dir)
     not_ok = [tid for tid, case in got.cases.items() if case.red not in ("passed", "skipped")]
     refused: list[str] = []
     if got.timed_out:

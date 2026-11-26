@@ -496,10 +496,11 @@ def brought(tree: Tree, base: str | None) -> dict[str, Any] | None:
 # --- the call ----------------------------------------------------------------------------------------------
 
 
-def judge(product_root: Path | str, *, base: str | None = None) -> dict[str, Any]:
+def judge(product_root: Path | str, *, base: str | None = None, write: bool = False) -> dict[str, Any]:
     """`deltafuse check`: the pins of every closed Change against the tree, and one run of the whole suite. The answer
     (`--json`, schema 1): `ok`, `exit` (0 green, 1 findings, 2 cannot judge), `findings`, `suite`, what the merge
-    brought."""
+    brought. *write* (not `--ci`): the record of the check of the tree, and on red the intake (on green the check's
+    intake no Change took in goes)."""
     from deltafuse.core.lock import product_pin_errors
     from deltafuse.core.queue import QueueError, load_product_root
 
@@ -520,9 +521,17 @@ def judge(product_root: Path | str, *, base: str | None = None) -> dict[str, Any
     findings += found
     merge = brought(tree, base)
     code = EXIT_RED if findings else EXIT_GREEN
-    return {"schema_version": 1, "ok": code == EXIT_GREEN, "exit": code, "head": _git(root, "rev-parse", "HEAD"),
+    data = {"schema_version": 1, "ok": code == EXIT_GREEN, "exit": code, "head": _git(root, "rev-parse", "HEAD"),
             "base": base, "merge": merge, "closed": len(tree.closed), "legacy": tree.legacy, "suite": suite,
-            "findings": findings, "root": str(root)}
+            "findings": findings, "intake": None, "root": str(root)}
+    if write:
+        key = tree_key(root)  # the tree judged: the check's own intake is not in it
+        if code == EXIT_RED:
+            data["intake"] = write_intake(root, data)
+        else:
+            remove_intakes(root)
+        data["record"] = receipts.rel_to(root, p) if (p := write_record(root, data, key=key)) else None
+    return data
 
 
 def _cannot(root: Path, why: str, *, tree: Tree | None = None, findings: list[dict[str, Any]] | None = None
@@ -641,3 +650,228 @@ def suite_findings(tree: Tree) -> tuple[dict[str, Any] | None, list[dict[str, An
 def _case(case: Any) -> dict[str, Any]:
     record = case.as_record()
     return {k: record[k] for k in ("red", "type", "frame") if record.get(k)}
+
+
+# --- the record of a check and the intake (section 3.5) ---------------------------------------------------
+
+RECORD_DIR = ".deltafuse/tmp/check"
+INTAKE_PREFIX = "docs/intake/check-"
+# What the key of the tree leaves out: what `check` itself writes, the product's mutation lock (held while `done`
+# closes a Change and writes the record), and the bench's command journal.
+_UNKEYED = (f":(exclude){INTAKE_PREFIX}*", ":(exclude).deltafuse/locks", ":(exclude).deltafuse/bench-journal.jsonl")
+
+
+def tree_key(product_root: Path | str) -> str | None:
+    """The git tree of the working tree as it is - committed or not, untracked files too, `.gitignore` kept - without
+    the check's own intake: what a check judged, and what `next` asks it for. None without git."""
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+
+    root = Path(product_root)
+    index = _git(root, "rev-parse", "--path-format=absolute", "--git-path", "index")
+    if index is None:
+        return None
+    with tempfile.TemporaryDirectory(prefix="deltafuse-check-") as tmp:
+        scratch = Path(tmp) / "index"
+        if Path(index).is_file():
+            shutil.copyfile(index, scratch)  # its stat cache: only changed files are hashed again
+        env = {**os.environ, "GIT_INDEX_FILE": str(scratch)}
+
+        def git(*args: str) -> str | None:
+            try:
+                done = subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, text=True, check=False)
+            except OSError:
+                return None
+            return done.stdout.strip() if done.returncode == 0 else None
+
+        if git("add", "-A", "--", ".", *_UNKEYED) is None:
+            return None
+        git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", f"{INTAKE_PREFIX}*", ".deltafuse/locks")
+        return git("write-tree")
+
+
+def record_path(product_root: Path | str, key: str) -> Path:
+    return Path(product_root) / RECORD_DIR / f"{key}.yaml"
+
+
+def record_of(product_root: Path | str, key: str | None = None) -> dict[str, Any] | None:
+    """The record of the check of this tree (the working tree's by default); None when it was not checked."""
+    key = key if key is not None else tree_key(product_root)
+    if key is None:
+        return None
+    data = _mapping(record_path(product_root, key))
+    return data or None
+
+
+def write_record(product_root: Path | str, data: dict[str, Any], *, key: str | None = None,
+                 how: str = "check") -> Path | None:
+    """`.deltafuse/tmp/check/<tree>.yaml`: the tree, the templates' digest, the verdict, the findings."""
+    from deltafuse.core.artifact_storage import atomic_write
+    from deltafuse.core.test_runs import load
+
+    root = Path(product_root)
+    key = key if key is not None else tree_key(root)
+    if key is None:
+        return None
+    templates = load(root)
+    record = {"tree": key, "head": data.get("head"), "how": how, "exit": data.get("exit"),
+              "tests_digest": templates.digest if templates is not None else None,
+              "ts": receipts.utc_now(), "findings": data.get("findings") or [], "intake": data.get("intake")}
+    path = record_path(root, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, yaml.safe_dump(record, sort_keys=False, allow_unicode=True).encode("utf-8"))
+    return path
+
+
+def check_intakes(product_root: Path | str) -> list[str]:
+    """The check's intake files no Change took in yet (one per product)."""
+    from deltafuse.core.queue import _consumed_intake_refs
+
+    root = Path(product_root)
+    taken = _consumed_intake_refs(root)
+    return sorted(rel for path in (root / "docs" / "intake").glob("check-*.md")
+                  if (rel := path.relative_to(root).as_posix()) not in taken)
+
+
+def write_intake(product_root: Path | str, data: dict[str, Any]) -> str:
+    """`docs/intake/check-<yyyymmdd>-<head7>.md`: what the merge brought, what broke, the Changes and requirements,
+    the ways out. It replaces a check intake no Change took in; `next` proposes a bugfix Change for it."""
+    from datetime import datetime, timezone
+
+    root = Path(product_root)
+    for rel in check_intakes(root):
+        (root / rel).unlink()
+    day = datetime.now(timezone.utc).strftime("%Y%m%d")
+    rel = f"{INTAKE_PREFIX}{day}-{str(data.get('head') or 'nohead')[:7]}.md"
+    meta = {"source": "check", "intent": "bugfix", "head": data.get("head"), "merge": data.get("merge"),
+            "findings": data.get("findings") or []}
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(("---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True) + "---\n\n"
+                      + intake_prose(data)).encode("utf-8"))
+    return rel
+
+
+def remove_intakes(product_root: Path | str) -> list[str]:
+    """A green check removes the check intake no Change took in: its findings no longer stand."""
+    root = Path(product_root)
+    gone = check_intakes(root)
+    for rel in gone:
+        (root / rel).unlink()
+    return gone
+
+
+def intake_prose(data: dict[str, Any]) -> str:
+    merge = data.get("merge") or {}
+    lines = ["# The tree no longer holds what closed Changes pinned", ""]
+    if merge.get("brought"):
+        lines.append(f"The merge {str(merge.get('commit'))[:7]} brought " + ", ".join(merge["brought"]) + ".")
+    else:
+        lines.append(f"`deltafuse check` on {str(data.get('head') or 'the working tree')[:7]} found it.")
+    lines += ["", "## What broke", ""]
+    lines += [f"- {line[len('check: '):]}" for line in render({**data, "intake": None}).splitlines()
+              if line.startswith("check: ") and not line.startswith(("check: red", "check: green", "check: merge",
+                                                                      "check: range"))]
+    lines += ["", "## Ways out", "",
+              "- A test of a closed Change fails or moved: a bugfix Change makes the product hold it again; a Change "
+              "that must change the test names its file (the human sees it in the plan); or the human allows the "
+              "file (`deltafuse decide . --allow <file> --note \"<why>\"`), which takes the pin off.",
+              "- A section of the specification has two heads or another text: if the merged text is right, the "
+              "human allows the file (`deltafuse decide . --allow <file> --note \"<why>\"`); if it is wrong, a "
+              "Change changes the section and the human accepts it - that verdict sees both heads.",
+              "- A task guards a requirement the specification no longer holds: a Change that removes the test.",
+              "- One id on two Changes: the human closes one copy (`deltafuse decide <change-dir> --close "
+              "--status duplicate --note \"<the other>\"`) and the Worker opens it again.", "",
+              "## Provenance", "", "Written by `deltafuse check` (3.4 П6)."]
+    return "\n".join(lines) + "\n"
+
+
+# --- what `next` asks, and what closing a Change writes (section 3.5) ---------------------------------------
+
+
+def check_needed(product_root: Path | str) -> bool:
+    """`product.check`: a closed Change is in the tree and the tree as it is has no record of a check (git only)."""
+    root = Path(product_root)
+    archive = root / receipts.CHANGE_HOMES[1]
+    if not any(archive.glob(f"*/{receipts.JOURNAL}")):
+        return False
+    key = tree_key(root)
+    return key is not None and record_of(root, key) is None
+
+
+def intake_intent(product_root: Path | str, rel: str) -> str | None:
+    """The `intent` an intake source's frontmatter names (the check's intake: `bugfix`) - a label for the Change."""
+    from deltafuse.core.frontmatter import FrontmatterParseError, parse_frontmatter
+
+    try:
+        meta, _ = parse_frontmatter((Path(product_root) / rel).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, FrontmatterParseError):
+        return None
+    intent = meta.get("intent") if isinstance(meta, dict) else None
+    return intent if isinstance(intent, str) and intent.strip() else None
+
+
+def cited_failures(change_dir: Path | str) -> set[str]:
+    """The tests a check intake the Change's request cites found failing: the "before" of a bugfix opened from a red
+    check is red by them - the baseline run expects them, and every later run asks them to pass."""
+    from deltafuse.core.frontmatter import FrontmatterParseError, parse_frontmatter
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.model import request_sources
+
+    change_dir = Path(change_dir)
+    out: set[str] = set()
+    sources = [s for s in request_sources(change_dir) if s.replace("\\", "/").startswith(INTAKE_PREFIX)]
+    if not sources:
+        return out
+    root = find_repo_root(change_dir)
+    for rel in sources:
+        for base in (root, root / "docs" / "archive" / "intake"):
+            path = base / rel if base == root else base / rel.replace("\\", "/")[len("docs/intake/"):]
+            try:
+                meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, FrontmatterParseError):
+                continue
+            for finding in (meta or {}).get("findings") or []:
+                if isinstance(finding, dict) and finding.get("rule") in ("frozen-failed", "frozen-absent",
+                                                                          "suite-failed"):
+                    out.add(str(finding.get("test")))
+            break
+    return out
+
+
+def record_at_close(product_root: Path | str, change_dir: Path | str) -> Path | None:
+    """`done` closed a converged Change: the check of the tree is written without a second run when the tree is the
+    one its `converged` suite ran on and passed, every test a closed Change froze passed there, and the static part
+    is green. Otherwise nothing: the next `next` asks for `check`."""
+    from deltafuse.core import test_runs
+    from deltafuse.core.fsm import task_test_ids
+
+    root = Path(product_root)
+    key = tree_key(root)
+    if key is None:
+        return None
+    tree = Tree(root)
+    findings = static_findings(tree)
+    if findings:
+        return None
+    templates = test_runs.load(root)
+    pinned = [f for f in freezes(tree) if standing_files(tree, f)]
+    suite: dict[str, Any] | None = None
+    if templates is not None and templates.runs_tests:
+        record = test_runs.suite_record(change_dir, root, templates)
+        if record is None or record.get("result") != "passed":
+            return None
+        passed = {str(t) for t in ((record.get("tests") or {}).get("passed") or [])}
+        kind = str(templates.kind)
+        for freeze in pinned:
+            gone = [rel for rel in freeze.files if rel not in standing_files(tree, freeze)]
+            for test in task_test_ids(freeze.change.path, freeze.task):
+                if test not in passed and not (gone and test_runs.in_files(test, gone, kind, root)):
+                    return None
+        suite = {"result": "passed", "passed": len(passed), "failed": 0, "expected": [], "of": "converged"}
+    elif pinned:
+        return None
+    data = {"exit": EXIT_GREEN, "head": _git(root, "rev-parse", "HEAD"), "findings": [], "suite": suite}
+    return write_record(root, data, key=key, how="close")
