@@ -1231,8 +1231,10 @@ def _plan_lines(ws: dict[str, Any]) -> str:
         rows = [str(p) for p in ws.get(key) or []]
         return ", ".join(rows) if rows else "none"
 
+    existing = (f"; tests there before the Change that a task changes: {named('existing_tests')}"
+                if ws.get("existing_tests") else "")
     return (f"paths: {named('paths')}; without an owning capability: {named('unowned')}; tests under: "
-            f"{named('tests')}; specification: {named('spec')}")
+            f"{named('tests')}; specification: {named('spec')}" + existing)
 
 
 def _plan_tasks(ctx: Ctx) -> str:
@@ -1242,12 +1244,13 @@ def _plan_tasks(ctx: Ctx) -> str:
 
 
 def _decomposed_plan(ctx: Ctx) -> Outcome | None:
-    """`decomposed.plan` (М7): with `plan` in `workflow.human_gates`, the human accepted this very set."""
+    """`decomposed.plan` (М7): with `plan` in `workflow.human_gates` - or (3.4 П5, A-3) when a task names a test the
+    Change found (`existing_tests`) - the human accepted this very set."""
     from deltafuse.core.config import load_human_gates
 
-    if "plan" not in load_human_gates(ctx.root):
-        return None
     ws = write_set_now(ctx)
+    if "plan" not in load_human_gates(ctx.root) and not ws.get("existing_tests"):
+        return None
     row = plan_verdict(ctx)
     act = (row or {}).get("act") or {}
     if act.get("decision") == "accepted" and act.get("write_set_digest") == ws.get("digest"):
@@ -1444,10 +1447,15 @@ def frozen_test_errors(ctx: Ctx, record: dict[str, Any]) -> list[str]:
 
 
 def _suite_requirement(ctx: Ctx, gate: str) -> Outcome | None:
-    from deltafuse.core.test_runs import lagging_reds, suite_failures
+    from deltafuse.core.test_runs import base_tests_errors, kept_tests_errors, lagging_reds, suite_failures
 
     if ctx.route != "code" or _runner(ctx) is None:
         return None
+    # 3.4 П5 (section 2.10, A-3): the tests the Change found are frozen; judged before the suite runs.
+    kept = kept_tests_errors(ctx.path, ctx.root)
+    if kept:
+        return errors_of([f"Gate {gate}: {e}" for e in kept], "restore the tests the Change found as the baseline "
+                         "froze them, then `done` runs the whole suite", do=[_done(ctx)])
     record, waiting = _suite_outcome(
         ctx, role="run",
         instruction=f"The Core runs the whole suite on the current tree for the gate '{gate}'; the next `done` runs "
@@ -1463,6 +1471,7 @@ def _suite_requirement(ctx: Ctx, gate: str) -> Outcome | None:
                      f"Green; record those Greens, or run the suite again (`deltafuse evidence {ctx.rel} --phase "
                      "suite`)")
     found += frozen_test_errors(ctx, record)
+    found += base_tests_errors(ctx.path, ctx.root, record, str(_runner(ctx).kind))
     return errors_of(found, "The whole suite did not pass on the current tree: fix the tests it names (the product, or "
                      "a test this Change broke), then `done` runs it again on the new tree", do=[_done(ctx)])
 
@@ -1630,7 +1639,7 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
            _changed("decomposed")),
         _r("decomposed.done", "decomposed", "worker", None, "`done` of Decompose", _decomposed_done, bit=True),
         _r("decomposed.plan", "decomposed", "human", None, "the human accepted this write set (`plan` in "
-           "workflow.human_gates)", _decomposed_plan),
+           "workflow.human_gates, or a task names a test the Change found)", _decomposed_plan),
         _r("decomposed.baseline", "decomposed", "core", None, "the suite on the gate's tree, nothing unexpected",
            _decomposed_baseline),
     ) + _leash_requirements("decomposed"),
@@ -1653,7 +1662,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("implemented.spec", "implemented", "worker", None, "the accepted specification stands",
            _spec_requirement("implemented")),
         _r("implemented.suite", "implemented", "core", None,
-           "the suite on the current tree passes; every frozen test passed", _implemented_suite),
+           "the suite on the current tree passes; every frozen test passed; the tests the Change found stand",
+           _implemented_suite),
         _r("implemented.coverage", "implemented", "core", None, "coverage.yaml with the evidence summary",
            _core_requirement),
     ) + _leash_requirements("implemented"),
@@ -1663,7 +1673,8 @@ TABLE: dict[str, tuple[Requirement, ...]] = {
         _r("converged.drafts", "converged", "human", None, "no draft capability", _converged_drafts),
         _r("converged.spec", "converged", "worker", None, "the accepted specification stands",
            _spec_requirement("converged")),
-        _r("converged.suite", "converged", "core", None, "the suite on the gate's tree passes", _converged_suite),
+        _r("converged.suite", "converged", "core", None, "the suite on the gate's tree passes; the tests the Change "
+           "found stand", _converged_suite),
         _r("converged.trace", "converged", "core", None, "the trace warnings are written", _core_requirement),
     ) + _leash_requirements("converged"),
 }

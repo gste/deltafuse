@@ -23,6 +23,7 @@ properties:
   test_files: {type: array, items: {type: string}, description: Schema 4 - the task's test files (since the decomposed gate) or its check file.}
   product_changed: {type: array, items: {type: string}, description: Schema 4 Green - the task's product paths whose content differs from Red's tree.}
   role: {enum: [baseline, run], description: Schema 4 suite - the baseline run of the decomposed gate, or a later one.}
+  frozen: {type: object, description: 'Schema 4 suite, the baseline (3.4 П5) - the oracle of every test there before the Change, in the form of red_oracle_tests (Python per test, JVM per file): implemented.suite and converged.suite hold it.'}
   after: {type: string, description: 'Schema 4 Red and Green (3.4 П5) - the digest of the last record of the Change journal when the run was taken; a return of the human that names the task after it makes the record not count.'}
   tests_digest: {type: string, description: Schema 4 suite - the digest of workflow.tests the run was built from.}
   duration_s: {type: number}

@@ -291,8 +291,9 @@ def test_a_preserves_task_has_no_red_and_is_implemented_by_the_product_change(tm
     assert gates._implemented_preserves(ctx) is None and ctx.task_state("TASK-001") == "implemented"
     assert gates._implemented_green(ctx) is None  # no Green either
     write(tmp_path / "p" / "tests" / "test_calc.py", "import calc\n\ndef test_adds():\n    assert calc.add(2, 3) > 0\n")
-    found = gates._implemented_preserves(gates.Ctx(change))
-    assert found.state == "errors" and any("tests/test_calc.py (changed)" in e for e in found.errors)
+    assert gates._implemented_preserves(gates.Ctx(change)) is None  # 3.4 П5: the tests are every task's
+    found = gates._implemented_suite(gates.Ctx(change))
+    assert found.state == "errors" and any("tests/test_calc.py" in e for e in found.errors), found.errors
 
 
 def test_verify_reads_the_suite_record_of_a_preserves_task(tmp_path: Path, repo_root: Path):

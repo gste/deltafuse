@@ -85,7 +85,9 @@ def test_a_run_on_request_counts_a_siblings_red_as_expected(tmp_path: Path, repo
     assert outcome.dest.parent.name == "suite" and outcome.dest.stem == outcome.payload["tree"]["code"][:16]
 
 
-def test_a_broken_test_is_unexpected_and_named_to_the_worker(tmp_path: Path, repo_root: Path):
+def test_a_changed_test_of_the_base_is_named_to_the_worker_before_the_suite_runs(tmp_path: Path, repo_root: Path):
+    """3.4 П5 (section 2.10, A-3): the baseline froze the tests the Change found; `implemented.suite` names the
+    changed one before it runs the suite (it was found as an unexpected failure of the suite run)."""
     builder = _two_tasks(tmp_path, repo_root)
     change = builder.change_dir
     _baseline(change)
@@ -96,11 +98,9 @@ def test_a_broken_test_is_unexpected_and_named_to_the_worker(tmp_path: Path, rep
     _implement(tmp_path, change, "TASK-001", "return a + b")
     _implement(tmp_path, change, "TASK-002", "return a - b")
     write(tmp_path / "tests" / "test_base.py", "import calc\n\ndef test_base():\n    assert calc.add(1, 1) == 3\n")
-    ctx = gates.Ctx(change)
-    _act(gates._implemented_suite(ctx))
     found = gates._implemented_suite(gates.Ctx(change))
-    assert found is not None and found.state == "errors"
-    assert any("tests.test_base::test_base" in e and "assertion" in e for e in found.errors)
+    assert found is not None and found.state == "errors" and found.act is None  # nothing is run
+    assert any("tests/test_base.py::test_base changed" in e for e in found.errors), found.errors
 
 
 def test_a_red_baseline_halts_for_the_human(tmp_path: Path, repo_root: Path):
@@ -153,8 +153,8 @@ def test_next_shows_the_run_the_core_will_make(tmp_path: Path, repo_root: Path):
 
 def test_preserves_holds_on_the_gate_manifest(tmp_path: Path, repo_root: Path):
     """3.4 П4 (section 2.4): the "before" is the `decomposed` gate's manifest; the product changed under the
-    task's paths and the tests the Change found stand (`kept_tests_errors`). The suite before and after is
-    `decomposed.baseline` and `implemented.suite`, not read here."""
+    task's paths. The tests the Change found stand (`kept_tests_errors`, 3.4 П5: for every task, judged by
+    `implemented.suite`). The suite before and after is `decomposed.baseline` and `implemented.suite`."""
     from tests.fixtures.change_builder import write_v4
 
     write(tmp_path / "src" / "calc.py", "def add(a, b):\n    return a + b\n")
@@ -167,9 +167,10 @@ def test_preserves_holds_on_the_gate_manifest(tmp_path: Path, repo_root: Path):
     write(tmp_path / "src" / "calc.py", "def add(a, b):\n    return sum((a, b))\n")  # a refactoring
     assert test_runs.preserves_errors(change, "TASK-001") == []
     write(tmp_path / "tests" / "test_calc.py", "import calc\n\ndef test_adds():\n    assert calc.add(2, 3) > 0\n")
-    assert any("tests/test_calc.py (changed)" in e for e in test_runs.preserves_errors(change, "TASK-001"))
+    assert test_runs.preserves_errors(change, "TASK-001") == []  # the tests are `implemented.suite`'s
+    assert any("tests/test_calc.py (changed)" in e for e in test_runs.kept_tests_errors(change))
     (tmp_path / "tests" / "test_calc.py").unlink()
-    assert any("tests/test_calc.py (deleted)" in e for e in test_runs.preserves_errors(change, "TASK-001"))
+    assert any("tests/test_calc.py (deleted)" in e for e in test_runs.kept_tests_errors(change))
     # A test file a Red record of this Change froze is that task's, not one the Change found (owner's decision 6).
     write_v4(change, "red", "TASK-002", {"result": "expected-failure", "red": "authentic",
                                          "test_files": ["tests/test_calc.py"], "changed_paths": []})

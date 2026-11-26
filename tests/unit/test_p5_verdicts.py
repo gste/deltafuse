@@ -338,7 +338,6 @@ class Weakening(Walker):
             "def test_x_is_one():\n    assert True\n", encoding="utf-8")
 
 
-@pytest.mark.xfail(strict=True, reason="3.4 П5 step 10: the tests the Change found are frozen")
 def test_a_weakened_test_of_the_base_stops_implement(tmp_path: Path):
     """A-3: a characterization test there before the Change, weakened in Implement - the Change converged."""
     root = product(tmp_path / "a3")
@@ -463,3 +462,14 @@ def test_coverage_names_each_section_of_the_difference_with_its_tasks_and_tests(
     coverage = yaml.safe_load((archive / "coverage.yaml").read_text(encoding="utf-8"))
     section = coverage["sections"]["docs/spec/core.md#REQ-02"]
     assert section["tasks"] == ["TASK-001"] and section["tests"], coverage["sections"]
+
+
+def test_a_task_that_names_a_test_of_the_base_needs_the_plan_gate(tmp_path: Path):
+    """Section 2.10 (owner's decision 10): a file of the base a task names literally is excluded from the freeze, so
+    the human sees it: `existing_tests` in the write set and the `plan` gate, whatever `workflow.human_gates` says."""
+    walker = Walker(product(tmp_path / "plan"), Plan(CHANGE, answers={"spec": [f"accept-spec:{CHANGE}"]},
+                                                     tasks=[Task("TASK-001", "A = 1", extra=["tests/test_base.py"])]))
+    final = walk(walker)
+    assert final is not None and final["halt"]["kind"] == "plan", final
+    assert "tests there before the Change that a task changes: tests/test_base.py" in final["instruction"]
+    assert gates.write_set_now(gates.Ctx(walker.change))["existing_tests"] == ["tests/test_base.py"]

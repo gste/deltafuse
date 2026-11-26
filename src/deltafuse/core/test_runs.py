@@ -727,6 +727,7 @@ def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templ
     # ran and passed is `implemented.suite`'s check of the frozen tests (`frozen_test_errors`).
     unexpected = sorted(t for t in not_ok if t not in expected)
     tree = manifest.record_tree(root, change_dir, sections=manifest.EVIDENCE_SECTIONS, write_set=write_set)
+    suite_tests = _suite_tests(str(templates.kind), got.cases)
     payload: dict[str, Any] = {
         "schema_version": 4,
         "change": _load_change_id(change_dir),
@@ -742,7 +743,7 @@ def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templ
         "result": "blocked" if refused else ("passed" if not not_ok else "failed"),
         "expected": sorted(t for t in not_ok if t in expected),
         "unexpected": unexpected,
-        "tests": _suite_tests(str(templates.kind), got.cases),
+        "tests": suite_tests,
         "summary": got.log[-800:] if got.log else "no output",
         "spec_status": "unchanged",
         "tree": tree,
@@ -750,6 +751,12 @@ def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templ
     }
     if refused:
         payload["refused"] = refused
+    if role == "baseline":
+        # 3.4 П5 (section 2.10, A-3): a test there before the Change is behaviour already accepted - frozen as Red
+        # freezes its oracle (core/oracle.py): Python per test, JVM per file.
+        frozen = freeze_base_tests(root, change_dir, suite_tests.get("passed") or [], write_set=write_set)
+        if frozen is not None:
+            payload["frozen"] = frozen
     dest = suite_path(change_dir, tree["code"])
     return write_stamped_evidence(dest, payload, root, held=held)
 
@@ -792,21 +799,71 @@ def red_test_files(change_dir: Path | str) -> set[str]:
     return out
 
 
-def kept_tests_errors(change_dir: Path | str, product_root: Path | str | None = None) -> list[str]:
-    """The tests the Change found stay as they were (3.4 П4, section 2.4; one definition П5 makes common to
-    every task, A-3): each test file of the `decomposed` gate's code manifest is on disk with its content,
-    except the files this Change's Red records froze."""
+def freeze_base_tests(product_root: Path | str, change_dir: Path | str, passed: list[str], *,
+                      write_set: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The oracle of every test there before the Change (3.4 П5, section 2.10): the test files of the code manifest
+    the baseline runs on, frozen as Red freezes its oracle (`oracle.freeze_red_oracle`) - a Python test by its
+    body and what it relies on, a JVM file whole. None when the product has no test file."""
+    from deltafuse.core import manifest
+    from deltafuse.core.oracle import freeze_red_oracle
+    from deltafuse.core.product_layout import product_layout
+
+    layout = product_layout(product_root)
+    code = manifest.compute(product_root, change_dir, ("code",), write_set=write_set)["code"]
+    files = sorted(rel for rel in code if layout.is_test(rel))
+    if not files:
+        return None
+    return freeze_red_oracle(product_root, files, [str(t) for t in passed], test_files=files)
+
+
+def named_test_files(change_dir: Path | str, product_root: Path | str | None = None) -> set[str]:
+    """The test files a live task names literally in its allowed_paths (3.4 П5, section 2.10): the tests of the
+    base the Change may change - the write set's `existing_tests` and the `plan` gate show them to the human."""
     from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.product_layout import product_layout
+    from deltafuse.core.writeset import live_task_meta
+
+    root = Path(product_root) if product_root is not None else find_repo_root(Path(change_dir))
+    layout = product_layout(root)
+    out: set[str] = set()
+    for meta in live_task_meta(change_dir).values():
+        for raw in meta.get("allowed_paths") or []:
+            if isinstance(raw, str) and not any(ch in raw for ch in "*?[") and layout.is_test(raw.strip("/")):
+                out.add(raw.strip("/"))
+    return out
+
+
+def kept_tests_errors(change_dir: Path | str, product_root: Path | str | None = None) -> list[str]:
+    """The one definition of "the tests the Change found are in place" (3.4 П4 section 2.4, П5 section 2.10, A-3),
+    for every task: each test frozen by the baseline run of the `decomposed` gate (`frozen`) is there with the
+    oracle it had - its body and what it relies on; a JVM file whole - except in a file a live task names
+    literally in its allowed_paths (the human saw it in the plan). A new test beside them changes none. Without
+    a baseline run (no test templates): each test file of the `decomposed` gate's manifest keeps its content."""
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.oracle import red_oracle_changes
     from deltafuse.core.product_layout import product_layout
 
     change_dir = Path(change_dir)
     root = Path(product_root) if product_root is not None else find_repo_root(change_dir)
+    named = named_test_files(change_dir, root)
+    frozen = (baseline_record(change_dir) or {}).get("frozen")
+    if isinstance(frozen, dict):
+        kept = {**frozen,
+                "tests": [t for t in frozen.get("tests") or [] if str(t.get("path")) not in named],
+                "files": [f for f in frozen.get("files") or [] if str(f.get("path")) not in named]}
+        changes = red_oracle_changes(root, kept)
+        if not changes:
+            return []
+        return ["a test there before the Change no longer has the oracle the baseline froze: " + "; ".join(changes[:8])
+                + (f" and {len(changes) - 8} more" if len(changes) > 8 else "")
+                + ". Restore it - the behaviour it pins is accepted; a task that must change it names its file in "
+                "allowed_paths, and the human sees it in the plan"]
     before = gate_code(change_dir)
     if before is None:
-        return ["the `decomposed` gate is not recorded, so the tests the Change found are not known"]
+        return []  # no manifest of the `decomposed` gate: no test the Change found is known (`preserves` says so)
     after = code_now(root, change_dir)
     layout = product_layout(root)
-    declared = red_test_files(change_dir)
+    declared = red_test_files(change_dir) | named
     touched = [rel for rel, sha in sorted(before.items())
                if layout.is_test(rel) and rel not in declared and after.get(rel) != sha]
     if not touched:
@@ -816,11 +873,28 @@ def kept_tests_errors(change_dir: Path | str, product_root: Path | str | None = 
             + (f" and {len(touched) - 8} more" if len(touched) > 8 else "")]
 
 
+def base_tests_errors(change_dir: Path | str, product_root: Path | str, record: dict[str, Any],
+                      kind: str) -> list[str]:
+    """Every test that passed in the baseline run is in this suite run's report and passed (3.4 П5, section 2.10),
+    but one in a file a live task names literally: a deleted test does not pass by being absent."""
+    base = baseline_record(change_dir)
+    if base is None or base is record or base.get("tree") == record.get("tree"):
+        return []
+    named = sorted(named_test_files(change_dir, product_root))
+    passed = {str(t) for t in ((record.get("tests") or {}).get("passed") or [])}
+    before = [str(t) for t in ((base.get("tests") or {}).get("passed") or [])]
+    gone = [t for t in before if t not in passed and not (named and in_files(t, named, kind, product_root))]
+    if not gone:
+        return []
+    return [f"the suite run did not pass {len(gone)} test(s) that passed before the Change: {gone[:5]} - a test of "
+            "the base stays and passes"]
+
+
 def preserves_errors(change_dir: Path | str, task: str, product_root: Path | str | None = None) -> list[str]:
     """A task that keeps the behaviour (`requirement_delta: preserves`, 3.4 П4 section 2.4): the product under its
     allowed_paths changed since the `decomposed` gate's manifest - the "before", whose suite
-    `decomposed.baseline` ran green - and the tests the Change found stay (`kept_tests_errors`). The "after",
-    the whole suite green on the current tree, is `implemented.suite`."""
+    `decomposed.baseline` ran green. The "after" - the whole suite green on the current tree, and the tests the
+    Change found in place (`kept_tests_errors`, 3.4 П5: for every task) - is `implemented.suite`."""
     from deltafuse.core.context import path_is_listed
     from deltafuse.core.evidence import _task_allowed_paths
     from deltafuse.core.fsm import find_repo_root
@@ -834,11 +908,10 @@ def preserves_errors(change_dir: Path | str, task: str, product_root: Path | str
     layout = product_layout(root)
     allowed = _task_allowed_paths(change_dir, task)
     changed = changed_since(before, code_now(root, change_dir))
-    errors: list[str] = []
     if not [rel for rel in changed if path_is_listed(rel, allowed) and not layout.is_test(rel)]:
-        errors.append(f"{task} changed no product file of its allowed_paths since the `decomposed` gate: a task that "
-                      "keeps the behaviour still changes the product (a refactoring, a dependency)")
-    return errors + [f"{task}: {e}" for e in kept_tests_errors(change_dir, root)]
+        return [f"{task} changed no product file of its allowed_paths since the `decomposed` gate: a task that keeps "
+                "the behaviour still changes the product (a refactoring, a dependency)"]
+    return []
 
 
 __all__ = [
@@ -846,5 +919,6 @@ __all__ = [
     "jvm_target", "tests_arguments", "fill", "report_options", "report_dirs", "clear_reports", "run", "run_check",
     "split_command", "missing_message", "declared_test_files", "file_targets", "id_targets", "in_files",
     "timeout_for", "timeout_message", "baseline_record", "lagging_reds", "gate_code", "tree_code", "changed_since", "code_now",
-    "kept_tests_errors", "preserves_errors", "red_test_files",
+    "kept_tests_errors", "preserves_errors", "red_test_files", "freeze_base_tests", "named_test_files",
+    "base_tests_errors",
 ]

@@ -116,11 +116,13 @@ def test_a_refactoring_that_breaks_a_test_is_stopped_by_the_suite(tmp_path: Path
     assert any("tests.test_guard::test_x_is_one" in e for e in refused["errors"]), refused["errors"]
 
 
-def test_a_refactoring_that_edits_a_test_is_stopped_by_preserves(tmp_path: Path):
+def test_a_refactoring_that_edits_a_test_is_stopped_by_the_frozen_tests(tmp_path: Path):
+    """3.4 П5 (section 2.10): "the tests the Change found are in place" is one definition for every task, judged by
+    `implemented.suite` before the suite runs (it was `implemented.preserves`'s second condition)."""
     driver = _breaking(tmp_path, edit_test=True)
     refused = driver.refused
-    assert refused["requirement"]["id"] == "implemented.preserves", refused
-    assert any("tests/test_guard.py (changed)" in e for e in refused["errors"]), refused["errors"]
+    assert refused["requirement"]["id"] == "implemented.suite", refused
+    assert any("tests/test_guard.py::test_x_is_one changed" in e for e in refused["errors"]), refused["errors"]
 
 
 # --- Maven: a dependency update ------------------------------------------------------------------

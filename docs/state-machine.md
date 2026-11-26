@@ -78,7 +78,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `decomposed.ownership` | worker | - | the tasks' paths in the primary capabilities' code |
 | `decomposed.changed` | worker | - | the write set differs from what the human returned |
 | `decomposed.done` | worker | - | `done` of Decompose (bit) |
-| `decomposed.plan` | human | - | the human accepted this write set (`plan` in workflow.human_gates) |
+| `decomposed.plan` | human | - | the human accepted this write set (`plan` in workflow.human_gates, or a task names a test the Change found) |
 | `decomposed.baseline` | core | - | the suite on the gate's tree, nothing unexpected |
 | `decomposed.phase` | worker | - | the decompose step changed only what it writes |
 | `decomposed.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
@@ -103,7 +103,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `implemented.preserves` | worker | task | a `preserves` task changed the product, the tests stand |
 | `implemented.changed` | worker | task | a returned task's product files differ from what the human returned |
 | `implemented.spec` | worker | - | the accepted specification stands |
-| `implemented.suite` | core | - | the suite on the current tree passes; every frozen test passed |
+| `implemented.suite` | core | - | the suite on the current tree passes; every frozen test passed; the tests the Change found stand |
 | `implemented.coverage` | core | - | coverage.yaml with the evidence summary |
 | `implemented.phase` | worker | - | the implement step changed only what it writes |
 | `implemented.scope` | worker | - | every changed path is in a write set of this diff, or allowed |
@@ -115,7 +115,7 @@ The table below is generated from the code (a test keeps it equal to `render_tab
 | `converged.done` | worker | - | `done` of Verify: the Worker read the Core's summary (bit) |
 | `converged.drafts` | human | - | no draft capability |
 | `converged.spec` | worker | - | the accepted specification stands |
-| `converged.suite` | core | - | the suite on the gate's tree passes |
+| `converged.suite` | core | - | the suite on the gate's tree passes; the tests the Change found stand |
 | `converged.trace` | core | - | the trace warnings are written |
 | `converged.phase` | worker | - | the verify step changed only what it writes |
 | `converged.scope` | worker | - | every changed path is in a write set of this diff, or allowed |

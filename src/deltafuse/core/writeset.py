@@ -136,8 +136,22 @@ def compute(change_dir: Path | str, *, held: dict[str, dict[str, Any]] | None = 
         "spec": _spec_files(change_dir, held),
         "unowned": unowned(root, paths),
     }
+    existing = _existing_tests(change_dir, root, paths)
+    if existing:
+        out["existing_tests"] = existing
     out["digest"] = digest_of(out)
     return out
+
+
+def _existing_tests(change_dir: Path, root: Path, paths: list[str]) -> list[str]:
+    """3.4 П5 (section 2.10, A-3): the test files there before the Change that a task names literally - each is a
+    behaviour the human accepted, so the `plan` gate shows it whatever `workflow.human_gates` says. A test file
+    this Change's Red wrote is not one."""
+    from deltafuse.core.test_runs import named_test_files, red_test_files
+
+    named = named_test_files(change_dir, root)
+    own = red_test_files(change_dir)
+    return sorted(rel for rel in named if rel in paths and (root / rel).is_file() and rel not in own)
 
 
 def standing(held: dict[str, dict[str, Any]]) -> dict[str, Any]:
