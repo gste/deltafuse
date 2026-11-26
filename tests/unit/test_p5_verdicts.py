@@ -70,7 +70,10 @@ class Walker(Driver):
         code, data = super().done(*extra)
         self.errors += [str(e) for e in data.get("errors") or []]
         hook = self.at.get("refused") if data.get("errors") and not data.get("halt") else None
-        if hook is not None and hook(self, data):
+        said = hook(self, data) if hook is not None else None
+        if said == "again":  # the hook answered the refusal (an issue raised): what `next` says now
+            return Driver.next(self)
+        if said:
             raise Stop
         return code, data
 
@@ -84,8 +87,14 @@ class Walker(Driver):
             spec = self.root / "docs" / "spec" / "core.md"
             text = spec.read_text(encoding="utf-8")
             for section in sections:
-                if section.split("\n", 1)[0] not in text:
+                heading = section.split("\n", 1)[0]
+                if heading not in text:
                     text += f"\n{section}\n"
+                    continue
+                # a later pass rewrites the section it wrote before (the human returned it)
+                head, _, rest = text.partition(heading)
+                tail = rest.find("\n## ")
+                text = head + section + "\n" + (rest[tail:] if tail >= 0 else "")
             spec.write_text(text, encoding="utf-8")
             self.write_form(data, [], [f"Adds {', '.join(s.split(chr(10))[0] for s in sections)}."])
             return []

@@ -74,8 +74,7 @@ product/
     │       ├── analysis.md          # optional
     │       ├── slices/
     │       ├── tasks/
-    │       ├── evidence/
-    │       └── verification.md
+    │       └── evidence/
     ├── spec/
     ├── decisions/
     └── archive/

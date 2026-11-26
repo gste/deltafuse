@@ -838,7 +838,7 @@ def _open_issues(ctx: Ctx) -> Outcome | None:
     elif step in RETURN_STEPS:
         choices.append((f"return-{step}", f"Return the Change to {step.capitalize()}",
                         _return(ctx, f'--to {step} --note "<why>"')))
-    for back in ("specify", "analyze"):
+    for back in ("decompose", "specify", "analyze"):
         if back != step and gate_index(STEP_GATE.get(step, "converged")) > gate_index(STEP_GATE[back]):
             choices.append((f"return-{back}", f"Return the Change to {back.capitalize()}",
                             _return(ctx, f'--to {back} --note "<why>"')))

@@ -117,9 +117,11 @@ deltafuse next
 deltafuse next --json
 deltafuse next <change-dir> --explain
 deltafuse done <change-dir>
-deltafuse done <change-dir> --blocked "<почему>"
-deltafuse decide <change-dir> --decision DEC-0001 --status accepted
+deltafuse issue <change-dir> [--task TASK-001] --note "<что не так>"   # проблема Worker - человеку
+deltafuse decide <change-dir> --decision DEC-0001 --status accepted --note "<ответ>"
 deltafuse decide <change-dir> --spec --status accepted
+deltafuse return <change-dir> --to specify --note "<почему>"            # человек возвращает Change на шаг
+deltafuse decide <change-dir> --dismiss <seq> --note "<почему>"         # человек отклоняет issue Worker
 deltafuse decide <change-dir> --close --status rejected --note "<почему>"
 ```
 

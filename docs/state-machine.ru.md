@@ -29,7 +29,7 @@ project:
 Жизненный цикл `Intake -> Analyze -> Specify -> Decompose -> Declare -> Implement -> Verify` закрывает семь гейтов по порядку: `intake`, `analyzed`, `specified`, `decomposed`, `declared`, `implemented`, `converged`. Гейт - упорядоченный список требований; общий префикс `open.*` проверяется первым. У каждого требования владелец:
 
 - `worker` - работа Worker: `missing` (ещё не сделано) или `errors` (на диске неверное);
-- `human` - отвечает только человек: `next` останавливается (`decision`, `spec`, `blocked`) и предлагает команды `deltafuse decide`;
+- `human` - отвечает только человек: `next` останавливается (`decision`, `spec`, `plan`, `blocked`) и предлагает команды `deltafuse decide` и `deltafuse return`;
 - `core` - Core делает это сам при записи гейта (coverage, предупреждения trace).
 
 Intake, Decompose и каждый срез Specify - открытые шаги: только Worker знает, что написал последний claim, задачу или требование. Их требование - *бит*, запись `done` шага (и среза); он стоит последним в гейте, поэтому сначала называются факты. Требование с единицей (capability, срез, задача) выполнено, когда выполнено для каждой; называется первая невыполненная, задачи по порядку `depends_on`.
@@ -145,9 +145,10 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 
 | `kind` | Кто пишет | Что значит |
 |---|---|---|
-| `gate` | `done`; принятие человеком (`decide --spec accepted`) | гейт записан: выполненные требования, `skipped` для bugfix без изменения спецификации, копии declaring, манифест `tree` |
-| `done` | `done` | бит шага (`step`, `unit` для среза Specify) или `blocked` - задача, которую Worker не может закончить против оракула |
-| `decide` | `decide` | вердикт человека; `void_from: <гейт>` гасит все последующие записи гейтов, биты и вердикты |
+| `gate` | `done`; принятие человеком (`decide --spec accepted`, `--plan accepted`) | гейт записан: выполненные требования, копии declaring, манифест `tree` |
+| `done` | `done` | бит шага (`step`, `unit` для среза Specify) |
+| `decide` | `decide`, `return` | вердикт человека: `subject` (`request`, `routing`, `spec`, `plan`, `task:<ID>`, `decision:<DEC>`, `issue:<seq>`, `change`), `decision` (`accepted`, `returned`, `cancelled`, `dismissed`, `closed`, `rejected` у Decision), `note`, `was` (digest предмета, каким его видел человек) и `who`; `void_from: <гейт>` возврата гасит все последующие записи гейтов, биты и стоящие на них вердикты |
+| `issue` | `issue` | проблема Worker (`step`, `task`, `note`, `digest`); открыта до следующего вердикта человека |
 | `write`, `capability` | Artifact Writer, `capability propose` | записанные байты |
 | `archive` | `done` после `converged`; `decide --close` | Change закрыт: `dest`, `reason`, перенесённые источники intake |
 
@@ -155,13 +156,16 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 
 | Вердикт | `void_from` |
 |---|---|
-| `--spec --status rejected` | `specified` (каждый срез специфицируется заново) |
-| `--gap spec-gap\|tasks-missing --status reopened` | `analyzed` (вместе с принятием спеки) |
-| `--task <id> --status reopened` | `declared` |
-| `--task <id> --status cancelled`, `--decision`, `--spec --status accepted` | - |
+| `return --to intake` | `intake` |
+| `return --to analyze` | `analyzed` (вместе с принятием спеки) |
+| `return --to specify` | `specified` (каждый срез специфицируется заново; Specify ждёт вердикта человека) |
+| `return --to decompose` | `decomposed` |
+| `return --to declare [--task <id>]` | `declared` (файлы продукта задачи - как их застал гейт; Red, взятый до возврата, не считается) |
+| `return --to implement [--task <id>]` | `implemented` (Green задачи, взятый до возврата, не считается) |
+| `--task <id> --status cancelled`, `--decision`, `--spec`/`--plan --status accepted`, `--dismiss` | - |
 | `--close --status rejected\|duplicate\|superseded\|not-reproduced` | Change закрыт и перенесён в архив |
 
-Состояние задачи вычисляется, а не задаётся: `cancelled` (стоящий вердикт человека), `superseded` (Red already-green у задачи с `requirement_delta: none`), `blocked` (стоящий `done --blocked` без ответа человека), `implemented` (прошедший Green, который прогнало ядро; весь набор судится по дереву на гейтах, а не по задаче), `declared` (подлинный Red), иначе `pending`. Срез специфицирован, когда стоит его бит Specify.
+Состояние задачи вычисляется, а не задаётся: `cancelled` (стоящий вердикт человека), `superseded` (Red already-green у задачи с `requirement_delta: none`), `implemented` (прошедший Green, который прогнало ядро; весь набор судится по дереву на гейтах, а не по задаче), `declared` (подлинный Red), иначе `pending`. Срез специфицирован, когда стоит его бит Specify.
 
 ## Закрытие
 

@@ -11,10 +11,10 @@ Since 3.4 no Change, slice or task stores a status. A Change's state is **folded
 The lifecycle `Intake -> Analyze -> Specify -> Decompose -> Declare -> Implement -> Verify` closes seven gates in order: `intake`, `analyzed`, `specified`, `decomposed`, `declared`, `implemented`, `converged`. A gate is an ordered list of requirements; the common prefix `open.*` is asked first. Each requirement has an owner:
 
 - `worker` - the Worker's work: `missing` (not done yet) or `errors` (something on disk is wrong);
-- `human` - only the human answers it: `next` halts (`decision`, `spec`, `blocked`) and offers the `deltafuse decide` commands;
+- `human` - only the human answers it: `next` halts (`decision`, `spec`, `plan`, `blocked`) and offers the `deltafuse decide` and `deltafuse return` commands;
 - `core` - the Core does it when it records the gate (coverage, the trace warnings).
 
-Intake, Decompose and each slice of Specify are open steps: only the Worker knows it wrote the last claim, task or requirement. Their requirement is a *bit* - a `done` record of the step (and the slice) - and it stands last in its gate, so the facts are named first. A unit requirement (capability, slice, task) holds when it holds for every unit; the first one that does not is named, tasks in `depends_on` order.
+Intake, Decompose, each slice of Specify and Verify are open steps: only the Worker knows it wrote the last claim, task or requirement, or found nothing wrong. Their requirement is a *bit* - a `done` record of the step (and the slice) - and it stands after the facts of its gate, so the facts are named first. While a return of the human stands on a gate, `<gate>.changed` refuses the same subject as the human returned (3.4 П5). A unit requirement (capability, slice, task) holds when it holds for every unit; the first one that does not is named, tasks in `depends_on` order.
 
 The table below is generated from the code (a test keeps it equal to `render_table_markdown()`).
 
@@ -127,9 +127,10 @@ A Change journal holds, in `seq` order:
 
 | `kind` | Written by | What it says |
 |---|---|---|
-| `gate` | `done`; the human's acceptance (`decide --spec accepted`) | the gate is recorded: the requirements it held, `skipped` for a bugfix whose specification is unchanged, the declaring copies, the manifest `tree` |
-| `done` | `done` | a step's bit (`step`, `unit` for a Specify slice), or `blocked` - a task the Worker cannot finish against its oracle |
-| `decide` | `decide` | the human's verdict; `void_from: <gate>` drops every later gate record, bit and verdict |
+| `gate` | `done`; the human's acceptance (`decide --spec accepted`, `--plan accepted`) | the gate is recorded: the requirements it held, the declaring copies, the manifest `tree` |
+| `done` | `done` | a step's bit (`step`, `unit` for a Specify slice) |
+| `decide` | `decide`, `return` | the human's verdict: `subject` (`request`, `routing`, `spec`, `plan`, `task:<ID>`, `decision:<DEC>`, `issue:<seq>`, `change`), `decision` (`accepted`, `returned`, `cancelled`, `dismissed`, `closed`, `rejected` for a Decision), `note`, `was` (the subject's digest as the human saw it) and `who`; a return's `void_from: <gate>` drops every later gate record, bit and the verdicts standing on them |
+| `issue` | `issue` | the Worker's problem (`step`, `task`, `note`, `digest`); open until the next verdict of the human |
 | `write`, `capability` | the Artifact Writer, `capability propose` | the bytes they wrote |
 | `archive` | `done` after `converged`; `decide --close` | the Change is closed: `dest`, `reason`, the intake sources moved |
 
@@ -137,13 +138,16 @@ The fold reads them once, under the chain check: the current gate is the first a
 
 | Verdict | `void_from` |
 |---|---|
-| `--spec --status rejected` | `specified` (each slice is specified again) |
-| `--gap spec-gap\|tasks-missing --status reopened` | `analyzed` (the acceptance goes with it) |
-| `--task <id> --status reopened` | `declared` |
-| `--task <id> --status cancelled`, `--decision`, `--spec --status accepted` | - |
+| `return --to intake` | `intake` |
+| `return --to analyze` | `analyzed` (the acceptance goes with it) |
+| `return --to specify` | `specified` (each slice is specified again; Specify needs the human's verdict) |
+| `return --to decompose` | `decomposed` |
+| `return --to declare [--task <id>]` | `declared` (the task's product files back as the gate found them; its Red taken before does not count) |
+| `return --to implement [--task <id>]` | `implemented` (the task's Green taken before does not count) |
+| `--task <id> --status cancelled`, `--decision`, `--spec`/`--plan --status accepted`, `--dismiss` | - |
 | `--close --status rejected\|duplicate\|superseded\|not-reproduced` | the Change is closed and moved to the archive |
 
-A task's state is computed, never set: `cancelled` (the human's standing verdict), `superseded` (an already-green Red on a task with `requirement_delta: none`), `blocked` (a standing `done --blocked` the human has not answered), `implemented` (a passed Green the Core ran; the whole suite is judged per tree at the gates, not per task), `declared` (an authentic Red), `pending` otherwise. A slice is specified when its Specify bit stands.
+A task's state is computed, never set: `cancelled` (the human's standing verdict), `superseded` (an already-green Red on a task with `requirement_delta: none`), `implemented` (a passed Green the Core ran; the whole suite is judged per tree at the gates, not per task), `declared` (an authentic Red), `pending` otherwise. A slice is specified when its Specify bit stands.
 
 ## Closing
 

@@ -382,6 +382,7 @@
         "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass Show them as buttons in the chat; a click runs the command.",
         "choice: Return TASK-001 to Declare: deltafuse return docs/changes/CHG-311 --to declare --task TASK-001 --note \"<why>\"",
         "choice: Return TASK-001 to Implement: deltafuse return docs/changes/CHG-311 --to implement --task TASK-001 --note \"<why>\"",
+        "choice: Return the Change to Decompose: deltafuse return docs/changes/CHG-311 --to decompose --note \"<why>\"",
         "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-311 --to specify --note \"<why>\"",
         "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-311 --to analyze --note \"<why>\"",
         "choice: Cancel TASK-001: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
@@ -408,6 +409,11 @@
               "command": "deltafuse return docs/changes/CHG-311 --to implement --task TASK-001 --note \"<why>\"",
               "id": "return-implement:TASK-001",
               "label": "Return TASK-001 to Implement"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to decompose --note \"<why>\"",
+              "id": "return-decompose",
+              "label": "Return the Change to Decompose"
             },
             {
               "command": "deltafuse return docs/changes/CHG-311 --to specify --note \"<why>\"",
@@ -991,6 +997,7 @@
         "instruction: The Worker raised an issue on Verify: test-gap: a claim has no test",
         "halt: blocked",
         "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: test-gap: a claim has no test Show them as buttons in the chat; a click runs the command.",
+        "choice: Return the Change to Decompose: deltafuse return docs/changes/CHG-313 --to decompose --note \"<why>\"",
         "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-313 --to specify --note \"<why>\"",
         "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-313 --to analyze --note \"<why>\"",
         "choice: Dismiss the issue: deltafuse decide docs/changes/CHG-313 --dismiss 17 --note \"<why>\"",
@@ -1007,6 +1014,11 @@
         "gate": "converged",
         "halt": {
           "choices": [
+            {
+              "command": "deltafuse return docs/changes/CHG-313 --to decompose --note \"<why>\"",
+              "id": "return-decompose",
+              "label": "Return the Change to Decompose"
+            },
             {
               "command": "deltafuse return docs/changes/CHG-313 --to specify --note \"<why>\"",
               "id": "return-specify",
@@ -1416,6 +1428,7 @@
         "instruction: The Worker raised an issue on Verify: spec-gap: the catalogue row is missing",
         "halt: blocked",
         "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: spec-gap: the catalogue row is missing Show them as buttons in the chat; a click runs the command.",
+        "choice: Return the Change to Decompose: deltafuse return docs/changes/CHG-312 --to decompose --note \"<why>\"",
         "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-312 --to specify --note \"<why>\"",
         "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-312 --to analyze --note \"<why>\"",
         "choice: Dismiss the issue: deltafuse decide docs/changes/CHG-312 --dismiss 17 --note \"<why>\"",
@@ -1432,6 +1445,11 @@
         "gate": "converged",
         "halt": {
           "choices": [
+            {
+              "command": "deltafuse return docs/changes/CHG-312 --to decompose --note \"<why>\"",
+              "id": "return-decompose",
+              "label": "Return the Change to Decompose"
+            },
             {
               "command": "deltafuse return docs/changes/CHG-312 --to specify --note \"<why>\"",
               "id": "return-specify",
