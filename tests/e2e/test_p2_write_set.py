@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from tests.fixtures.lifecycle_driver import REPO_ROOT, Driver, Plan, git, product
+from tests.fixtures.lifecycle_driver import archived as archived_change
 
 CHANGE = "CHG-301-p2"
 ACCEPT = {"spec": [f"accept-spec:{CHANGE}"]}
@@ -79,7 +80,8 @@ def _leash(root: Path, *args: str) -> tuple[int, str]:
 
 
 def _archived(root: Path) -> bool:
-    return any((root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}"))
+    return any(p.read_text(encoding="utf-8").find(f"title: {CHANGE}") >= 0
+               for p in (root / "docs" / "archive" / "changes").glob("*/change.yaml"))
 
 
 def test_a_whole_change_without_commits_then_one_commit_through_the_hook(tmp_path: Path):
@@ -155,7 +157,7 @@ def test_the_plan_gate_rejected_with_a_note_then_accepted(tmp_path: Path):
     assert kinds.count("plan") == 2, driver.halts
     from deltafuse.core import receipts
 
-    [archive] = (root / "docs" / "archive" / "changes").glob(f"*-{change_id}")
+    archive = archived_change(root, change_id)
     rows = receipts.records(archive)
     verdicts = [r["act"] for r in rows if r["kind"] == "decide" and r["act"].get("subject") == "plan"]
     assert [v["decision"] for v in verdicts] == ["returned", "accepted"]
@@ -182,7 +184,7 @@ def test_a_product_without_git_is_phased_and_not_scoped(tmp_path: Path):
     assert final["halt"]["kind"] == "done" and _archived(root), final
     from deltafuse.core import receipts
 
-    [archive] = (root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")
+    archive = archived_change(root, CHANGE)
     gates = [r for r in receipts.records(archive) if r["kind"] == "gate"]
     assert gates and all(r["act"]["leash"]["checked"] is False for r in gates), [r["act"].get("leash") for r in gates]
 

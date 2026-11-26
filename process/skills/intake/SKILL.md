@@ -21,9 +21,8 @@ Do not read `docs/spec/**`, Decisions, other Changes/tasks, tests, or product co
 
 ## Procedure
 
-1. Allocate a stable `CHG-NNN-<slug>` identifier without reusing archived IDs.
-2. Scaffold the Change with the Core: `deltafuse new . <change-id> --title "<short title>" --intent <intent>` (add `--route docs` or `--route ops` when the request is not code). It writes `change.yaml` and a `request.md` stub; do not write `change.yaml` yourself.
-2a. The intent is a label for people (`feature`, `bugfix`, `refactor`, `maintenance`, `documentation`, `unknown`); no gate reads it. Until Analyze closes it can be corrected with `deltafuse artifact write --kind change` (`fields: {"intent": "bugfix"}`). Whether the human is asked about the specification is the Core's fact: the difference `deltafuse new` started it from, and the claims of kind `expectation`.
+1. Open the Change with the Core: `deltafuse new . --title "<short title>" --intent <intent>` (add `--route docs` or `--route ops` when the request is not code). The Core gives the Change id from the title's words (`CHG-<yyyymmdd>-<words>-<4 hex>`) and prints it with the Change's path; use that id and path from then on. It writes `change.yaml` and a `request.md` stub; do not write `change.yaml` yourself.
+2. The intent is a label for people (`feature`, `bugfix`, `refactor`, `maintenance`, `documentation`, `unknown`); no gate reads it. Until Analyze closes it can be corrected with `deltafuse artifact write --kind change` (`fields: {"intent": "bugfix"}`). Whether the human is asked about the specification is the Core's fact: the difference `deltafuse new` started it from, and the claims of kind `expectation`.
 3. Write the request with the Artifact Writer (`deltafuse artifact write --kind request`): every material statement of the sources one claim `{kind, text}`, and in the body a concise summary and a Provenance section. The Core numbers the claims `CR-001`, `CR-002`, ... and writes `request.md`; do not write it by hand. The fields and their values are the `form` the Core hands out with the requirement.
 4. Each claim's kind is observation, expectation, constraint, or hypothesis. Preserve unknowns explicitly.
 5. Do not invent acceptance criteria, technical design, capability routing, or spec references.

@@ -69,16 +69,16 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
     data, code = done(change_dir)
     assert code == 0 and data['recorded'][0].startswith('archive '), data
     assert not change_dir.exists()
-    assert list((tmp_path / 'docs' / 'archive' / 'changes').glob('*-CHG-165'))
+    assert list((tmp_path / 'docs' / 'archive' / 'changes').glob('CHG-165'))
 
 
-def test_e2e_artifact_writer_workflow_docs_route(tmp_path: Path, repo_root: Path):
+def test_e2e_artifact_writer_workflow_docs_route(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
 
     # Scaffold docs route Change package
-    res = main(["new", str(tmp_path), "CHG-166", "--route", "docs", "--title", "Docs Update", "--json"])
+    res = main(["new", str(tmp_path), "--route", "docs", "--title", "Docs Update", "--json"])
     assert res == 0
-    change_dir = tmp_path / "docs" / "changes" / "CHG-166"
+    change_dir = Path(json.loads(capsys.readouterr().out)["path"])
 
     data = yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8"))
     assert data["route"] == "docs"

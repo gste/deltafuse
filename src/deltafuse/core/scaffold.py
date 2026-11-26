@@ -1,7 +1,8 @@
 """Deterministic Change scaffolding (AW-14).
 
-``deltafuse new <change-id>`` creates a minimal, schema-valid Change package. 3.4 П10: change.yaml holds
-no index of the Change's files any more.
+``deltafuse new --title <title>`` creates a minimal, schema-valid Change package. 3.4 П10: change.yaml holds
+no index of the Change's files any more. 3.4 П6 (section 4): the Core gives the id
+(`model.new_change_id`), never the Worker; it is not one another Change in the tree carries.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ from deltafuse.core.artifact_codec import strict_encode_yaml
 from deltafuse.core.artifact_registry import ArtifactRegistry
 
 VALID_ROUTES = ("code", "docs", "ops")
-CHANGE_ID_PATTERN = r"^CHG-[0-9]{3,}(-[a-z0-9-]+)?$"
 
 
 class ScaffoldError(Exception):
@@ -57,28 +57,32 @@ def _change_yaml(
 
 def scaffold_change(
     product_root: Path | str,
-    change_id: str,
+    change_id: str | None = None,
     *,
     route: str = "code",
     title: str = "",
     intent: str = "feature",
 ) -> Path:
-    """Create ``docs/changes/<change-id>/`` with minimal schema-valid artifacts."""
-    change_id = (change_id or "").strip()
-    if not _valid_change_id(change_id):
-        raise ScaffoldError(
-            f"Change id '{change_id}' must match CHG-<digits>[-slug], e.g. CHG-101-auth"
-        )
+    """Create ``docs/changes/<change-id>/`` with minimal schema-valid artifacts. The id is the Core's
+    (`model.new_change_id` from the title); *change_id* is for a test fixture that needs a known one."""
+    from deltafuse.core import receipts
+    from deltafuse.core.model import CHANGE_ID, new_change_id
+
     if route not in VALID_ROUTES:
         raise ScaffoldError(f"route must be one of {list(VALID_ROUTES)}")
-
     root = Path(product_root).resolve()
+    # 3.4 П6: an id is taken by a Change in the tree - live or archived, by its change.yaml, not its directory name.
+    taken = {cid for cid, _ in receipts.change_dirs(root)}
+    if change_id is None:
+        change_id = new_change_id(title, taken)
+    change_id = change_id.strip()
+    if CHANGE_ID.match(change_id) is None:
+        raise ScaffoldError(f"Change id '{change_id}' must match CHG-<digits>[-words]")
+    if change_id in taken:
+        raise ScaffoldError(f"Change id '{change_id}' is taken by another Change in the tree")
     change_dir = root / "docs" / "changes" / change_id
     if change_dir.exists():
         raise ScaffoldError(f"Change directory already exists: {change_dir}")
-    archive = root / "docs" / "archive" / "changes"
-    if archive.is_dir() and any(p.name.endswith(f"-{change_id}") for p in archive.iterdir() if p.is_dir()):
-        raise ScaffoldError(f"Change id '{change_id}' was already archived")
 
     fw_info = _get_framework_info(root)
     data = _change_yaml(change_id, title, fw_info, route=route, intent=intent)
@@ -108,7 +112,6 @@ def scaffold_change(
     # Writer vouches for every later write (one `write` record naming the files).
     # 3.4 П4 (question 2): the same record holds the sections of the specification the Change's difference
     # is taken against - as `HEAD` commits them (core/spec_acceptance.py).
-    from deltafuse.core import receipts
     from deltafuse.core.spec_acceptance import ANCHORS, record_anchors
 
     receipts.append(
@@ -119,9 +122,3 @@ def scaffold_change(
         tree={ANCHORS: record_anchors(root, change_dir)},
     )
     return change_dir
-
-
-
-def _valid_change_id(change_id: str) -> bool:
-    import re
-    return re.match(CHANGE_ID_PATTERN, change_id) is not None

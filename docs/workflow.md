@@ -35,7 +35,7 @@ Normalize an incoming raw request (issue, chat transcript, bug report, review no
 
 ### Rules
 1. Allocate a unique Change ID matching `CHG-[0-9]{3,}(-[a-z0-9-]+)?` (e.g., `CHG-001-user-auth`).
-2. Open the Change with `deltafuse new <product-root> <change-id> --intent <intent>`: the Core writes `change.yaml` (`id`, `title`, `intent`, `route`) and an empty `request.md`.
+2. Open the Change with `deltafuse new <product-root> --title "<title>" --intent <intent>`: the Core gives its id, `CHG-<yyyymmdd>-<words of the title>-<4 hex>` (never one another Change in the tree carries), and writes `change.yaml` (`id`, `title`, `intent`, `route`) and an empty `request.md`.
 3. Write the request through the Artifact Writer (`artifact write --kind request`): its `claims` - every material statement of the sources, one `{kind, text}` each, `kind` one of `observation`, `expectation`, `constraint`, `hypothesis` - its `sources` (the files under `docs/intake/`), and the prose body (normalized context, provenance, non-functional requirements, uncertainties). The Core numbers the claims `CR-001`, `CR-002`, … in that order and writes them into the frontmatter of `request.md`; no expression reads claims out of prose (3.4 П10).
 4. The Intake step must never guess implementation details or propose architecture.
 
@@ -278,7 +278,7 @@ The Verifier checks that:
 
 ### Archiving
 `deltafuse done <change-dir>` records `converged` and closes the Change at once (a human closes one that will not converge with `deltafuse decide <change-dir> --close`). Closing:
-1. Writes the `archive` record (destination, reason, the intake sources it moves) into the Change's journal, then moves the complete Change directory from `docs/changes/<change-id>` to `docs/archive/changes/<date>-<change-id>` in one rename: if the directory cannot be moved (it is in use), the record stands and `deltafuse done` finishes the move.
+1. Writes the `archive` record (destination, reason, the intake sources it moves) into the Change's journal, then moves the complete Change directory from `docs/changes/<change-id>` to `docs/archive/changes/<change-id>` in one rename: if the directory cannot be moved (it is in use), the record stands and `deltafuse done` finishes the move.
 2. Moves the intake sources the Change names in `source.intake_refs` from `docs/intake/` to `docs/archive/intake/` - never over an existing entry, and not while another active Change cites the same source.
 3. Leaves the archived Change package as an immutable historical record.
 
@@ -289,7 +289,7 @@ The Verifier checks that:
 ### 1. Implementation Bug
 - **Definition**: Production code deviates from existing accepted specification.
 - **Workflow**:
-  1. Intake normalizes report into `CHG-NNN`.
+  1. Intake opens a Change for the report (`deltafuse new`).
   2. Analyze verifies that existing specification already requires the expected behavior (`specification.operation: none`).
   3. Specify writes nothing: each slice says `done`. With the Core's difference empty and no claim of kind `expectation`, the `specified` gate needs no human and `deltafuse next` goes on to Decompose (a moved specification sends the Change through its Human Gate; an expectation is shown to the human, who accepts that the requirements stand).
   4. Decompose creates bugfix task.
@@ -325,4 +325,4 @@ A DeltaFuse Change is considered complete when:
 - All claims (`CR-*`) are traced to passing tests and accepted specification.
 - Every live task is `implemented` or `verified` (Verify marks the implemented ones `verified`); `cancelled` and `superseded` tasks stay as they are.
 - Every live task's Red and Green evidence and the whole suite's record on the final tree (`evidence/suite/`) are recorded and valid.
-- Package is archived in `docs/archive/changes/<date>-<change-id>/`.
+- Package is archived in `docs/archive/changes/<change-id>/`.

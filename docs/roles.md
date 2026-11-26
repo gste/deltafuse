@@ -88,7 +88,7 @@ Analyst, Spec Editor, Planner, Implementer, and Verifier are **Worker** hats (LL
 ## Orchestration Levels
 
 The DeltaFuse lifecycle is built upon 7 canonical skill primitives (`process/skills/*`):
-- `intake` — normalize raw request into `CHG-NNN`;
+- `intake` — normalize raw request into a Change (`deltafuse new` gives its id);
 - `analyze` — route claims to capabilities and compute deltas;
 - `specify` — apply deltas to normative specification;
 - `decompose` — decompose into atomic implementation tasks;

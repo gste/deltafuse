@@ -43,7 +43,7 @@ def test_a_close_is_one_record_that_names_change_yaml(tmp_path: Path, repo_root:
     before = len(receipts.records(builder.change_dir))
     apply_decision(builder.change_dir, status="rejected", close=True, note="not wanted")
     # 3.4 П9 (decision 1): the verdict, then the archive record; the journal went with the Change.
-    [archived] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-731")
+    [archived] = (tmp_path / "docs" / "archive" / "changes").glob("CHG-731")
     verdict, moved = receipts.records(archived)[before:]
     assert (verdict["kind"], verdict["act"]["subject"], verdict["act"]["decision"]) == ("decide", "change", "closed")
     assert verdict["act"]["reason"] == "rejected" and moved["kind"] == "archive"

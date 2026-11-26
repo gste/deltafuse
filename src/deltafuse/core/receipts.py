@@ -346,12 +346,14 @@ def product_records(product_root: Path | str) -> list[dict[str, Any]]:
 # --- readers -----------------------------------------------------------------------------------
 
 
-def change_dirs(product_root: Path | str, *, archived: bool = True) -> dict[str, Path]:
-    """Change id -> directory, live Changes first (a live one wins over an archived one)."""
+def change_dirs(product_root: Path | str, *, archived: bool = True) -> list[tuple[str, Path]]:
+    """(Change id, directory) of every Change in the tree, live ones first. 3.4 П6: two directories that carry one
+    id (two branches merged) are both here - an index by id kept one of them, and the other's records were gone
+    for the Core."""
     import yaml
 
     root = Path(product_root)
-    out: dict[str, Path] = {}
+    out: list[tuple[str, Path]] = []
     homes = CHANGE_HOMES if archived else CHANGE_HOMES[:1]
     for home in homes:
         for change_yaml in sorted((root / home).glob("*/change.yaml")):
@@ -360,14 +362,15 @@ def change_dirs(product_root: Path | str, *, archived: bool = True) -> dict[str,
             except Exception:  # noqa: BLE001 - an unreadable package names no id
                 data = {}
             change_id = data.get("id") if isinstance(data, dict) else None
-            out.setdefault(str(change_id or change_yaml.parent.name), change_yaml.parent)
+            out.append((str(change_id or change_yaml.parent.name), change_yaml.parent))
     return out
 
 
 def find_change_dir(product_root: Path | str, change_id: str | None) -> Path | None:
+    """The directory of the Change with this id; a live one before an archived one."""
     if not change_id:
         return None
-    return change_dirs(product_root).get(str(change_id))
+    return next((folder for cid, folder in change_dirs(product_root) if cid == str(change_id)), None)
 
 
 def latest_decide(rows: list[dict[str, Any]], rel: str) -> dict[str, Any] | None:

@@ -1,7 +1,6 @@
 """Archival engine for DeltaFuse Change packages."""
 
 from __future__ import annotations
-import datetime
 import errno
 import os
 import shutil
@@ -116,8 +115,10 @@ def _moved_paths(root: Path, moves: list[tuple[Path, Path]]) -> dict[str, str]:
 
 
 def archive_change(change_path: Path | str) -> Path:
-    """Close a Change into docs/archive/changes/<date>-<id>/ (3.4 П9: `done` after `converged`,
-    `decide --close`; there is no `archive` command).
+    """Close a Change into docs/archive/changes/<id>/ (3.4 П9: `done` after `converged`,
+    `decide --close`; there is no `archive` command). 3.4 П6 (owner's decision 3): the id holds the date; one id
+    on two branches is a git conflict on one directory, not two directories. Earlier archives keep their
+    `<date>-<id>` names; every reader takes the id from change.yaml.
 
     The Change's records decide (core/gates.py): its `converged` gate is recorded, or the human
     closed it. The `archive` record goes into the Change's journal first - its `dest`, its `reason`
@@ -152,7 +153,7 @@ def archive_change(change_path: Path | str) -> Path:
                 f"Cannot archive Change '{cid}': its `converged` gate is not recorded (the last gate it holds is "
                 f"{state.last_gate!r}) and the human did not close it (`deltafuse decide <change-dir> --close`)"
             )
-        dest_dir = root / "docs" / "archive" / "changes" / f"{datetime.date.today().isoformat()}-{cid}"
+        dest_dir = root / "docs" / "archive" / "changes" / cid
         if dest_dir.exists():
             raise ArchivalError(
                 f"Archive directory already exists: '{dest_dir.name}'. "

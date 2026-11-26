@@ -251,7 +251,7 @@ def _writer_bindings(repo_root: Path, rel: str) -> set[str]:
     from deltafuse.core import receipts
 
     out: set[str] = set()
-    for change_id, change_dir in receipts.change_dirs(repo_root).items():
+    for change_id, change_dir in receipts.change_dirs(repo_root):
         for row in receipts.records(change_dir):
             if row.get("kind") == "write" and rel in (row.get("paths") or {}):
                 out.add(change_id)

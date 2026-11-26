@@ -18,6 +18,7 @@ from tests.e2e.test_p2_write_set import _leash, hooked, run_git
 from tests.fixtures.evidence_kit import maven_turn, write  # noqa: F401 - a fixture
 from tests.fixtures.lifecycle_driver import REPO_ROOT, Plan, Task, git
 from tests.fixtures.maven_kit import MavenDriver, maven_product, needs_maven
+from tests.fixtures.lifecycle_driver import archived as archived_change
 
 pytestmark = [pytest.mark.maven, needs_maven]
 
@@ -81,7 +82,7 @@ class StrayFile(Uncommitted):
 
 
 def _archived(root: Path, change: str) -> Path:
-    return next((root / "docs" / "archive" / "changes").glob(f"*-{change}"))
+    return archived_change(root, change)
 
 
 def _write_set(archive: Path) -> dict:

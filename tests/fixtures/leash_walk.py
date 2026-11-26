@@ -23,6 +23,7 @@ import yaml
 
 from deltafuse.cli import main
 from deltafuse.core.installer import install
+from tests.fixtures.ids import open_change
 
 CHANGE = "CHG-701-writer-walk"
 STAGES = ("init", "intake", "analyzed", "specified", "decomposed", "declared", "implemented", "converged")
@@ -160,7 +161,7 @@ def build(root: Path, snapshots: Path | None = None) -> None:
             shutil.copytree(root, snapshots / stage, symlinks=True)
 
     done("init")
-    cli("new", root, CHANGE, "--title", "Writer walk")
+    open_change(root, CHANGE, title="Writer walk")
     write(root, "request", {"fields": {"claims": [
         {"kind": "expectation", "text": "The system prints a banner on start."}]},
         "body": "Start the system with a banner.\n\n## Provenance\n\nTest."})

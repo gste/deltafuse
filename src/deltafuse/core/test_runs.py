@@ -673,7 +673,7 @@ def expected_failures(change_dir: Path | str, product_root: Path | str, *, own: 
     change_dir = Path(change_dir)
     out = lagging_reds(change_dir, product_root) if own else set()
     here = change_dir.resolve()
-    for other in change_dirs(product_root, archived=False).values():
+    for _, other in change_dirs(product_root, archived=False):
         if Path(other).resolve() != here:
             out |= lagging_reds(other, product_root)
     return out

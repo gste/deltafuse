@@ -53,6 +53,7 @@ class Task:
 class Plan:
     """What the scenario does where the Worker's work or the human's answer is a choice."""
 
+    # the Change's title; the Core gives its id (3.4 П6) - `answers` may name it as written here
     change: str
     intent: str = "feature"
     tasks: list[Task] = field(default_factory=lambda: [Task("TASK-001", "FEATURE_001 = True")])
@@ -78,6 +79,7 @@ class Driver:
     def __init__(self, root: Path, plan: Plan) -> None:
         self.root = root
         self.plan = plan
+        self.change_id = plan.change  # the Core's id once `new` gave it (3.4 П6)
         self.change = root / "docs" / "changes" / plan.change
         self.commands: list[list[str]] = []
         self.done_exits: list[int] = []
@@ -329,7 +331,7 @@ class Driver:
         n = self.answered.get(key, 0)
         if not picks:
             return False
-        choice_id = picks[min(n, len(picks) - 1)]
+        choice_id = picks[min(n, len(picks) - 1)].replace(f":{self.plan.change}", f":{self.change_id}")
         self.answered[key] = n + 1
         choice = next(c for c in halt["choices"] if c["id"] == choice_id)
         argv = shlex.split(choice["command"].replace("<", "").replace(">", ""))
@@ -341,9 +343,15 @@ class Driver:
 
     # --- the loop ----------------------------------------------------------------------------------
 
+    def open(self) -> Path:
+        """`deltafuse new --title`: the Core gives the Change's id and path (3.4 П6)."""
+        code, data = self.json_of("new", self.root, "--title", self.plan.change, "--intent", self.plan.intent)
+        assert code == 0, data
+        self.change_id, self.change = str(data["change"]), Path(data["path"])
+        return self.change
+
     def run(self, *, limit: int = 60) -> dict[str, Any]:
-        code, out = self.cli("new", self.root, self.plan.change, "--intent", self.plan.intent)
-        assert code == 0, out
+        self.open()
         self.commit("new")
         for _ in range(limit):
             code, data = self.next()
@@ -401,3 +409,15 @@ def product(root: Path, *, already_met: list[str] | None = None) -> Path:
 
 def lifecycle_kinds(commands: list[list[str]]) -> set[str]:
     return {argv[0] for argv in commands}
+
+
+def archived(root: Path, change: str) -> Path:
+    """The archive of a Change named by its id or by the title the driver opened it with (3.4 П6: the Core gives
+    the id; `Plan.change` is the title)."""
+    found = []
+    for change_yaml in sorted((root / "docs" / "archive" / "changes").glob("*/change.yaml")):
+        data = yaml.safe_load(change_yaml.read_text(encoding="utf-8")) or {}
+        if change in {str(value) for value in data.values()}:  # its id, or its title
+            found.append(change_yaml.parent)
+    assert len(found) == 1, (change, found)
+    return found[0]

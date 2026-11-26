@@ -18,6 +18,7 @@ from deltafuse.core.capability import propose_capability
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
+from tests.fixtures.ids import open_change
 
 CATALOG = "docs/spec/_capabilities.yaml"
 
@@ -134,7 +135,7 @@ def test_the_committed_activation_passes_the_leash_under_enforce(tmp_path: Path)
     commit(root, "init")
     name = "CHG-312-draft"
     change = root / "docs" / "changes" / name
-    cli("new", root, name, "--title", "Usage counters")
+    open_change(root, name, title="Usage counters")
     from deltafuse.core.writer import write_artifact
 
     write_artifact(change, "request", fields={"claims": [{"kind": "expectation", "text": "The system counts calls."}]},

@@ -53,7 +53,7 @@ def test_scaffold_is_deterministic_and_refuses_collisions(
     assert normalized(first) == normalized(second)
 
     scaffold_change(tmp_path / "a", "CHG-503")
-    with pytest.raises(ScaffoldError, match="already exists"):
+    with pytest.raises(ScaffoldError, match="taken"):
         scaffold_change(tmp_path / "a", "CHG-503")
 
 
@@ -67,14 +67,18 @@ def test_scaffold_rejects_bad_ids_and_routes(tmp_path: Path, repo_root: Path):
 
 def test_new_cli_reports_success(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
-    ret = main(["new", str(tmp_path), "CHG-505", "--route", "docs", "--json"])
+    ret = main(["new", str(tmp_path), "--title", "Docs", "--route", "docs", "--json"])
     out, _ = capsys.readouterr()
     payload = json.loads(out)
     assert ret == 0
     assert payload["ok"] is True
     assert payload["route"] == "docs"
+    assert Path(payload["path"]).name == payload["change"]
 
-    assert main(["new", str(tmp_path), "CHG-505"]) != 0
+    # 3.4 П6: the Core gives the id; a positional one is an argument error that names --title
+    with pytest.raises(SystemExit) as raised:
+        main(["new", str(tmp_path), "CHG-505"])
+    assert raised.value.code == 2 and "--title" in capsys.readouterr().err
 
 
 def test_wheel_mode_install_uses_bundle_without_source_checkout(

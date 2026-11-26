@@ -20,6 +20,7 @@ import pytest
 import yaml
 
 from tests.fixtures.lifecycle_driver import Driver, Plan, product
+from tests.fixtures.ids import open_change
 
 CHANGE = "CHG-001-p10"
 
@@ -30,8 +31,7 @@ def fresh(tmp_path: Path, name: str = "p", setup=None) -> Driver:
     d = Driver(root, Plan(change=CHANGE))
     if setup is not None:
         setup(d)  # the product as the human has it before the Change is opened (3.4 П4: the base is `new`'s)
-    code, out = d.cli("new", root, CHANGE, "--intent", "feature")
-    assert code == 0, out
+    open_change(root, CHANGE)
     d.commit("new")
     return d
 

@@ -16,6 +16,7 @@ import yaml
 from tests.fixtures.evidence_kit import maven_turn, write  # noqa: F401 - a fixture
 from tests.fixtures.lifecycle_driver import Plan, Task, git
 from tests.fixtures.maven_kit import MAVEN_TESTS, MavenDriver, maven_product, needs_maven
+from tests.fixtures.lifecycle_driver import archived as archived_change
 
 pytestmark = [pytest.mark.maven, needs_maven]
 
@@ -30,7 +31,7 @@ def _plan(change: str, tasks: list[Task]) -> Plan:
 
 
 def _archived(root: Path, change: str) -> Path:
-    return next((root / "docs" / "archive" / "changes").glob(f"*-{change}"))
+    return archived_change(root, change)
 
 
 def _evidence(change_dir: Path, phase: str, task: str) -> dict:

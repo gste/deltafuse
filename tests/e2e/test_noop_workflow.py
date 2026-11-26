@@ -61,7 +61,7 @@ def test_noop_not_reproduced_lifecycle(tmp_path: Path, repo_root: Path):
 
     # 3.4 П9 (decision 1): the close archives the package; it is valid there.
     assert not builder.change_dir.exists()
-    [dest] = (tmp_path / "docs" / "archive" / "changes").glob(f"*-{builder.change_id}")
+    [dest] = (tmp_path / "docs" / "archive" / "changes").glob(f"{builder.change_id}")
     assert validate_change_package(dest) == []
 
 

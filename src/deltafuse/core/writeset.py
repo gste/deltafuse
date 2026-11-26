@@ -179,7 +179,7 @@ def overlaps(product_root: Path | str, change_dir: Path | str, write_set: dict[s
     mine = [p for p in write_set.get("paths") or [] if isinstance(p, str)]
     own = Path(change_dir).resolve()
     out: dict[str, list[str]] = {}
-    for cid, other in sorted(change_dirs(product_root, archived=False).items()):
+    for cid, other in sorted(change_dirs(product_root, archived=False)):
         if Path(other).resolve() == own:
             continue
         theirs = [p for p in standing_of(other).get("paths") or [] if isinstance(p, str)]

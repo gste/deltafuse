@@ -13,6 +13,7 @@ from deltafuse.core import gates
 from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
     CHANGE, ORACLE, TASK_FIELDS, cli, commit, git, product_at, put, rmtree, walk, write,
 )
+from tests.fixtures.ids import open_change
 
 def _answer(change, rid: str):
     gate = rid.split(".", 1)[0]
@@ -111,7 +112,7 @@ def test_phases_are_judged_without_git(product_at):
 def test_a_new_changes_own_directory_holds_only_what_intake_writes(product_at):
     """FW-11: `*` in a Change glob is one segment - deep files of a Change are no Intake writes."""
     root, _ = product_at("converged")
-    cli("new", root, "CHG-702-second", "--title", "Second")
+    open_change(root, "CHG-702-second", title="Second")
     change = root / "docs" / "changes" / "CHG-702-second"
     put(root, f"docs/changes/CHG-702-second/deep/nested/request.md", "nested\n")
     put(root, f"docs/changes/CHG-702-second/deep/change.yaml", "id: CHG-999\n")

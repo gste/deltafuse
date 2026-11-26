@@ -105,13 +105,13 @@ def test_the_bench_reads_a_done_refusal_by_its_owner():
 # --- the lifecycle driven by `next` and `done` (section 7) -------------------------------------
 
 from tests.fixtures.lifecycle_driver import CONTENT, LIFECYCLE, Driver, Plan, Task, product  # noqa: E402
+from tests.fixtures.lifecycle_driver import archived as archived_change
 
 GATE_ORDER = ("intake", "analyzed", "specified", "decomposed", "declared", "implemented", "converged")
 
 
 def _archived(root: Path, change: str) -> Path:
-    [found] = (root / "docs" / "archive" / "changes").glob(f"*-{change}")
-    return found
+    return archived_change(root, change)
 
 
 def _gates(change_dir: Path) -> list[dict]:
@@ -124,7 +124,7 @@ def _ends_archived(driver: Driver, final: dict, *, converged: bool = True) -> Pa
     assert final["halt"]["kind"] == "done" and final["change"] is None, final
     assert driver.next()[0] == 0
     assert not driver.change.exists()
-    archived = _archived(driver.root, driver.plan.change)
+    archived = _archived(driver.root, driver.change_id)
     kinds = {argv[0] for argv in driver.commands}
     assert kinds <= set(LIFECYCLE) | set(CONTENT), kinds
     assert all(argv[0] != "decide" or "--json" not in argv for argv in driver.commands)
@@ -145,7 +145,7 @@ def test_a_feature_goes_from_intake_to_the_archive_in_nine_dones(tmp_path: Path)
     assert driver.done_calls == 9 and driver.done_exits == [0] * 9, driver.done_exits
     assert [a["gate"] for a in _gates(archived)] == list(GATE_ORDER)
     decides = [argv for argv in driver.commands if argv[0] == "decide"]
-    assert decides == [["decide", f"docs/changes/CHG-960", "--spec", "--status", "accepted"]]
+    assert decides == [["decide", f"docs/changes/{driver.change_id}", "--spec", "--status", "accepted"]]
 
 
 def test_a_bugfix_on_an_unchanged_specification_passes_specify_without_the_human(tmp_path: Path):
@@ -237,7 +237,7 @@ def test_a_new_change_is_at_intake_e1_e5(tmp_path: Path):
     """E5: Intake is named for a new Change; E1: nothing records `analyzed` before Intake closes."""
     root = product(tmp_path / "p")
     driver = Driver(root, Plan("CHG-966"))
-    assert driver.cli("new", root, "CHG-966")[0] == 0
+    driver.open()
     code, data = driver.next()
     assert (code, data["gate"], data["requirement"]["id"]) == (0, "intake", "intake.request")
     code, data = driver.done()  # nothing to record yet: work ahead, exit 0

@@ -10,18 +10,19 @@ import pytest
 from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
     CHANGE, cli, commit, leash, product_at, put, walk, write,
 )
+from tests.fixtures.ids import open_change
 
 NEW = "docs/changes/CHG-702-second"
 
 
 def _old(root):
     """The converged CHG-701: `done` closed it to the archive (3.4 П9) - (its directory, relative)."""
-    [old] = (root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")
+    [old] = (root / "docs" / "archive" / "changes").glob(f"{CHANGE}")
     return old, old.relative_to(root).as_posix()
 
 
 def _second_change(root):
-    cli("new", root, "CHG-702-second", "--title", "Second")
+    open_change(root, "CHG-702-second", title="Second")
     commit(root, "second change")
 
 

@@ -16,13 +16,13 @@ import yaml
 
 from deltafuse.core import receipts
 from tests.fixtures.lifecycle_driver import Driver, Plan, Task, git, product
+from tests.fixtures.lifecycle_driver import archived as archived_change
 
 WRITE_ACT = ["artifact", "fields", "id", "operation"]
 
 
 def _archive(root: Path, change: str) -> Path:
-    [archived] = (root / "docs" / "archive" / "changes").glob(f"*-{change}")
-    return archived
+    return archived_change(root, change)
 
 
 def _model_holds(root: Path, archived: Path) -> list[dict]:

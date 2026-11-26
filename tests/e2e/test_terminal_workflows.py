@@ -21,7 +21,7 @@ def test_rejected_change_lifecycle_and_archival(tmp_path: Path, repo_root: Path)
     # 3.4 П9 (decision 1): the close archives the Change; the package is valid there without
     # decomposed tasks.
     assert not builder.change_dir.exists()
-    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-301")
+    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob("CHG-301")
     assert validate_change_package(archived_path) == []
 
 
@@ -34,5 +34,5 @@ def test_duplicate_change_lifecycle_and_archival(tmp_path: Path, repo_root: Path
     apply_decision(builder.change_dir, status="duplicate", close=True, note="Duplicate of CHG-301")
 
     assert not builder.change_dir.exists()
-    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-302")
+    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob("CHG-302")
     assert validate_change_package(archived_path) == []

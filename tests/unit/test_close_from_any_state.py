@@ -37,7 +37,7 @@ def _queue(root: Path) -> tuple[list, list]:
 
 def _archived(root: Path, cid: str) -> Path:
     """Closing moves the Change to the archive (3.4 П9, decision 1)."""
-    found = list((root / "docs" / "archive" / "changes").glob(f"*-{cid}"))
+    found = list((root / "docs" / "archive" / "changes").glob(f"{cid}"))
     assert len(found) == 1, found
     return found[0]
 

@@ -31,6 +31,8 @@ import yaml
 
 from deltafuse.core import gates, receipts
 from tests.fixtures.lifecycle_driver import Driver, Plan, Task, git, product
+from tests.fixtures.ids import open_change
+from tests.fixtures.lifecycle_driver import archived as archived_change
 
 CHANGE = "CHG-001"
 REL = f"docs/changes/{CHANGE}"
@@ -113,7 +115,7 @@ def walk(walker: Walker, limit: int = 60) -> dict[str, Any] | None:
 def journal(walker: Walker) -> list[dict[str, Any]]:
     change = walker.change
     if not change.is_dir():
-        found = list((walker.root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}"))
+        found = list((walker.root / "docs" / "archive" / "changes").glob(walker.change_id))
         change = found[0] if found else change
     return receipts.records(change) if change.is_dir() else []
 
@@ -206,7 +208,7 @@ def test_an_accepted_decision_keeps_the_answer(tmp_path: Path):
     """A-2: `--note` was refused with `--decision`, and the frontmatter kept only the status."""
     root = product(tmp_path / "a2")
     walker = Walker(root, Plan(CHANGE))
-    walker.cli("new", root, CHANGE)
+    open_change(root, CHANGE)
     dec = root / "docs" / "decisions" / "DEC-0001.md"
     dec.parent.mkdir(parents=True, exist_ok=True)
     dec.write_text(f"---\nid: DEC-0001\ntitle: 'Fee: 500 or 1000?'\nstatus: proposed\nchange: {CHANGE}\n---\n\n"
@@ -467,7 +469,7 @@ def test_coverage_names_each_section_of_the_difference_with_its_tasks_and_tests(
     walker = Walker(product(tmp_path / "sections"), Plan(CHANGE, answers={"spec": [f"accept-spec:{CHANGE}"]}))
     final = walk(walker)
     assert final is not None and final["halt"]["kind"] == "done", final
-    [archive] = (walker.root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")
+    archive = archived_change(walker.root, CHANGE)
     coverage = yaml.safe_load((archive / "coverage.yaml").read_text(encoding="utf-8"))
     section = coverage["sections"]["docs/spec/core.md#REQ-02"]
     assert section["tasks"] == ["TASK-001"] and section["tests"], coverage["sections"]

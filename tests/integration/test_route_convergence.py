@@ -44,7 +44,7 @@ def test_route_reaches_archive_with_passing_converged_gate(
 
     data, code = done(builder.change_dir)
     assert code == 0 and data["recorded"][0].startswith("archive "), data
-    [dest] = (tmp_path / "docs" / "archive" / "changes").glob(f"*-{change_id}")
+    [dest] = (tmp_path / "docs" / "archive" / "changes").glob(f"{change_id}")
     assert not builder.change_dir.exists()
     assert ((fold(dest).archived or {}).get("act") or {}).get("reason") == "converged"
 
@@ -75,7 +75,7 @@ def test_human_rejected_archives_without_converged_gate(tmp_path: Path, repo_roo
     # 3.4 П9 (decision 1): the human's close archives the Change in one act - no converged gate,
     # the verdict and the archive record in its journal.
     assert not builder.change_dir.exists()
-    [dest] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-941")
+    [dest] = (tmp_path / "docs" / "archive" / "changes").glob("CHG-941")
     from deltafuse.core.gates import fold
 
     state = fold(dest)

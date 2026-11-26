@@ -284,7 +284,7 @@ def accepted_elsewhere(product_root: Path | str, change_id: str | None) -> dict[
     from deltafuse.core.gates import fold
 
     out: dict[str, set[str]] = {}
-    for other, folder in receipts.change_dirs(product_root).items():
+    for other, folder in receipts.change_dirs(product_root):
         if other == change_id:
             continue
         row = fold(folder).spec_verdict()

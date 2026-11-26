@@ -22,13 +22,56 @@ from typing import Any
 
 import yaml
 
-CHANGE_ID = re.compile(r"^CHG-[0-9]{3,}(-[a-z0-9-]+)?$")
 CHANGE_ID_PATTERN = r"^CHG-[0-9]{3,}(-[a-z0-9-]+)?$"
+CHANGE_ID = re.compile(CHANGE_ID_PATTERN)
 CLAIM_ID_PATTERN = r"^CR-[0-9]{3,}$"
 CLAIM_KINDS = ("observation", "expectation", "constraint", "hypothesis")
 SCHEMA_BASE = "https://deltafuse.dev/schemas/v3"
 NESTED = ("Change-nested artifact (V3-FIX-013): it inherits the schema_version of its parent Change artifact and is "
           "validated fail-closed through the Change contract; it carries no schema_version of its own.")
+
+
+# --- the Change's id: the Core gives it (3.4 П6, section 4) -------------------------------------------
+
+# Cyrillic to Latin by GOST 7.79-2000 system B, without its apostrophes (they would split a word).
+_TRANSLIT = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "zh", "з": "z", "и": "i",
+    "й": "j", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t",
+    "у": "u", "ф": "f", "х": "x", "ц": "cz", "ч": "ch", "ш": "sh", "щ": "shh", "ъ": "", "ы": "y", "ь": "",
+    "э": "e", "ю": "yu", "я": "ya", "і": "i", "ї": "yi", "є": "ye", "ґ": "g",
+}
+ID_WORDS, ID_WORDS_MAX = 4, 32
+
+
+def id_words(title: str) -> str:
+    """The words of a Change id from its title: lower case, Cyrillic transliterated, every run of anything but
+    `[a-z0-9]` one hyphen; the first four words, at most 32 characters; `change` when none is left."""
+    text = "".join(_TRANSLIT.get(ch, ch) for ch in str(title or "").lower())
+    words = [w for w in re.split(r"[^a-z0-9]+", text) if w]
+    out: list[str] = []
+    for word in words[:ID_WORDS]:
+        if len("-".join([*out, word])) > ID_WORDS_MAX:
+            break
+        out.append(word)
+    if not out and words:
+        out = [words[0][:ID_WORDS_MAX]]
+    return "-".join(out) or "change"
+
+
+def new_change_id(title: str, taken: set[str] | frozenset[str] = frozenset(), *, today: str | None = None) -> str:
+    """`CHG-<yyyymmdd>-<words>-<4 hex>` (owner's decision 2): the UTC date, the title's words, four random hex
+    digits; drawn again while the id is *taken* in the tree. Two branches meet the same id one time in 65 536
+    for two Changes of one day and one title - a git conflict on its directory, and `check`'s finding."""
+    import secrets
+    from datetime import datetime, timezone
+
+    day = today or datetime.now(timezone.utc).strftime("%Y%m%d")
+    words = id_words(title)
+    while True:
+        change_id = f"CHG-{day}-{words}-{secrets.token_hex(2)}"
+        if change_id not in taken:
+            assert CHANGE_ID.match(change_id), change_id
+            return change_id
 
 
 # --- types -----------------------------------------------------------------------------------------

@@ -270,11 +270,11 @@ def payload(product_root: Path, sel: Selection | None, others: list[Selection], 
                 **base, "change": None, "path": None, "gate": None, "step": "intake", "skill": "intake",
                 "skill_path": skill_file(product_root, "intake"),
                 "requirement": None,
-                "instruction": "An intake source in docs/intake/ waits for a Change: open one for it "
-                "(`deltafuse new <product-root> CHG-NNN --intent <intent>`) and normalize its request",
+                "instruction": "An intake source in docs/intake/ waits for a Change: open one for it (`deltafuse new "
+                "<product-root> --title \"<title>\" --intent <intent>`; the Core gives its id) and normalize its request",
                 "errors": [], "read": envelope_read_globs(item, product_root),
                 "write": envelope_write_globs(item, product_root),
-                "do": ["deltafuse new <product-root> <CHG-NNN> --intent <intent>"],
+                "do": ['deltafuse new <product-root> --title "<title>" --intent <intent>'],
                 "halt": None, "waiting": [_waiting_row(s) for s in others], "intake_pending": True,
                 "warnings": product_warnings(product_root),
             }

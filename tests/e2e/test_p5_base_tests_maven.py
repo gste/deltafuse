@@ -15,6 +15,7 @@ import yaml
 from tests.fixtures.evidence_kit import maven_turn, write  # noqa: F401 - a fixture
 from tests.fixtures.lifecycle_driver import Plan, Task
 from tests.fixtures.maven_kit import MavenDriver, maven_product, needs_maven
+from tests.fixtures.lifecycle_driver import archived as archived_change
 
 CHANGE = "CHG-985"
 
@@ -51,7 +52,7 @@ def test_a_changed_jvm_test_of_the_base_is_refused_and_a_new_test_file_is_accept
     driver = MavenDriver(root, Plan(CHANGE, answers={"spec": [f"accept-spec:{CHANGE}"]}))
     final = driver.run()
     assert final["halt"]["kind"] == "done", final
-    [archive] = (root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")
+    archive = archived_change(root, CHANGE)
     baseline = next(yaml.safe_load(p.read_text(encoding="utf-8")) for p in (archive / "evidence" / "suite").glob("*.yaml")
                     if yaml.safe_load(p.read_text(encoding="utf-8")).get("role") == "baseline")
     frozen = {f["path"]: f["form"] for f in baseline["frozen"]["files"]}

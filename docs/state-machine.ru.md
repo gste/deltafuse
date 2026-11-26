@@ -169,7 +169,7 @@ Intake, Decompose и каждый срез Specify - открытые шаги: 
 
 ## Закрытие
 
-После записи `converged` команда `done` закрывает Change: запись `archive` ложится в журнал, затем каталог переименовывается в `docs/archive/changes/<date>-<id>/`, источники intake переносятся в `docs/archive/intake/`. Прерванный перенос оставляет запись; `next` называет Change, `done` доводит перенос. Change, который не сойдётся, закрывает человек: `deltafuse decide <change-dir> --close --status <status> --note "<почему>"` (`rejected`, `superseded` до `converged`; `duplicate` до `specified`; `not-reproduced` с доказательством).
+После записи `converged` команда `done` закрывает Change: запись `archive` ложится в журнал, затем каталог переименовывается в `docs/archive/changes/<id>/` (архив прежнего ядра сохраняет имя `<date>-<id>`; номер читается из change.yaml), источники intake переносятся в `docs/archive/intake/`. Прерванный перенос оставляет запись; `next` называет Change, `done` доводит перенос. Change, который не сойдётся, закрывает человек: `deltafuse decide <change-dir> --close --status <status> --note "<почему>"` (`rejected`, `superseded` до `converged`; `duplicate` до `specified`; `not-reproduced` с доказательством).
 
 ---
 

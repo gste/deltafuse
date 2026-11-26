@@ -151,7 +151,7 @@ A task's state is computed, never set: `cancelled` (the human's standing verdict
 
 ## Closing
 
-After `converged` is recorded, `done` closes the Change: the `archive` record goes into its journal, then the directory is renamed to `docs/archive/changes/<date>-<id>/` and its intake sources move to `docs/archive/intake/`. An interrupted rename leaves the record; `next` names the Change and `done` finishes the move. The human closes a Change that will not converge with `deltafuse decide <change-dir> --close --status <status> --note "<why>"` (`rejected`, `superseded` before `converged`; `duplicate` before `specified`; `not-reproduced` with its proof).
+After `converged` is recorded, `done` closes the Change: the `archive` record goes into its journal, then the directory is renamed to `docs/archive/changes/<id>/` (an archive of an earlier Core keeps its `<date>-<id>` name; the id is read from change.yaml) and its intake sources move to `docs/archive/intake/`. An interrupted rename leaves the record; `next` names the Change and `done` finishes the move. The human closes a Change that will not converge with `deltafuse decide <change-dir> --close --status <status> --note "<why>"` (`rejected`, `superseded` before `converged`; `duplicate` before `specified`; `not-reproduced` with its proof).
 
 ---
 

@@ -141,11 +141,11 @@ def test_intent_is_set_when_the_change_is_opened_and_no_gate_records_it(
     """3.4 П9 (decision 6): `new --intent`; `state --intent` is gone. 3.4 П4: it is a label for people - the
     intake gate no longer copies it, and the board's card shows it."""
     install(target_dir=tmp_path, framework_root=repo_root)
-    assert main(["new", str(tmp_path), "CHG-704", "--title", "Bug", "--intent", "bugfix"]) == 0
-    change = tmp_path / "docs" / "changes" / "CHG-704"
+    assert main(["new", str(tmp_path), "--title", "Bug", "--intent", "bugfix", "--json"]) == 0
+    change = Path(json.loads(capsys.readouterr().out)["path"])
     assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["intent"] == "bugfix"
     with pytest.raises(SystemExit):
-        main(["new", str(tmp_path), "CHG-705", "--intent", "sideways"])
+        main(["new", str(tmp_path), "--title", "Sideways", "--intent", "sideways"])
     capsys.readouterr()
 
     from deltafuse.core.writer import write_artifact
@@ -160,5 +160,5 @@ def test_intent_is_set_when_the_change_is_opened_and_no_gate_records_it(
     assert "docs/spec/_capabilities.yaml" in load(change, record["tree"]["spec"])
     from deltafuse.core.board import build_board_snapshot
 
-    card = next(c for c in build_board_snapshot(tmp_path)["changes"] if c["id"] == "CHG-704")
+    card = next(c for c in build_board_snapshot(tmp_path)["changes"] if c["id"] == change.name)
     assert card["intent"] == "bugfix"

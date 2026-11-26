@@ -58,6 +58,6 @@ def test_golden_lifecycle_flow(tmp_path: Path, repo_root: Path):
 
     data, code = done(builder.change_dir)
     assert code == 0 and data["recorded"][0].startswith("archive ")
-    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob(f"*-{builder.change_id}")
+    [archived_path] = (tmp_path / "docs" / "archive" / "changes").glob(f"{builder.change_id}")
     assert not builder.change_dir.exists()
     assert fold(archived_path).archived["act"]["reason"] == "converged"

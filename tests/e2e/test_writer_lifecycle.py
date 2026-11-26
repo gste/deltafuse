@@ -19,6 +19,7 @@ from deltafuse.cli import main
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import next_payload
 from tests.fixtures.git import git
+from tests.fixtures.ids import open_change
 
 CHANGE = "CHG-701-writer-walk"
 
@@ -79,7 +80,7 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     change = root / "docs" / "changes" / CHANGE
 
     # Intake: the Core scaffolds, the Worker writes the request's prose.
-    _cli(capsys, "new", str(root), CHANGE, "--title", "Writer walk")
+    open_change(root, CHANGE, title="Writer walk")
     from deltafuse.core.writer import write_artifact
 
     write_artifact(change, "request", fields={"claims": [
@@ -152,7 +153,7 @@ def test_the_writer_path_reaches_converged_with_a_clean_leash(tmp_path: Path, re
     assert _selected(root)["skill"] == "verify"
     _cli(capsys, "done", str(change))  # the converged gate, then the archive (3.4 П9)
     assert not change.exists()
-    [archived] = (root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}")
+    [archived] = (root / "docs" / "archive" / "changes").glob(f"{CHANGE}")
     from deltafuse.core.receipts import records
 
     [converged] = [r for r in records(archived) if r["kind"] == "gate" and r["act"]["gate"] == "converged"]

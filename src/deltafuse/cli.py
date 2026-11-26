@@ -378,9 +378,11 @@ def _main(argv: list[str] | None = None) -> int:
     # new command (DF3-005 / C-03): deterministic Change scaffolding
     new_parser = subparsers.add_parser("new", help="Scaffold a minimal Change package (does not close Intake)")
     new_parser.add_argument("product_path", nargs="?", default=".", help="Product root (default: current dir)")
-    new_parser.add_argument("change_id", help="Change id like CHG-101 or CHG-101-auth")
+    # 3.4 П6: the Core gives the id (CHG-<yyyymmdd>-<words of the title>-<4 hex>); a positional id is an error.
+    new_parser.add_argument("change_id", nargs="?", default=None, help=argparse.SUPPRESS)
     new_parser.add_argument("--route", default="code", choices=["code", "docs", "ops"], help="Change route")
-    new_parser.add_argument("--title", default="", help="Short Change title")
+    new_parser.add_argument("--title", default=None,
+                            help="Short Change title (required); the Core makes the Change id from its words")
     new_parser.add_argument(
         "--intent", default="feature",
         choices=["feature", "bugfix", "refactor", "maintenance", "documentation", "unknown"],
@@ -593,23 +595,26 @@ def _main(argv: list[str] | None = None) -> int:
     elif args.command == "new":
         from deltafuse.core.scaffold import ScaffoldError, scaffold_change
 
+        if args.change_id is not None or not (args.title or "").strip():
+            given = f"new takes no Change id ({args.change_id!r}): the Core gives it" if args.change_id is not None                 else "new needs --title"
+            new_parser.error(f'{given} - deltafuse new <product-root> --title "<title>" --intent <intent>')
         # FW-10: a Change is not opened under a Core the product does not pin.
-        refused = _pin_refusal(Path(args.product_path), "new", change=args.change_id)
+        refused = _pin_refusal(Path(args.product_path), "new")
         if refused is not None:
             return refused
         try:
-            change_dir = scaffold_change(
-                Path(args.product_path), args.change_id, route=args.route, title=args.title, intent=args.intent
-            )
+            change_dir = scaffold_change(Path(args.product_path), route=args.route, title=args.title,
+                                         intent=args.intent)
         except ScaffoldError as se:
             print(f"new failed: {se}", file=sys.stderr)
             return 1
-        payload = {"ok": True, "change": args.change_id, "path": str(change_dir), "route": args.route,
+        change_id = change_dir.name
+        payload = {"ok": True, "change": change_id, "path": str(change_dir), "route": args.route,
                    "intent": args.intent}
         if args.json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
-            print(f"new: scaffolded {args.change_id} at {change_dir} (Intake stays open)")
+            print(f"new: {change_id} at {change_dir} (Intake stays open)")
         return 0
 
     elif args.command == "validate-layout":

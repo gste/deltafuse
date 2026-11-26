@@ -145,7 +145,7 @@ def test_change_reaches_converged_through_core_commands_only(tmp_path: Path, rep
     # 3.4 П9 (decision 1): recording `converged` closes the Change to the archive.
     # 3.4 П5: Verify's `done` (the bit `converged.done`), the gate, the archive
     assert recorded[:2] == ["done verify", "gate converged"] and recorded[2].startswith("archive ")
-    [archived] = (tmp_path / "docs" / "archive" / "changes").glob("*-CHG-990")
+    [archived] = (tmp_path / "docs" / "archive" / "changes").glob("CHG-990")
     assert gates.fold(archived).chain_errors == [] and gates.fold(archived).archived is not None
     remaining = _answer(tmp_path)
     assert remaining["change"] is None and remaining["halt"]["kind"] == "done"

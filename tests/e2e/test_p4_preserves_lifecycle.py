@@ -19,12 +19,13 @@ from deltafuse.core.receipts import records
 from tests.fixtures.evidence_kit import maven_turn  # noqa: F401 - a fixture
 from tests.fixtures.lifecycle_driver import Driver, Plan, Task, product
 from tests.fixtures.maven_kit import MavenDriver, maven_product, needs_maven
+from tests.fixtures.lifecycle_driver import archived as archived_change
 
 GUARD = "from pathlib import Path\n\n\ndef test_x_is_one():\n    assert 'X = 1' in Path('src/calc.py').read_text()\n"
 
 
 def _archived(root: Path, change: str) -> Path:
-    return next((root / "docs" / "archive" / "changes").glob(f"*-{change}"))
+    return archived_change(root, change)
 
 
 def _suites(change_dir: Path) -> list[dict[str, Any]]:

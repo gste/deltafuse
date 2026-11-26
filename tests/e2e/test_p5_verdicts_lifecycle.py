@@ -21,7 +21,7 @@ CHANGE = "CHG-990"
 
 
 def _archived(walker: Walker) -> Path:
-    [archive] = (walker.root / "docs" / "archive" / "changes").glob(f"*-{walker.plan.change}")
+    [archive] = (walker.root / "docs" / "archive" / "changes").glob(walker.change_id)
     return archive
 
 
@@ -104,7 +104,7 @@ def test_a_decision_answered_with_its_answer_reaches_the_worker(tmp_path: Path):
     def propose(w: Walker, data: dict[str, Any]) -> Any:
         dec = w.root / "docs" / "decisions" / "DEC-0001.md"
         dec.parent.mkdir(parents=True, exist_ok=True)
-        dec.write_text(f"---\nid: DEC-0001\ntitle: 'Fee: 500 or 1000?'\nstatus: proposed\nchange: {CHANGE}\n---\n\n"
+        dec.write_text(f"---\nid: DEC-0001\ntitle: 'Fee: 500 or 1000?'\nstatus: proposed\nchange: {w.change_id}\n---\n\n"
                        "# Fee\n", encoding="utf-8")
         git(w.root, "add", "-A")
         git(w.root, "commit", "-q", "--no-verify", "-m", "a Decision")

@@ -18,6 +18,7 @@ import yaml
 from tests.fixtures.leash_walk import (  # noqa: F401 - fixtures
     CHANGE, ORACLE, cli, commit, git, leash, product_at, put, set_workflow, walk,
 )
+from tests.fixtures.ids import open_change
 
 SECOND = "CHG-702-second"
 
@@ -34,7 +35,7 @@ def _clean(root) -> None:
 
 def _open_second(root, intent: str | None):
     change = root / "docs" / "changes" / SECOND
-    cli("new", root, SECOND, "--title", "Second", *(["--intent", intent] if intent else []))
+    open_change(root, SECOND, title="Second", **({"intent": intent} if intent else {}))
     from deltafuse.core.writer import write_artifact
 
     write_artifact(change, "request", fields={"claims": [{"kind": "observation", "text": "The banner is wrong."}]},
@@ -66,7 +67,7 @@ def test_closing_a_change_from_any_status_passes_the_hook(product_at, stage):
     assert code == 0, out
     # 3.4 П9 (decision 1): the close moves the Change to the archive in the same act.
     assert not change.exists()
-    archived = next((root / "docs" / "archive" / "changes").glob(f"*-{CHANGE}"))
+    archived = next((root / "docs" / "archive" / "changes").glob(f"{CHANGE}"))
     from deltafuse.core.gates import fold
 
     assert ((fold(archived).closed or {}).get("act") or {}).get("reason") == "rejected"
@@ -173,7 +174,7 @@ def test_the_base_is_the_specification_as_head_commits_it(product_at):
     assert "docs/spec/core.md#REQ-04" in (difference(change, root) or {})
     commit(root, "the human's requirement, committed")
     third = root / "docs" / "changes" / "CHG-703-third"
-    cli("new", root, "CHG-703-third", "--title", "Third")
+    open_change(root, "CHG-703-third", title="Third")
     assert "docs/spec/core.md#REQ-04" not in (difference(third, root) or {})
 
 

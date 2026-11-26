@@ -6,7 +6,7 @@ DeltaFuse устанавливается как versioned external framework. Pr
 
 ## Install
 
-> **DF3-005**: two supported channels — nested source checkout (`vendor/deltafuse`) or a wheel. The wheel ships the immutable runtime asset bundle (schemas, templates, skills) and needs no source checkout. Scaffold new Changes with `deltafuse new <change-id> --route code|docs|ops` — it never closes Intake. Upgrades fail closed while active Changes exist; evidence stamps are never re-signed.
+> **DF3-005**: two supported channels — nested source checkout (`vendor/deltafuse`) or a wheel. The wheel ships the immutable runtime asset bundle (schemas, templates, skills) and needs no source checkout. Scaffold new Changes with `deltafuse new --title "<title>" --route code|docs|ops` (the Core gives the id) — it never closes Intake. Upgrades fail closed while active Changes exist; evidence stamps are never re-signed.
 
 Из доверенного DeltaFuse checkout или package:
 

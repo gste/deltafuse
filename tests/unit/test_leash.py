@@ -221,16 +221,16 @@ def test_leash_intake_allows_change_request(tmp_path: Path, repo_root: Path, cap
     """3.4 П2: a Change's own directory is in its write set from the start."""
     install(target_dir=tmp_path, framework_root=repo_root)
     (tmp_path / "docs" / "intake" / "note.md").write_text("# want\n", encoding="utf-8")
-    assert main(["new", str(tmp_path), "CHG-001-example", "--title", "Example"]) == 0
-    capsys.readouterr()
+    assert main(["new", str(tmp_path), "--title", "Example", "--json"]) == 0
+    change = json.loads(capsys.readouterr().out)["change"]
     ret, data = _leash_json(
         tmp_path,
         capsys,
-        files=["docs/changes/CHG-001-example/request.md"],
+        files=[f"docs/changes/{change}/request.md"],
     )
     assert ret == 0
     assert data["ok"] is True
-    assert data["changes"] == ["CHG-001-example"]
+    assert data["changes"] == [change]
 
 
 def test_leash_advisory_same_violations_exit_zero(tmp_path: Path, repo_root: Path, capsys):

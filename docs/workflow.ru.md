@@ -42,7 +42,7 @@ Intake
 - **Reads**: только сообщение пользователя, явно переданные файлы из `docs/intake/**` и правила санитизации.
 - **Must NOT Read**: `docs/spec/**`, `docs/decisions/**`, задачи, тесты, исходный код продукта.
 - **Writes**:
-  - `change.yaml` и пустой `request.md` пишет `deltafuse new <product-root> <change-id> --intent <intent>` (без статуса: гейт `intake` записывает `done`);
+  - `change.yaml` и пустой `request.md` пишет `deltafuse new <product-root> --title "<заголовок>" --intent <intent>`; номер даёт ядро: `CHG-<yyyymmdd>-<слова заголовка>-<4 hex>`, не занятый другим Change в дереве (без статуса: гейт `intake` записывает `done`);
   - запрос пишется через Artifact Writer (`artifact write --kind request`): `claims` - каждое существенное утверждение источников, `{kind, text}`, `sources` - файлы из `docs/intake/`, и тело-проза (контекст, Provenance). Ядро нумерует claims `CR-001`, `CR-002`, … по порядку и пишет их во frontmatter `request.md`; claims из прозы регулярным выражением не извлекаются (3.4 П10).
 
 ### Правила
@@ -271,7 +271,7 @@ Verify ничего не пишет, и прозу Worker не читает ни
 1. Статусов задач нет: задачу отменяет вердикт человека, `superseded` её делает Red already-green; фальшивого `implemented` нет. Claim, все задачи которого `superseded`, сходится на их Red: у каждой такой задачи есть `already-green` Red (`requirement_delta: none`), его тесты прошли на неизменённом продукте, и прогон всего набора обязан пройти их снова — Green такому claim не нужен. `superseded` без такого Red claim не покрывает; claim, все задачи которого отменены, по-прежнему без задачи.
 2. В журнал Change пишется запись `archive` (назначение, причина, переносимые источники intake).
 3. При необходимости обновляется `CHANGELOG.md`.
-4. Вся директория изменения целиком перемещается в `docs/archive/changes/<date>-<change-id>/` одним переименованием: если её нельзя переместить (она занята), запись остаётся, и перенос доводит `deltafuse done`. Источники intake, названные в `source.intake_refs`, переезжают из `docs/intake/` в `docs/archive/intake/` — не поверх существующей записи и не пока на них ссылается другой активный Change.
+4. Вся директория изменения целиком перемещается в `docs/archive/changes/<change-id>/` одним переименованием: если её нельзя переместить (она занята), запись остаётся, и перенос доводит `deltafuse done`. Источники intake, названные в `source.intake_refs`, переезжают из `docs/intake/` в `docs/archive/intake/` — не поверх существующей записи и не пока на них ссылается другой активный Change.
 5. Архив исключается из активного контекста агентов и разработчиков.
 
 ---

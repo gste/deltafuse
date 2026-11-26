@@ -30,7 +30,7 @@ def _closed_as(root: Path, change_id: str) -> str | None:
     closing moves it to docs/archive/changes/); None while it is open."""
     from deltafuse.core.gates import fold
 
-    found = list((root / "docs" / "archive" / "changes").glob(f"*-{change_id}"))
+    found = list((root / "docs" / "archive" / "changes").glob(f"{change_id}"))
     if not found:
         return None
     state = fold(found[0])

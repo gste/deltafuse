@@ -21,6 +21,7 @@ import yaml
 from deltafuse.core import receipts
 from deltafuse.core.installer import install
 from tests.fixtures.leash_walk import REPO_ROOT, cli, commit, env, git, leash, put, set_workflow, write
+from tests.fixtures.ids import open_change
 
 # The human's test templates: the Core runs the tests itself (3.4 П3).
 TESTS = {"kind": "pytest", "suite": f"{Path(sys.executable).as_posix()} -m pytest tests -q",
@@ -56,7 +57,7 @@ def _hooked(root: Path, label: str) -> None:
 
 def _new(root: Path, change_id: str, part: str) -> Path:
     change = root / "docs" / "changes" / change_id
-    cli("new", root, change_id, "--title", f"Part {part}")
+    open_change(root, change_id, title=f"Part {part}")
     from deltafuse.core.writer import write_artifact
 
     write_artifact(change, "request", fields={"claims": [{"kind": "expectation", "text": f"The system offers {part}."}]},
@@ -106,7 +107,7 @@ def _to_archive(root: Path, change: Path, part: str, *, label=None) -> Path:
     cli("done", change)  # the implemented gate: the Core runs the whole suite in it
     step("implemented")
     cli("done", change)  # the converged gate: the Change goes to the archive (3.4 П9)
-    return next((root / "docs" / "archive" / "changes").glob(f"*-{change.name}"))
+    return next((root / "docs" / "archive" / "changes").glob(f"{change.name}"))
 
 
 def _decision(root: Path, number: str) -> None:
@@ -116,7 +117,7 @@ def _decision(root: Path, number: str) -> None:
 
 
 def _archived(root: Path) -> dict[str, Path]:
-    return receipts.change_dirs(root)
+    return dict(receipts.change_dirs(root))
 
 
 def _chains_intact(root: Path) -> None:
