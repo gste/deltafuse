@@ -656,9 +656,9 @@ def _case(case: Any) -> dict[str, Any]:
 
 RECORD_DIR = ".deltafuse/tmp/check"
 INTAKE_PREFIX = "docs/intake/check-"
-# What the key of the tree leaves out: what `check` itself writes, the product's mutation lock (held while `done`
-# closes a Change and writes the record), and the bench's command journal.
-_UNKEYED = (f":(exclude){INTAKE_PREFIX}*", ":(exclude).deltafuse/locks", ":(exclude).deltafuse/bench-journal.jsonl")
+# What the key of the tree leaves out: what `check` itself writes. The clone's own state - the mutation lock (held
+# while `done` closes a Change and writes the record), the bench's journal - is in the ignored `.deltafuse/tmp/`.
+_UNKEYED = (f":(exclude){INTAKE_PREFIX}*",)
 
 
 def tree_key(product_root: Path | str) -> str | None:
@@ -688,7 +688,7 @@ def tree_key(product_root: Path | str) -> str | None:
 
         if git("add", "-A", "--", ".", *_UNKEYED) is None:
             return None
-        git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", f"{INTAKE_PREFIX}*", ".deltafuse/locks")
+        git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", f"{INTAKE_PREFIX}*")
         return git("write-tree")
 
 

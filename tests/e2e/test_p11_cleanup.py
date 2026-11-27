@@ -186,3 +186,21 @@ def test_the_writer_refuses_where_config_and_lock_disagree(tmp_path: Path):
         "body": "Start the system with a banner.\n\n## Provenance\n\nTest."}, change=change, check=False)
     assert code != 0 and f"config asks for framework version {OLDER}" in out, out
     assert not (change / "request.md").is_file() or "banner" not in (change / "request.md").read_text(encoding="utf-8")
+
+
+def test_the_clones_own_state_stays_out_of_a_commit(tmp_path: Path):
+    """The mutation lock (while a command holds it) and the bench's journal are the clone's, not the product's:
+    `git add -A` in that moment takes neither (П6's finding; owner's decision 3: `.deltafuse/tmp/`)."""
+    from deltafuse.bench.journal import JOURNAL_JSONL
+    from deltafuse.core.artifact_lock import ProductMutationLock
+
+    root = tmp_path / "p"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    install(target_dir=root, framework_root=REPO_ROOT)
+    commit(root, "baseline")
+    with ProductMutationLock(root):
+        journal = root / JOURNAL_JSONL
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        journal.write_text("{}\n", encoding="utf-8")
+        assert git(root, "status", "--porcelain", "--untracked-files=all").stdout.strip() == ""

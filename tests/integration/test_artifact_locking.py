@@ -45,7 +45,7 @@ def test_product_mutation_lock_reentry_or_sequential(tmp_path: Path):
 def test_stale_lock_recovery_dead_pid(tmp_path: Path):
     """Stale lock owned by dead PID on local machine is safely recovered."""
     root = tmp_path / "repo"
-    lock_dir = root / ".deltafuse" / "locks"
+    lock_dir = root / ".deltafuse" / "tmp" / "locks"
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock_file = lock_dir / "mutation.lock"
 
@@ -65,7 +65,7 @@ def test_stale_lock_recovery_dead_pid(tmp_path: Path):
 def test_active_pid_lock_refused(tmp_path: Path):
     """Lock owned by active PID (current process) blocks secondary non-reentrant acquisition."""
     root = tmp_path / "repo"
-    lock_dir = root / ".deltafuse" / "locks"
+    lock_dir = root / ".deltafuse" / "tmp" / "locks"
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock_file = lock_dir / "mutation.lock"
 

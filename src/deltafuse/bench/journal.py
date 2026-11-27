@@ -11,8 +11,9 @@ import yaml
 
 from deltafuse.core.fsm import find_repo_root
 
-JOURNAL_JSONL = ".deltafuse/bench-journal.jsonl"
-JOURNAL_YAML = ".deltafuse/bench-journal.yaml"
+# The clone's state, git-ignored with the rest of `.deltafuse/tmp/` (3.4 П11).
+JOURNAL_JSONL = ".deltafuse/tmp/bench-journal.jsonl"
+JOURNAL_YAML = ".deltafuse/tmp/bench-journal.yaml"
 EVENT_VERSION = 1
 MAX_ERRORS = 12
 MAX_ERROR_CHARS = 240

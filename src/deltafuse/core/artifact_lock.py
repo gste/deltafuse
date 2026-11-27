@@ -76,7 +76,9 @@ class ProductMutationLock:
     def __init__(self, product_root: Path, timeout: float = 5.0):
         self.product_root = resolve_product_root(product_root)
         self.timeout = timeout
-        self.lock_dir = self.product_root / ".deltafuse" / "locks"
+        # 3.4 П11: the clone's own state lives in `.deltafuse/tmp/` (git-ignored since B-12): a commit made while a
+        # command holds the lock does not take the lock file with it.
+        self.lock_dir = self.product_root / ".deltafuse" / "tmp" / "locks"
         self.lock_file = self.lock_dir / "mutation.lock"
         self._file_obj: Any = None
         self._acquired_mutex = False
