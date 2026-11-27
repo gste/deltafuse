@@ -58,9 +58,9 @@ def product_pin_errors(product_root: Any) -> list[str]:
     config asks for another framework than the lock holds (audit 2026-11-17, FW-10, FL-11).
 
     A Core whose identity differs from the pin was refused by `artifact write` alone; the
-    pre-commit hook and `deltafuse leash` judged the product by another Core's rules. The same
-    check as df-lifecycle's `fsm.product_pin_errors` (gates, `state`, `evidence`, `next`), kept
-    here so that the leash and the gates read one answer. A directory with no lock is not judged.
+    pre-commit hook and `deltafuse leash` judged the product by another Core's rules. The one check
+    (3.4 П11): the gates (`open.pin`, `open.legacy`), `next`, `done`, `evidence`, `new`, the Artifact
+    Writer, `validate-layout`, `check`, the hook and `deltafuse leash`. A directory with no lock is not judged.
     """
     from pathlib import Path
 

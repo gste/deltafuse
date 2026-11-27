@@ -544,11 +544,14 @@ def legacy_journals(product_root: Path | str) -> list[str]:
     return [rel for rel in LEGACY_JOURNALS if (root / rel).is_file()]
 
 
+LEGACY_REFUSAL = "this product keeps the 3.3 journals"
+
+
 def legacy_refusal(product_root: Path | str) -> str | None:
     found = legacy_journals(product_root)
     if not found:
         return None
     return (
-        f"this product keeps the 3.3 journals ({', '.join(found)}), which DeltaFuse 3.4 does not read: "
+        f"{LEGACY_REFUSAL} ({', '.join(found)}), which DeltaFuse 3.4 does not read: "
         "upgrade it with `deltafuse init <product-root> --force`"
     )

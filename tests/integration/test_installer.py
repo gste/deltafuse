@@ -213,7 +213,10 @@ def test_nested_checkout_links_adapter_skills(tmp_path: Path, repo_root: Path):
     lock = yaml.safe_load((product / ".deltafuse" / "lock.yaml").read_text(encoding="utf-8"))
     assert lock["framework"]["source"] == "vendor/deltafuse"
     from deltafuse.core.layout import validate_product_layout
-    assert validate_product_layout(product) == []
+    from deltafuse.core.lock import product_pin_errors
+    # 3.4 П11: the layout takes the one pin check's answer; the vendored copy here is a stand-in, not the running
+    # Core, so its pin is all the layout may say.
+    assert validate_product_layout(product) == product_pin_errors(product)
 
 
 def test_nested_checkout_copy_mode_stamps_skills(tmp_path: Path, repo_root: Path):

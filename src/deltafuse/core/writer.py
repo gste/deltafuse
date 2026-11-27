@@ -255,13 +255,12 @@ def write(change_dir: Path | str, kind: str, raw: Any) -> dict[str, Any]:
 
 
 def _check_pin(root: Path) -> None:
-    from deltafuse.core.artifact_registry import ArtifactRegistry, ArtifactRegistryError
-    from deltafuse.core.assets import AssetError
+    """The one pin check (3.4 П11): the Writer writes only where `next` would go on."""
+    from deltafuse.core.lock import product_pin_errors
 
-    try:
-        ArtifactRegistry(root).verify_product_lock(root)
-    except (ArtifactRegistryError, AssetError) as ex:
-        raise WriterError(f"the product's pin does not hold: {ex}", "pin") from ex
+    errors = product_pin_errors(root)
+    if errors:
+        raise WriterError(f"the product's pin does not hold: {'; '.join(errors)}", "pin")
 
 
 def _merge(spec: model.Kind, ident: str | None, change_id: str, old: dict[str, Any] | None, old_body: str,

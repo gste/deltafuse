@@ -95,7 +95,8 @@ def _fail(start: Path, what: str, error: object, code: int, **event: object) -> 
 def _pin_refusal(change_dir: Path, cmd: str, **event: object) -> int | None:
     """Exit code 2 and the reason when this Core is not the one the product pins, else None
     (audit 2026-11, FL-11, FW-10). `next` and `done` ask in the Core itself."""
-    from deltafuse.core.fsm import find_repo_root, product_pin_errors
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.lock import product_pin_errors
 
     try:
         errors = product_pin_errors(find_repo_root(Path(change_dir).resolve()))
@@ -634,15 +635,8 @@ def _main(argv: list[str] | None = None) -> int:
 
     elif args.command == "validate-layout":
         target = Path(args.product_path)
+        # FW-10: "is valid" under a Core the lock does not pin was the one answer left; the layout asks the pin.
         errors = validate_product_layout(target)
-        # FW-10: "is valid" under a Core the lock does not pin was the one answer left.
-        from deltafuse.core.lock import product_pin_errors
-
-        try:
-            pin = product_pin_errors(target.resolve())
-        except OSError:
-            pin = []
-        errors += [f"this Core is not the one the product pins: {e}" for e in pin if not any(e in known for known in errors)]
         valid = f"DeltaFuse product layout at {target} is valid."
         return _report("validate-layout", target, errors, "Product layout validation failed", valid)
 

@@ -680,25 +680,32 @@ def _return(ctx: Ctx, args: str) -> str:
 # --- the common prefix ---------------------------------------------------------------------------
 
 
-def _open_pin(ctx: Ctx) -> Outcome | None:
+def _pin(ctx: Ctx) -> tuple[list[str], list[str]]:
+    """(the pin's errors, the 3.3 journals' refusal): the one pin check, asked once for both (3.4 П11)."""
     from deltafuse.core.lock import product_pin_errors
 
-    found = [e for e in product_pin_errors(ctx.root) if not e.startswith(_LEGACY_PREFIX)]
+    def split() -> tuple[list[str], list[str]]:
+        found = product_pin_errors(ctx.root)
+        legacy = [e for e in found if e.startswith(receipts.LEGACY_REFUSAL)]
+        return [e for e in found if e not in legacy], legacy
+
+    return ctx.cached("pin", split)
+
+
+def _open_pin(ctx: Ctx) -> Outcome | None:
+    found = _pin(ctx)[0]
     if not found:
         return None
     return human("blocked", "this Core is not the one the product pins: run the pinned Core, or have the "
                  "human upgrade the product (`deltafuse init <product-root> --force`)", errors=found)
 
 
-_LEGACY_PREFIX = "this product keeps the 3.3 journals"
-
-
 def _open_legacy(ctx: Ctx) -> Outcome | None:
-    refusal = receipts.legacy_refusal(ctx.root)
-    if refusal is None:
+    refusal = _pin(ctx)[1]
+    if not refusal:
         return None
     return human("blocked", "the product keeps the 3.3 journals: the human upgrades it with "
-                 "`deltafuse init <product-root> --force`", errors=[refusal])
+                 "`deltafuse init <product-root> --force`", errors=refusal)
 
 
 def _open_chain(ctx: Ctx) -> Outcome | None:

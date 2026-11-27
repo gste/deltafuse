@@ -172,7 +172,6 @@ def test_the_dead_keys_leave_config_with_the_upgrade_and_its_commit_passes_the_h
     assert code == 0 and data["violations"] == [], data
 
 
-@pytest.mark.xfail(strict=True, reason="П11 step 4: the Writer asks the one pin check")
 def test_the_writer_refuses_where_config_and_lock_disagree(tmp_path: Path):
     root = tmp_path / "p"
     root.mkdir()

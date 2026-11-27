@@ -35,20 +35,6 @@ def find_repo_root(start_path: Path) -> Path:
 CONTRACT_VERSION = 3
 
 
-def product_pin_errors(product_root: Path | str) -> list[str]:
-    """Why this Core may not move the product's Changes (audit 2026-11, FL-11, FW-10).
-
-    One check for the gates, `state`, `evidence`, `next`, the hook and `deltafuse leash`: it lives
-    in `lock.product_pin_errors`; this name stays for the callers that import it from here.
-
-    The human's `decide` is left out on purpose: the upgrade guard asks for the active Changes
-    to be closed first, so closing one cannot wait for the upgrade.
-    """
-    from deltafuse.core.lock import product_pin_errors as pinned
-
-    return pinned(product_root)
-
-
 def _contract_version_errors(change_path: Path) -> list[str]:
     """DF3-008: unknown or partial versions stop with exact diagnostics.
 

@@ -16,7 +16,8 @@ import pytest
 
 from deltafuse.cli import main
 from deltafuse.core.decide import apply_decision
-from deltafuse.core.fsm import check_gate, product_pin_errors
+from deltafuse.core.fsm import check_gate
+from deltafuse.core.lock import product_pin_errors
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import ProtocolError, done, next_payload
 from tests.fixtures.change_builder import MockChangeBuilder
@@ -85,14 +86,30 @@ def test_the_human_can_still_close_a_change_before_upgrading(tmp_path: Path, rep
 
 
 def test_there_is_one_pin_check(tmp_path: Path, repo_root: Path, monkeypatch):
-    """The gates' name for the check answers with the leash's: `lock.product_pin_errors`."""
+    """3.4 П11: `lock.product_pin_errors` is the one check - the gates (`open.pin` and `open.legacy` ask it once),
+    `validate-layout` and the Artifact Writer take its answer; fsm keeps no alias of it."""
     from deltafuse.core import fsm, lock
+    from deltafuse.core.gates import Ctx, _open_legacy, _open_pin
+    from deltafuse.core.layout import validate_product_layout
+    from deltafuse.core.writer import WriterError, write
 
     install(target_dir=tmp_path, framework_root=repo_root)
-    _lock_pins_another_hash(tmp_path)
-    assert fsm.product_pin_errors(tmp_path) == lock.product_pin_errors(tmp_path) != []
-    monkeypatch.setattr(lock, "product_pin_errors", lambda root: ["the one check"])
-    assert fsm.product_pin_errors(tmp_path) == ["the one check"]
+    change = MockChangeBuilder(tmp_path, change_id="CHG-772", title="Pin").step_intake().change_dir
+    assert not hasattr(fsm, "product_pin_errors")
+    asked: list[Path] = []
+    legacy = "this product keeps the 3.3 journals (.deltafuse/transitions.jsonl), which DeltaFuse 3.4 does not read"
+
+    def one_check(root):
+        asked.append(root)
+        return ["the one check", legacy]
+
+    monkeypatch.setattr(lock, "product_pin_errors", one_check)
+    ctx = Ctx(change)
+    assert _open_pin(ctx).errors == ["the one check"] and _open_legacy(ctx).errors == [legacy]
+    assert len(asked) == 1
+    assert "the one check" in validate_product_layout(tmp_path)
+    with pytest.raises(WriterError, match="the one check"):
+        write(change, "request", {"fields": {"claims": [{"kind": "expectation", "text": "x"}]}, "body": "x"})
 
 
 def test_validate_layout_and_new_ask_the_pin_too(tmp_path: Path, repo_root: Path, capsys):
