@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 import yaml
 from deltafuse.core.adapters import validate_adapter_skills
-from deltafuse.core.lock import lock_schema_version_errors, workflow_alignment_errors
+from deltafuse.core.lock import lock_schema_version_errors
 
 
 CANONICAL_SKILL_NAMES = [
@@ -182,8 +182,6 @@ def validate_product_layout(product_dir: Path | str) -> list[str]:
     except Exception:  # noqa: BLE001 — registry unavailable or schema missing
         lock_schema_errors = []
     errors.extend(lock_schema_errors)
-
-    errors.extend(workflow_alignment_errors(cfg, lock))
 
     # Version / source alignment
     if config_version and lock_version and config_version != lock_version:

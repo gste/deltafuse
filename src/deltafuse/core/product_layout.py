@@ -48,8 +48,11 @@ DEFAULT_CODE_ROOTS = ("src/**", "tests/**")
 # Deploy and operations files: product paths for the leash whatever the code roots are.
 OPS_ROOTS = ("deploy/**", "docs/ops/**", "ops/**")
 SPEC_ROOT = "docs/spec"
+CHANGES_DIR = "docs/changes"
+ARCHIVE_CHANGES_DIR = "docs/archive/changes"
+DECISIONS_DIR = "docs/decisions"
 # A Change's own files, active or archived.
-CHANGE_HOMES = ("docs/changes/", "docs/archive/changes/")
+CHANGE_HOMES = (CHANGES_DIR + "/", ARCHIVE_CHANGES_DIR + "/")
 # Fuseback's working reports (suspects, handoff) live under docs/intake/ but are not intake: no
 # Change takes them in, and the archive never moves them - Fuseback reads them where they are
 # (audit 3, A-7).

@@ -139,28 +139,16 @@ def test_board_archive_flag_only(tmp_path: Path, repo_root: Path):
     assert with_archive["archive"][0]["path"].endswith("CHG-041")
 
 
-def test_board_uses_config_paths(tmp_path: Path, repo_root: Path):
+def test_board_paths_are_the_cores_own(tmp_path: Path, repo_root: Path):
+    """3.4 П11: `paths:` was a dead key; `board --json` keeps `changes_path` for fusemap, as a constant."""
+    from deltafuse.core.board import PRODUCT_PATHS
+    from deltafuse.core.product_layout import CHANGE_HOMES
+
     install(target_dir=tmp_path, framework_root=repo_root)
-    cfg_path = tmp_path / ".deltafuse" / "config.yaml"
-    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-    cfg["paths"]["changes"] = "work/changes"
-    cfg["paths"]["archive"] = "work/archive"
-    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-    change_dir = tmp_path / "work" / "changes" / "CHG-050-alt"
-    change_dir.mkdir(parents=True)
-    (change_dir / "change.yaml").write_text(
-        "schema_version: 3\n"
-        "id: CHG-050\n"
-        "title: Alt path\n"
-        "status: normalized\n"
-        "intent: feature\n"
-        "risk: low\n",
-        encoding="utf-8",
-    )
     snapshot = build_board_snapshot(tmp_path)
-    assert snapshot["product"]["changes_path"] == "work/changes"
-    assert snapshot["product"]["archive_changes_path"] == "work/archive/changes"
-    assert snapshot["changes"][0]["path"] == "work/changes/CHG-050-alt"
+    assert snapshot["product"]["changes_path"] == PRODUCT_PATHS["changes"] == CHANGE_HOMES[0].rstrip("/")
+    assert snapshot["product"]["archive_changes_path"] == PRODUCT_PATHS["archive"] == CHANGE_HOMES[1].rstrip("/")
+
 
 
 def test_board_skips_unreadable_package(tmp_path: Path, repo_root: Path):

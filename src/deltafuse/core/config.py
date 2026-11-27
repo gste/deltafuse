@@ -1,8 +1,8 @@
 """Single config validator for DeltaFuse product contracts (DF3-009 item 5).
 
 Validates `.deltafuse/config.yaml` as one unit: schema version, lifecycle
-baseline, leash mode, integrity profile, runner allowlist and capability
-roots. Unknown workflow keys are rejected so typos fail loudly instead of
+baseline, leash mode, test templates, Human Gates and capability roots;
+only keys something reads (3.4 П11). Unknown workflow keys are rejected so typos fail loudly instead of
 silently disabling a contract.
 """
 
@@ -16,36 +16,12 @@ from typing import Any, Iterator
 
 import yaml
 
-# `workflow.integrity_profile`: only `local` is left (the Core's records prove shape, not author).
-PROFILES = ("local",)
-REMOVED_PROFILES = {
-    "broker-signed": (
-        "integrity_profile 'broker-signed' was removed: its HMAC secret lived in "
-        "the repository, so it protected nothing; guard the Human Gate with "
-        "`deltafuse gate-password set` instead"
-    ),
-}
-
-KNOWN_TOP_KEYS = {"schema_version", "framework", "paths", "context", "workflow", "project", "adapters"}
-# Where the Core reads and writes the product's documents. Fixed in this version: the Core names
-# these directories itself (`docs/changes` alone ~100 times), so another value would leave a
-# product half-read - the queue followed `paths.changes`, the leash and the gates did not
-# (codebase audit 2026-10-21, owner decision: refuse rather than half-support).
-FIXED_PATHS = {
-    "intake": "docs/intake",
-    "changes": "docs/changes",
-    "specification": "docs/spec",
-    "decisions": "docs/decisions",
-    "archive": "docs/archive",
-}
+KNOWN_TOP_KEYS = {"schema_version", "framework", "context", "workflow", "project", "adapters"}
+# `test_commands` and `evidence_timeout` are known only to be refused with the block that replaces them (3.4 П3).
 KNOWN_WORKFLOW_KEYS = {
-    "schema_version",
     "leash",
-    "integrity_profile",
     "test_commands",
     "code_roots",
-    "call_width",
-    "auto_accept_decisions",
     "trace_claims",
     "evidence_timeout",
     "tests",
@@ -64,7 +40,7 @@ LEASH_MODES = {"off", "advisory", "enforce"}
 # on enough models to show a low false-positive rate.
 TRACE_CLAIMS_MODES = {"off", "warn"}
 BASELINES = {"draft", "accepted"}
-KNOWN_PROJECT_KEYS = {"baseline", "capability_catalog"}
+KNOWN_PROJECT_KEYS = {"baseline"}
 
 
 def validate_active_code_roots(product_root: Path | str) -> list[str]:
@@ -130,21 +106,6 @@ def validate_config(product_root: Path | str) -> list[str]:
     if unknown_top:
         errors.append(f"config.yaml: unknown top-level keys {sorted(unknown_top)}")
 
-    paths = data.get("paths")
-    if paths is not None:
-        if not isinstance(paths, dict):
-            errors.append("config.yaml: paths must be a mapping")
-        else:
-            for key, value in sorted(paths.items()):
-                fixed = FIXED_PATHS.get(key)
-                if fixed is None:
-                    errors.append(f"config.yaml: unknown paths key {key!r}; known: {sorted(FIXED_PATHS)}")
-                elif str(value).strip("/").replace("\\", "/") != fixed:
-                    errors.append(
-                        f"config.yaml: paths.{key} is {value!r}, but this version of the Core reads and "
-                        f"writes {fixed!r} only; set it to {fixed!r} or remove it"
-                    )
-
     project = data.get("project")
     if project is not None:
         if not isinstance(project, dict):
@@ -180,13 +141,6 @@ def validate_config(product_root: Path | str) -> list[str]:
                 errors.append(
                     f"config.yaml: workflow.trace_claims {trace_mode!r} must be one of "
                     f"{sorted(TRACE_CLAIMS_MODES)}"
-                )
-            profile = workflow.get("integrity_profile")
-            if profile in REMOVED_PROFILES:
-                errors.append(f"config.yaml: {REMOVED_PROFILES[profile]}")
-            elif profile is not None and profile not in PROFILES:
-                errors.append(
-                    f"config.yaml: workflow.integrity_profile {profile!r} must be one of {sorted(PROFILES)}"
                 )
             if "test_commands" in workflow or "evidence_timeout" in workflow:
                 # 3.4 П3 hard switch (section 11): removed keys, refused with this product's block.

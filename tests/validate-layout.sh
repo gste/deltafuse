@@ -22,6 +22,7 @@ lock_version=""
 lock_source=""
 lock_hash=""
 
+# The Core's own directories (3.4 П11: config.yaml has no `paths:`).
 path_intake="docs/intake"
 path_changes="docs/changes"
 path_spec="docs/spec"
@@ -35,21 +36,6 @@ if [ -f "$config" ]; then
   config_source="$(sed -n 's/^[[:space:]]\{2\}source:[[:space:]]*//p' "$config" | head -n 1)"
   [ -n "$config_version" ] || fail "Config file has no requested framework version"
   [ -n "$config_source" ] || fail "Config file has no requested framework source"
-
-  val="$(awk '/^paths:[[:space:]]*$/ { in_p=1; next } in_p && /^[[:space:]]+intake:[[:space:]]*/ { sub(/^[[:space:]]+intake:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit } in_p && /^[^[:space:]]/ { in_p=0 }' "$config")"
-  [ -z "$val" ] || path_intake="$val"
-
-  val="$(awk '/^paths:[[:space:]]*$/ { in_p=1; next } in_p && /^[[:space:]]+changes:[[:space:]]*/ { sub(/^[[:space:]]+changes:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit } in_p && /^[^[:space:]]/ { in_p=0 }' "$config")"
-  [ -z "$val" ] || path_changes="$val"
-
-  val="$(awk '/^paths:[[:space:]]*$/ { in_p=1; next } in_p && /^[[:space:]]+specification:[[:space:]]*/ { sub(/^[[:space:]]+specification:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit } in_p && /^[^[:space:]]/ { in_p=0 }' "$config")"
-  [ -z "$val" ] || path_spec="$val"
-
-  val="$(awk '/^paths:[[:space:]]*$/ { in_p=1; next } in_p && /^[[:space:]]+decisions:[[:space:]]*/ { sub(/^[[:space:]]+decisions:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit } in_p && /^[^[:space:]]/ { in_p=0 }' "$config")"
-  [ -z "$val" ] || path_decisions="$val"
-
-  val="$(awk '/^paths:[[:space:]]*$/ { in_p=1; next } in_p && /^[[:space:]]+archive:[[:space:]]*/ { sub(/^[[:space:]]+archive:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit } in_p && /^[^[:space:]]/ { in_p=0 }' "$config")"
-  [ -z "$val" ] || path_archive="$val"
 
   while IFS= read -r root; do
     [ -n "$root" ] && adapter_roots+=("$root")

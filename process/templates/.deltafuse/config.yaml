@@ -4,24 +4,15 @@ framework:
   source: deltafuse://v0.0.0 # deltafuse:version-template
   version: 0.0.0 # deltafuse:version-template
 
-paths:
-  intake: docs/intake
-  changes: docs/changes
-  specification: docs/spec
-  decisions: docs/decisions
-  archive: docs/archive
-
 context:
   max_tokens: 64000
   max_files: 24
 
 workflow:
-  auto_accept_decisions: false
   leash: "advisory"
 
 project:
   baseline: draft
-  capability_catalog: docs/spec/_capabilities.yaml
 
 adapters:
   mode: auto

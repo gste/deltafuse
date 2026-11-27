@@ -121,7 +121,6 @@ def test_a_record_of_init_without_was_saw_nothing(tmp_path: Path):
     assert proc.returncode != 0 and "--allow .deltafuse/config.yaml" in proc.stdout + proc.stderr
 
 
-@pytest.mark.xfail(strict=True, reason="П11 step 3: `paths` is a dead key")
 def test_paths_in_config_is_an_unknown_key(tmp_path: Path):
     from deltafuse.core.config import validate_config
 
@@ -133,7 +132,6 @@ def test_paths_in_config_is_an_unknown_key(tmp_path: Path):
     assert any("unknown top-level keys ['paths']" in e for e in validate_config(tmp_path))
 
 
-@pytest.mark.xfail(strict=True, reason="П11 step 3: the lock is the pin only")
 def test_a_lock_with_a_workflow_section_is_not_a_lock():
     from deltafuse.core.schemas import SchemaRegistry
 
@@ -141,6 +139,37 @@ def test_a_lock_with_a_workflow_section_is_not_a_lock():
             "framework": {"version": "9.9.9", "source": "deltafuse://v9.9.9", "content_hash": "sha256:" + "0" * 64},
             "workflow": {"auto_accept_decisions": False}}
     assert SchemaRegistry().validate("lock", lock)
+
+
+def test_the_dead_keys_leave_config_with_the_upgrade_and_its_commit_passes_the_hook(tmp_path: Path):
+    """A product of the branches before П11: config with `paths:` and `auto_accept_decisions`, a lock with `workflow:`.
+    `init --force` takes them out; its record saw the committed config, so the hooked commit passes."""
+    root = tmp_path / "p"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    git(root, "config", "core.autocrlf", "false")
+    put(root, "src/app.py", "X = 1\n")
+    install(target_dir=root, framework_root=REPO_ROOT)
+    commit(root, "baseline")
+    set_workflow(root, leash="enforce", auto_accept_decisions=False)
+    cfg = root / ".deltafuse" / "config.yaml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + "paths:\n  changes: docs/changes\n", encoding="utf-8")
+    install(target_dir=root, framework_root=REPO_ROOT)  # the hook
+    lock = root / ".deltafuse" / "lock.yaml"
+    lock.write_text(re.sub(r"sha256:[0-9a-f]{64}", "sha256:" + "ab" * 32, lock.read_text(encoding="utf-8"))
+                    + "workflow:\n  auto_accept_decisions: false\n", encoding="utf-8")
+    commit(root, "setup: a product of the branches before П11")
+    base = git(root, "rev-parse", "HEAD").stdout.strip()
+
+    code, out = cli("init", root, "--force")
+    assert "removed from .deltafuse/config.yaml (nothing read them): workflow.auto_accept_decisions, paths" in out, out
+    data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    assert "paths" not in data and "auto_accept_decisions" not in data["workflow"], data
+    assert data["workflow"]["leash"] == "enforce"
+    proc = commit(root, "upgrade", verify=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    code, data = leash(root, "--base", base, "--head", git(root, "rev-parse", "HEAD").stdout.strip())
+    assert code == 0 and data["violations"] == [], data
 
 
 @pytest.mark.xfail(strict=True, reason="П11 step 4: the Writer asks the one pin check")

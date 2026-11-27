@@ -16,6 +16,7 @@ import yaml
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.fsm import find_repo_root
 from deltafuse.core.gates import GATE_STEP, GATES
+from deltafuse.core.product_layout import ARCHIVE_CHANGES_DIR, CHANGES_DIR, DECISIONS_DIR
 
 BOARD_SCHEMA_VERSION = 2
 OPENED = "opened"
@@ -68,20 +69,9 @@ def _load_mapping(path: Path, *, what: str) -> dict[str, Any]:
     return data
 
 
-def _posix(value: Any, default: str) -> str:
-    if isinstance(value, str) and value.strip():
-        return value.replace("\\", "/").rstrip("/")
-    return default
-
-
-def _product_paths(config: dict[str, Any]) -> dict[str, str]:
-    paths = config.get("paths") if isinstance(config.get("paths"), dict) else {}
-    archive_root = _posix(paths.get("archive"), "docs/archive")
-    return {
-        "changes": _posix(paths.get("changes"), "docs/changes"),
-        "archive": f"{archive_root}/changes",
-        "decisions": _posix(paths.get("decisions"), "docs/decisions"),
-    }
+# Where the Core keeps Changes and Decisions: fixed (3.4 П11, `paths:` was a dead key). fusemap reads
+# `changes_path` and `archive_changes_path` from `board --json`; they stay, as these constants.
+PRODUCT_PATHS = {"changes": CHANGES_DIR, "archive": ARCHIVE_CHANGES_DIR, "decisions": DECISIONS_DIR}
 
 
 def load_product_root(start: Path | str) -> Path:
@@ -219,7 +209,7 @@ def build_board_snapshot(
     product_root = load_product_root(start)
     config = _load_mapping(product_root / ".deltafuse" / "config.yaml", what="config")
     lock = _load_mapping(product_root / ".deltafuse" / "lock.yaml", what="lock")
-    paths = _product_paths(config)
+    paths = PRODUCT_PATHS
     warnings: list[str] = []
     decisions_dir = product_root / paths["decisions"]
 

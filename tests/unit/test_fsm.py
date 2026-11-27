@@ -616,35 +616,6 @@ def test_feature_analyzed_does_not_skip_specify(tmp_path: Path, repo_root: Path)
     assert any("specified.verdict" in e and "CR-001" in e for e in errs), errs
 
 
-def test_auto_accept_decisions_does_not_bypass_human_gate(tmp_path: Path, repo_root: Path):
-    """Q-007 flag in lock: auto_accept_decisions true still blocks proposed DEC."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    lock_path = tmp_path / ".deltafuse" / "lock.yaml"
-    lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
-    lock["workflow"]["auto_accept_decisions"] = True
-    lock_path.write_text(yaml.safe_dump(lock, sort_keys=False), encoding="utf-8")
-    builder = (
-        MockChangeBuilder(tmp_path, change_id="CHG-031", title="DEC still human")
-        .step_intake()
-        .step_analyze()
-    )
-    dec_file = tmp_path / "docs" / "decisions" / "DEC-0002-choice.md"
-    dec_file.write_text(
-        "---\n"
-        "id: DEC-0002\n"
-        "title: Choice\n"
-        "kind: architecture\n"
-        "status: proposed\n"
-        "owner: ghost\n"
-        "change: CHG-031\n"
-        "affects: {capabilities: [system.core], spec_refs: []}\n"
-        "---\n# Decision details\n",
-        encoding="utf-8",
-    )
-    errs = check_gate(builder.change_dir, "analyzed")
-    assert any("'proposed' status" in e and "DEC-0002" in e for e in errs)
-
-
 def test_converged_accepts_cancelled_and_superseded_tasks(tmp_path: Path, repo_root: Path):
     """F-005 / RM-005: cancelled/superseded siblings do not block converged."""
     install(target_dir=tmp_path, framework_root=repo_root)

@@ -1,10 +1,8 @@
-"""Lock and workflow profile helpers for DeltaFuse product pins."""
+"""The product's pin: `.deltafuse/lock.yaml` names the Core a product is run by, and nothing else (3.4 П11)."""
 
 from __future__ import annotations
 from typing import Any
 
-# `workflow.call_width` (narrow/medium/wide) was retired: nothing but the board snapshot
-# ever read it (audit F14). A config or lock that still carries it is accepted and ignored.
 LEASH_MODES = frozenset({"off", "advisory", "enforce"})
 LOCK_SCHEMA_VERSION = 3
 
@@ -38,44 +36,13 @@ def normalize_leash_mode(value: Any) -> str | None:
     return None
 
 
-def workflow_from_mapping(data: dict[str, Any] | None) -> tuple[bool, list[str]]:
-    """Resolve (auto_accept_decisions, errors) from config or lock YAML."""
-    errors: list[str] = []
-    if not data:
-        return False, errors
-    workflow = data.get("workflow")
-    if workflow is None:
-        return False, errors
-    if not isinstance(workflow, dict):
-        return False, ["workflow must be a mapping"]
-
-    raw_auto = workflow.get("auto_accept_decisions")
-    auto = False
-    if raw_auto is None:
-        auto = False
-    elif isinstance(raw_auto, bool):
-        auto = raw_auto
-    else:
-        errors.append("auto_accept_decisions must be a boolean")
-
-    raw_leash = workflow.get("leash")
-    if raw_leash is not None and normalize_leash_mode(raw_leash) is None:
-        errors.append(
-            f"leash must be one of {', '.join(sorted(LEASH_MODES))}; got {raw_leash!r}"
-        )
-
-    return auto, errors
-
-
 def format_lock_yaml(
     *,
     version: str,
     source: str,
     content_hash: str,
-    auto_accept_decisions: bool = False,
 ) -> str:
-    """Canonical lock.yaml text written by the installer."""
-    auto = "true" if auto_accept_decisions else "false"
+    """Canonical lock.yaml text written by the installer: the pin only."""
     hash_value = content_hash if content_hash.startswith("sha256:") else f"sha256:{content_hash}"
     return (
         f"schema_version: {LOCK_SCHEMA_VERSION}\n"
@@ -83,8 +50,6 @@ def format_lock_yaml(
         f"  version: {version}\n"
         f"  source: {source}\n"
         f"  content_hash: {hash_value}\n"
-        f"workflow:\n"
-        f"  auto_accept_decisions: {auto}\n"
     )
 
 
@@ -144,42 +109,4 @@ def product_pin_errors(product_root: Any) -> list[str]:
         asked = f"deltafuse://v{wanted.get('version')}" if source == "deltafuse" else source
         if asked != pinned["source"]:
             errors.append(f"config asks for framework source '{source}', the lock pins '{pinned['source']}': {fix}")
-    errors.extend(f"config and lock disagree: {e}" for e in workflow_alignment_errors(config, lock))
-    return errors
-
-
-def workflow_alignment_errors(config: dict[str, Any] | None, lock: dict[str, Any] | None) -> list[str]:
-    """Layout errors for invalid or mismatched workflow profiles."""
-    errors: list[str] = []
-    config = config if isinstance(config, dict) else {}
-    lock = lock if isinstance(lock, dict) else {}
-
-    cfg_auto, cfg_errors = workflow_from_mapping(config)
-    if lock.get("workflow") is not None and not isinstance(lock.get("workflow"), dict):
-        errors.append("Lock file workflow must be a mapping")
-        return errors
-
-    lock_auto, lock_errors = workflow_from_mapping(lock)
-    for message in cfg_errors:
-        errors.append(f"Config file {message}")
-    for message in lock_errors:
-        errors.append(f"Lock file {message}")
-
-    config_declared = isinstance(config.get("workflow"), dict) and (
-        "auto_accept_decisions" in config["workflow"]
-    )
-    lock_declared = isinstance(lock.get("workflow"), dict)
-
-    if config_declared and lock_declared:
-        if (
-            "auto_accept_decisions" in config["workflow"]
-            and "auto_accept_decisions" in lock["workflow"]
-            and isinstance(config["workflow"].get("auto_accept_decisions"), bool)
-            and isinstance(lock["workflow"].get("auto_accept_decisions"), bool)
-            and cfg_auto != lock_auto
-        ):
-            errors.append(
-                "Requested auto_accept_decisions does not match locked auto_accept_decisions"
-            )
-
     return errors

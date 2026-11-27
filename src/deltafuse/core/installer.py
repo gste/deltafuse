@@ -19,7 +19,7 @@ from deltafuse.core.assets import manifest_identity_digest, resolve_assets, sour
 from deltafuse.core.hasher import compute_framework_content_hash
 from deltafuse.core.hook import sync_leash_hook
 from deltafuse.core.leash import load_leash_mode, repository_layout_error
-from deltafuse.core.lock import format_lock_yaml, workflow_from_mapping
+from deltafuse.core.lock import LEASH_MODES, format_lock_yaml, normalize_leash_mode
 
 
 class InstallResult(NamedTuple):
@@ -114,6 +114,59 @@ def _move_legacy(target_root: Path, sources: list[str]) -> dict[str, str]:
         if base.is_dir() and not any(base.rglob("*")):
             shutil.rmtree(base)
     return moved
+
+
+# 3.4 П11: config keys nothing read. `init --force` takes them out of the text (`strip_removed_keys`).
+REMOVED_CONFIG_KEYS: dict[str | None, tuple[str, ...]] = {
+    None: ("paths",),
+    "workflow": ("schema_version", "integrity_profile", "call_width", "auto_accept_decisions"),
+    "project": ("capability_catalog",),
+}
+_KEY_LINE = re.compile(r"^( *)([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:")
+
+
+def strip_removed_keys(text: str) -> tuple[str, list[str]]:
+    """config.yaml's text without the removed keys and what is nested under them; the keys taken out.
+
+    Line by line, so that every other line - comments too - stays as the human wrote it. A key in flow
+    style (`workflow: {call_width: x}`) is not found here: `validate_config` names it as unknown."""
+    out: list[str] = []
+    removed: list[str] = []
+    section: str | None = None
+    child_indent: int | None = None
+    skip: int | None = None  # dropping the lines deeper than this indent: a removed key's value
+    held: list[str] = []  # blank lines met while dropping: kept unless the value goes on after them
+    for line in text.splitlines(keepends=True):
+        body = line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+        if skip is not None:
+            if not body:
+                held.append(line)
+                continue
+            if indent > skip:
+                held = []
+                continue
+            skip = None
+            out.extend(held)
+            held = []
+        match = _KEY_LINE.match(line)
+        if match and not body.startswith("#"):
+            depth, key = len(match.group(1)), match.group(2)
+            if depth == 0:
+                section, child_indent = key, None
+                if key in REMOVED_CONFIG_KEYS[None]:
+                    removed.append(key)
+                    skip = 0
+                    continue
+            elif section is not None:
+                child_indent = depth if child_indent is None else child_indent
+                if depth == child_indent and key in REMOVED_CONFIG_KEYS.get(section, ()):
+                    removed.append(f"{section}.{key}")
+                    skip = depth
+                    continue
+        out.append(line)
+    out.extend(held)
+    return "".join(out), removed
 
 
 TEMPLATE_MAPPINGS = [
@@ -448,6 +501,15 @@ def install(
         config_text = migrated
         for note in notes:
             print(f"deltafuse init: {note}", file=sys.stderr)
+    if config_text is not None and config_existed and force:
+        # 3.4 П11 (owner's decision 1): the keys nothing read leave config.yaml here, and the `init` record
+        # vouches for that; `validate_config` refuses them afterwards as unknown keys.
+        stripped, removed = strip_removed_keys(config_text)
+        if removed:
+            _atomic_write(config_path, stripped)
+            config_text = stripped
+            print(f"deltafuse init: removed from .deltafuse/config.yaml (nothing read them): {', '.join(removed)}",
+                  file=sys.stderr)
     adapter_roots: list[str] = []
     config_dict: dict = {}
     if config_text is not None:
@@ -463,9 +525,15 @@ def install(
         except Exception:
             pass
 
-    auto_accept, workflow_errors = workflow_from_mapping(config_dict)
-    if workflow_errors:
-        raise InstallationError("Invalid .deltafuse/config.yaml workflow: " + "; ".join(workflow_errors))
+    workflow_section = config_dict.get("workflow")
+    if workflow_section is not None and not isinstance(workflow_section, dict):
+        raise InstallationError("Invalid .deltafuse/config.yaml workflow: workflow must be a mapping")
+    raw_leash = (workflow_section or {}).get("leash")
+    if raw_leash is not None and normalize_leash_mode(raw_leash) is None:
+        raise InstallationError(
+            f"Invalid .deltafuse/config.yaml workflow: leash must be one of {', '.join(sorted(LEASH_MODES))}; "
+            f"got {raw_leash!r}"
+        )
 
     requested_adapter_mode, adapter_mode_errors = adapter_mode_from_mapping(config_dict)
     if adapter_mode_errors:
@@ -524,9 +592,7 @@ def install(
             config_path.write_text(config_content, encoding="utf-8")
 
     def write_lock(source: str) -> None:
-        lock_yaml = format_lock_yaml(
-            version=version, source=source, content_hash=content_hash, auto_accept_decisions=auto_accept
-        )
+        lock_yaml = format_lock_yaml(version=version, source=source, content_hash=content_hash)
         lock_path.write_text(lock_yaml, encoding="utf-8")
 
     write_lock(effective_source)

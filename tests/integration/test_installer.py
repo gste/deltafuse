@@ -33,8 +33,7 @@ def test_fresh_installation(tmp_path: Path, repo_root: Path):
     assert (tmp_path / ".deltafuse" / "config.yaml").is_file()
     assert (tmp_path / ".deltafuse" / "lock.yaml").is_file()
     lock = yaml.safe_load((tmp_path / ".deltafuse" / "lock.yaml").read_text(encoding="utf-8"))
-    assert "call_width" not in lock["workflow"]
-    assert lock["workflow"]["auto_accept_decisions"] is False
+    assert set(lock) == {"schema_version", "framework"}  # the pin only (3.4 П11)
     cfg = yaml.safe_load((tmp_path / ".deltafuse" / "config.yaml").read_text(encoding="utf-8"))
     assert cfg["framework"]["version"] == result.version
     assert cfg["framework"]["source"] == f"deltafuse://v{result.version}"
@@ -149,21 +148,40 @@ def test_force_upgrade_with_modified_lock(tmp_path: Path, repo_root: Path):
     result = install(target_dir=tmp_path, force=True, framework_root=repo_root)
     assert f"content_hash: sha256:{result.content_hash}" in lock_file.read_text(encoding="utf-8")
     lock = yaml.safe_load(lock_file.read_text(encoding="utf-8"))
-    assert "call_width" not in lock["workflow"]
+    assert "workflow" not in lock
 
 
-def test_install_ignores_a_retired_call_width_in_config(tmp_path: Path, repo_root: Path):
-    """F14: `workflow.call_width` did nothing; a config that still has it, valid or
-    not, installs, and the lock does not carry it."""
+def test_init_force_takes_the_dead_keys_out_of_config(tmp_path: Path, repo_root: Path):
+    """3.4 П11 (owner's decision 1): `init --force` removes the keys nothing read, with what is nested under
+    them, and leaves every other line - comments too - as it was; its record vouches for the result."""
+    from deltafuse.core import receipts
+    from deltafuse.core.config import validate_config
+
     install(target_dir=tmp_path, framework_root=repo_root)
     cfg_path = tmp_path / ".deltafuse" / "config.yaml"
-    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-    for value in ("narrow", "ornith"):
-        cfg["workflow"]["call_width"] = value
-        cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-        install(target_dir=tmp_path, force=True, framework_root=repo_root)
-        lock = yaml.safe_load((tmp_path / ".deltafuse" / "lock.yaml").read_text(encoding="utf-8"))
-        assert "call_width" not in lock["workflow"]
+    text = cfg_path.read_text(encoding="utf-8")
+    old = (text.replace("workflow:\n", "paths:\n  intake: docs/intake\n  # the archive\n  archive: docs/archive\n"
+                        "workflow:\n  # how the Worker is held\n  auto_accept_decisions: false\n"
+                        "  call_width:\n    narrow: 1\n  integrity_profile: local\n", 1)
+               .replace("  baseline: draft\n", "  baseline: draft\n  capability_catalog: docs/spec/_capabilities.yaml\n", 1))
+    cfg_path.write_text(old, encoding="utf-8")
+    lock = tmp_path / ".deltafuse" / "lock.yaml"
+    lock.write_text(lock.read_text(encoding="utf-8") + "workflow:\n  auto_accept_decisions: false\n", encoding="utf-8")
+    assert validate_config(tmp_path)  # the dead keys are unknown keys now
+
+    install(target_dir=tmp_path, framework_root=repo_root)
+    assert cfg_path.read_text(encoding="utf-8") == old  # without --force the human's text stays
+    earlier = {r["digest"] for r in receipts.product_records(tmp_path)}
+    install(target_dir=tmp_path, force=True, framework_root=repo_root)
+
+    now = cfg_path.read_text(encoding="utf-8")
+    assert now == text.replace("workflow:\n", "workflow:\n  # how the Worker is held\n", 1), now
+    assert validate_config(tmp_path) == []
+    assert "workflow" not in yaml.safe_load(lock.read_text(encoding="utf-8"))
+    [record] = [r for r in receipts.product_records(tmp_path) if r["digest"] not in earlier]
+    assert record["paths"][".deltafuse/config.yaml"] == receipts.file_digest(cfg_path)
+    assert record["act"]["was"][".deltafuse/config.yaml"] == receipts.content_digest(old.encode("utf-8"))
+
 
 
 def _nested_product(tmp_path: Path, repo_root: Path) -> tuple[Path, Path]:

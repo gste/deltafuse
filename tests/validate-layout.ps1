@@ -35,6 +35,7 @@ $lockHash = $null
 $configVersion = $null
 $configPath = Join-Path $ProductRoot ".deltafuse/config.yaml"
 
+# The Core's own directories (3.4 П11: config.yaml has no `paths:`).
 $paths = @{
     intake = "docs/intake"
     changes = "docs/changes"
@@ -48,7 +49,6 @@ $adapterRoots = @()
 
 if (Test-Path -LiteralPath $configPath) {
     $configLines = Get-Content -LiteralPath $configPath
-    $inPaths = $false
     $inAdapters = $false
     $inRoots = $false
     foreach ($line in $configLines) {
@@ -58,15 +58,7 @@ if (Test-Path -LiteralPath $configPath) {
         if ($line -match '^\s{2}source:\s*(\S+)\s*$') {
             $configSource = $Matches[1]
         }
-        if ($line -match '^paths:\s*$') { $inPaths = $true; $inAdapters = $false; $inRoots = $false; continue }
-        if ($line -match '^adapters:\s*$') { $inAdapters = $true; $inPaths = $false; continue }
-        if ($inPaths) {
-            if ($line -match '^\s{2}([a-zA-Z0-9_-]+):\s*(\S+)\s*$') {
-                $paths[$Matches[1]] = $Matches[2].Trim()
-            } elseif ($line -match '^\S') {
-                $inPaths = $false
-            }
-        }
+        if ($line -match '^adapters:\s*$') { $inAdapters = $true; continue }
         if ($inAdapters -and $line -match '^\s{2}roots:\s*$') { $inRoots = $true; continue }
         if ($inRoots) {
             if ($line -match '^\s{4}-\s*(.+)\s*$') {
