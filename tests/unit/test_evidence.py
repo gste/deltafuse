@@ -104,7 +104,7 @@ def test_handwritten_red_yaml_fails_targeting(tmp_path: Path, repo_root: Path):
         "schema_version": 4, "change": "CHG-040", "task": "TASK-001", "phase": "red",
         "timestamp": "2026-09-05T12:00:00Z", "command": "python -m pytest tests/test_task_001.py", "exit_code": 1,
         "result": "expected-failure", "red": "authentic", "summary": "Hand-written without a kernel stamp",
-        "changed_paths": ["tests/test_task_001.py"], "spec_status": "unchanged",
+        "changed_paths": ["tests/test_task_001.py"],
         "tests": {"source": "pytest", "failed": ["tests.test_task_001::test_x"]},
     }
     from deltafuse.core.schemas import SchemaRegistry

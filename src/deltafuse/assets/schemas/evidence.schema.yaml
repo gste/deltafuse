@@ -34,7 +34,6 @@ properties:
   changed_paths:
     type: array
     items: {type: string}
-  spec_status: {enum: [unchanged, changed, not-applicable]}
   tests:
     type: object
     additionalProperties: false

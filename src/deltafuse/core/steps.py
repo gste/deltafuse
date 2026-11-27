@@ -11,10 +11,3 @@ STEP_CONTRACTS: dict[str, dict[str, str]] = {
     "implement": {"skill": "implement", "gate": "implemented", "phase": "implement"},
     "verify": {"skill": "verify", "gate": "converged", "phase": "verify"},
 }
-
-STEP_ORDER = tuple(STEP_CONTRACTS.keys())
-
-
-def step_names() -> tuple[str, ...]:
-    return STEP_ORDER
-

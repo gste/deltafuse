@@ -115,14 +115,6 @@ class Enum(Type):
 
 
 @dataclass(frozen=True)
-class Int(Type):
-    minimum: int | None = None
-
-    def schema(self) -> dict[str, Any]:
-        return {"type": "integer", **({"minimum": self.minimum} if self.minimum is not None else {})}
-
-
-@dataclass(frozen=True)
 class Nullable(Type):
     of: Type
 

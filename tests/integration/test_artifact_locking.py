@@ -100,7 +100,6 @@ def test_evidence_contends_on_product_mutation_lock(tmp_path: Path):
         "result": "passed",
         "summary": "OK",
         "changed_paths": [],
-        "spec_status": "unchanged",
         "base_revision": "sha256:" + ("0" * 64),
     }
 

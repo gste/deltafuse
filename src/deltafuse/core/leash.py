@@ -36,7 +36,6 @@ from deltafuse.core.layout import product_path_error
 from deltafuse.core.lock import normalize_leash_mode
 from deltafuse.core.frontmatter import parse_frontmatter
 from deltafuse.core.queue import WorkItem
-from deltafuse.core.writeset import _segments_match
 
 DEFAULT_LEASH_MODE = "enforce"
 # `head` for "the index": the pre-commit hook judges the staged tree, which is what git commits
@@ -326,41 +325,6 @@ def build_envelope(item: WorkItem | None, product_root: Path) -> dict[str, Any] 
         "write": envelope_write_globs(item, product_root),
         "read": envelope_read_globs(item, product_root),
     }
-
-
-def path_in_envelope(rel_path: str, write_globs: list[str]) -> bool:
-    """A Change's own files are matched segment by segment: `*` stays inside one directory, `**`
-    crosses them (FW-11: fnmatch's `*` crosses `/`, so `docs/changes/*/request.md` covered
-    `docs/changes/CHG-702/deep/nested/request.md`). Product globs keep fnmatch, as tasks write them."""
-    rel = posix_relpath(rel_path)
-    for raw in write_globs:
-        glob = raw.replace("\\", "/")
-        if glob.startswith(_CHANGE_HOMES):
-            if _segments_match(rel.split("/"), glob.split("/")):
-                return True
-        elif matches_contract_globs(rel, [glob]):
-            return True
-    return False
-
-
-def envelope_errors(rel_paths: list[str], envelope: dict[str, Any] | None, *, baseline: str = "draft") -> list[str]:
-    """The paths a host's write envelope (`write` of `next --json`) does not cover: what a host - or
-    the bench - checks of one step's writes. The Core's own verdict is the write sets' (check_paths)."""
-    globs = [g for g in (envelope or {}).get("write") or [] if isinstance(g, str)]
-    step = (envelope or {}).get("step") or "no"
-    out: list[str] = []
-    for raw in _unique(rel_paths):
-        rel = posix_relpath(raw)
-        top, _, tail = rel.partition("/")
-        if top == ".deltafuse" and tail in CORE_OWNED:
-            out.append(f"leash: '{raw}' is Core-owned; mutate it only through "
-                       f"{CORE_OWNED_WRITER.get(tail, 'the deltafuse CLI')} (DF3-007)")
-            continue
-        if is_exempt_path(rel) or (baseline != "accepted" and matches_contract_globs(rel, SPEC_WRITE_GLOBS)):
-            continue
-        if not path_in_envelope(rel, globs):
-            out.append(f"leash: '{raw}' is outside the {step} write envelope")
-    return out
 
 
 def is_exempt_path(rel_path: str) -> bool:
@@ -1002,5 +966,3 @@ def repository_layout_error(product_root: Path | str) -> str | None:
 
 def has_commit(product_root: Path) -> bool:
     return _git(Path(product_root), "rev-parse", "--verify", "--quiet", "HEAD").returncode == 0
-
-

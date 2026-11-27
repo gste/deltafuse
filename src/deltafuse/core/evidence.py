@@ -510,7 +510,6 @@ def _core_payload(change_path: Path, phase: str, task: str | None, run: Any, **f
         payload["after"] = str(rows[-1].get("digest") or "") if rows else ""
     payload.update(fields)
     payload["summary"] = (run.log[-800:] if run.log else ("timed out" if run.timed_out else "no output"))
-    payload["spec_status"] = "unchanged"
     return payload
 
 

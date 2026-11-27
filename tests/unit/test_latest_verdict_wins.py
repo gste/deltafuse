@@ -15,7 +15,7 @@ import pytest
 
 from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.transitions import verdict_stands
+from deltafuse.core import receipts
 from deltafuse.core.installer import install
 from deltafuse.core.gates import Ctx, accepted_verdict
 from deltafuse.core.protocol import done
@@ -23,8 +23,8 @@ from tests.fixtures.change_builder import MockChangeBuilder
 
 
 def _accepted(repo: Path, delta: Path, cid: str) -> bool:
-    return verdict_stands(
-        delta.parent, subject="spec", decision="accepted", rel=delta.relative_to(repo).as_posix(),
+    return receipts.verdict_stands(
+        receipts.records(delta.parent), subject="spec", decision="accepted", rel=delta.relative_to(repo).as_posix(),
         artifact=delta,
     )
 

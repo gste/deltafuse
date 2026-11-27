@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from deltafuse.core import gate_password
-from deltafuse.core.transitions import task_verdict
+from deltafuse.core import receipts
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import install
 from deltafuse.core.protocol import done, selections
@@ -53,7 +53,7 @@ def test_the_human_cancels_a_blocked_task_and_the_receipt_says_so(tmp_path: Path
     result = apply_decision(builder.change_dir, status="cancelled", task="TASK-001", note="not needed")
     assert result["ok"] and result["gate"] == "task" and result["from"] == "declared"
     assert builder.task_status() == "cancelled"
-    assert task_verdict(builder.change_dir, "TASK-001") == "cancelled"
+    assert receipts.task_verdict(builder.change_dir, "TASK-001") == "cancelled"
     assert not _halted_on(tmp_path, "TASK-001")
 
 

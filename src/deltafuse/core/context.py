@@ -460,45 +460,6 @@ def token_count_receipt(
     return receipt
 
 
-def validate_context_budget(
-    context_budget: dict[str, Any],
-    files: list[Path],
-    repo_root: Path | None = None,
-) -> list[str]:
-    """Validates that loaded files do not exceed max_tokens and max_files constraints.
-
-    Missing paths and paths outside *repo_root* are errors, not silent skips.
-    Duplicate paths are counted once for budget limits.
-    """
-    errors: list[str] = []
-    max_files = context_budget.get("max_files")
-    max_tokens = context_budget.get("max_tokens")
-    root = repo_root.resolve() if repo_root is not None else None
-    unique_files: list[Path] = []
-    seen: set[Path] = set()
-
-    for f in files:
-        try:
-            resolved = f.resolve()
-        except OSError as ex:
-            errors.append(f"Invalid path '{f}': {ex}")
-            continue
-        if root is not None and not path_is_inside_repo(resolved, root):
-            errors.append(
-                f"Path traversal forbidden: '{f}' is outside repository root"
-            )
-            continue
-        if not resolved.is_file():
-            errors.append(f"Referenced file does not exist: '{f}'")
-            continue
-        if resolved in seen:
-            continue
-        seen.add(resolved)
-        unique_files.append(resolved)
-
-    return errors + _budget_errors(max_files, max_tokens, len(unique_files), unique_files)
-
-
 def _budget_errors(
     max_files: Any,
     max_tokens: Any,

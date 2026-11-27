@@ -66,7 +66,7 @@ def test_two_tasks_run_the_whole_suite_twice(tmp_path: Path, repo_root: Path):
     _act(gates._implemented_suite(ctx))
     assert gates._implemented_suite(gates.Ctx(change)) is None
     assert gates._converged_suite(gates.Ctx(change)) is None  # the same tree: no new run
-    assert len(test_runs.suite_records(change)) == 2
+    assert len(list((change / "evidence" / test_runs.SUITE_DIR).glob("*.yaml"))) == 2
 
 
 def test_a_run_on_request_counts_a_siblings_red_as_expected(tmp_path: Path, repo_root: Path):

@@ -101,42 +101,6 @@ def validate_spec_ref(
     return None
 
 
-def validate_decision_ref(design_ref: str | None, repo_root: Path) -> list[str]:
-    """Validates that a design_ref points to an existing accepted DEC-* decision file."""
-    if not design_ref:
-        return []
-
-    errors: list[str] = []
-    dec_path = (repo_root / design_ref).resolve()
-    if not path_is_inside_repo(dec_path, repo_root):
-        return [f"Path traversal forbidden: '{design_ref}' is outside repository root"]
-    if not dec_path.is_file():
-        return [f"Referenced decision record does not exist: '{design_ref}'"]
-
-    try:
-        meta, _ = parse_frontmatter(dec_path.read_text(encoding="utf-8"))
-        status = meta.get("status")
-        if status != "accepted":
-            errors.append(
-                f"Referenced decision '{dec_path.name}' has status '{status}', "
-                f"must be 'accepted' (Change is blocked-on-decision)"
-            )
-        elif not verdict_stands(
-            decision_rows(repo_root, meta.get("change") if isinstance(meta.get("change"), str) else None),
-            subject=f"decision:{meta.get('id') or dec_path.stem}",
-            decision="accepted",
-            rel=dec_path.resolve().relative_to(repo_root.resolve()).as_posix(),
-            artifact=dec_path,
-        ):
-            errors.append(
-                f"Referenced decision '{dec_path.name}' is accepted without deltafuse decide"
-            )
-    except Exception as ex:
-        errors.append(f"Failed to parse decision record '{dec_path.name}': {ex}")
-
-    return errors
-
-
 def spec_ref_is_under_docs_spec(spec_ref: str, repo_root: Path) -> bool:
     """True if the resolved spec_ref file lives under docs/spec/ inside repo_root."""
     file_part = spec_ref.split("#", 1)[0]

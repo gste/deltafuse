@@ -39,7 +39,6 @@ STANDARD_KEY_ORDERS: dict[str, list[str]] = {
         "red",
         "summary",
         "changed_paths",
-        "spec_status",
         "base_revision",
         "recorded_by",
         "recorded_sha256",

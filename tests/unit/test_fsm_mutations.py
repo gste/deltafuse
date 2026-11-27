@@ -30,7 +30,6 @@ def test_mutation_t1_green_evidence_in_red_folder_rejected(tmp_path: Path):
         "result": "passed",
         "summary": "Faked green evidence in red folder",
         "changed_paths": ["src/core.py"],
-        "spec_status": "unchanged",
         "base_revision": compute_product_baseline_revision(tmp_path),
     }
     write_stamped_evidence(red_dir / "TASK-001.yaml", green_fake, tmp_path)
@@ -61,7 +60,6 @@ def test_mutation_t2_red_evidence_with_passed_result_rejected(tmp_path: Path):
         "red": "authentic",
         "summary": "Test passed in red phase",
         "changed_paths": ["tests/test_task.py"],
-        "spec_status": "unchanged",
     }
     write_stamped_evidence(red_dir / "TASK-001.yaml", passed_red, tmp_path)
 
@@ -89,7 +87,7 @@ def test_mutation_t3_converged_gate_fails_with_pending_tasks(tmp_path: Path):
     write_stamped_evidence(ver_dir / "run.yaml", {
         "schema_version": 4, "change": "CHG-203", "phase": "suite",
         "timestamp": "2026-09-05T12:00:00Z", "command": "pytest", "exit_code": 0,
-        "result": "passed", "summary": "Passed", "changed_paths": [], "spec_status": "unchanged",
+        "result": "passed", "summary": "Passed", "changed_paths": [],
         "base_revision": compute_product_baseline_revision(tmp_path),
     }, tmp_path)
 
@@ -140,7 +138,6 @@ def test_mutation_t4_evidence_for_nonexistent_task_rejected(tmp_path: Path):
         "red": "authentic",
         "summary": "Phantom task test",
         "changed_paths": ["tests/phantom.py"],
-        "spec_status": "unchanged",
     }
     write_stamped_evidence(red_dir / "TASK-999.yaml", phantom_evidence, tmp_path)
 
@@ -288,7 +285,6 @@ def test_mutation_t4_evidence_with_empty_tasks_directory_rejected(tmp_path: Path
         "result": "expected-failure",
         "summary": "Phantom",
         "changed_paths": ["tests/test.py"],
-        "spec_status": "unchanged",
     }
     write_stamped_evidence(red_dir / "TASK-001.yaml", phantom_evidence, tmp_path)
 

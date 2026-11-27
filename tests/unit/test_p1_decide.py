@@ -7,7 +7,6 @@ from pathlib import Path
 from deltafuse.core import receipts
 from deltafuse.core.decide import apply_decision, return_change
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import verdict_stands
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
@@ -56,15 +55,15 @@ def test_a_verdict_no_longer_stands_once_its_file_changed(tmp_path: Path, repo_r
     builder.step_specify()
     delta = builder.change_dir / "spec-delta.md"
     rel = "docs/changes/CHG-732/spec-delta.md"
-    assert verdict_stands(builder.change_dir, rel=rel, subject="spec", decision="accepted", artifact=delta)
+    assert receipts.verdict_stands(receipts.records(builder.change_dir), rel=rel, subject="spec", decision="accepted", artifact=delta)
     # 3.4 П9: decide no longer rewrites spec-delta.md, so the fixture's own bytes stand; make them LF
     # first, then give them a CRLF checkout.
     delta.write_bytes(delta.read_bytes().replace(b"\r\n", b"\n"))
-    assert verdict_stands(builder.change_dir, rel=rel, subject="spec", decision="accepted", artifact=delta)
+    assert receipts.verdict_stands(receipts.records(builder.change_dir), rel=rel, subject="spec", decision="accepted", artifact=delta)
     delta.write_bytes(delta.read_bytes().replace(b"\n", b"\r\n"))  # a checkout's line endings: still it
-    assert verdict_stands(builder.change_dir, rel=rel, subject="spec", decision="accepted", artifact=delta)
+    assert receipts.verdict_stands(receipts.records(builder.change_dir), rel=rel, subject="spec", decision="accepted", artifact=delta)
     delta.write_text(delta.read_text(encoding="utf-8") + "\nmore\n", encoding="utf-8")
-    assert not verdict_stands(builder.change_dir, rel=rel, subject="spec", decision="accepted", artifact=delta)
+    assert not receipts.verdict_stands(receipts.records(builder.change_dir), rel=rel, subject="spec", decision="accepted", artifact=delta)
 
 
 def test_a_decision_without_a_change_is_a_product_level_record(tmp_path: Path, repo_root: Path):
@@ -75,6 +74,5 @@ def test_a_decision_without_a_change_is_a_product_level_record(tmp_path: Path, r
     [record] = [r for r in receipts.product_records(tmp_path) if r["kind"] == "decide"]
     assert record["change"] is None and record["act"]["subject"] == "decision:DEC-0007"
     assert record["paths"] == {"docs/decisions/DEC-0007.md": receipts.file_digest(dec)}
-    assert verdict_stands  # the reader goes through receipts.decision_rows
     assert receipts.verdict_stands(receipts.decision_rows(tmp_path, None), rel="docs/decisions/DEC-0007.md",
                                    subject="decision:DEC-0007", decision="accepted", artifact=dec)

@@ -629,11 +629,6 @@ def suite_record(change_dir: Path | str, product_root: Path | str, templates: Te
     return data
 
 
-def suite_records(change_dir: Path | str) -> list[Path]:
-    folder = Path(change_dir) / "evidence" / SUITE_DIR
-    return sorted(folder.glob("*.yaml")) if folder.is_dir() else []
-
-
 def lagging_reds(change_dir: Path | str, product_root: Path | str) -> set[str]:
     """The frozen Red tests of one Change's live `changes` tasks that have no authentic Green yet."""
     import yaml
@@ -751,7 +746,6 @@ def run_suite(change_dir: Path | str, product_root: Path | str, templates: Templ
         "unexpected": unexpected,
         "tests": suite_tests,
         "summary": got.log[-800:] if got.log else "no output",
-        "spec_status": "unchanged",
         "tree": tree,
         "base_revision": manifest.base_revision_of(tree),
     }

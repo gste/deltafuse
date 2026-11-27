@@ -11,7 +11,6 @@ from typing import Any
 import yaml
 
 from deltafuse.core.config import config_section
-from deltafuse.core.frontmatter import iter_frontmatter
 from deltafuse.core.fsm import find_repo_root
 from deltafuse.core.context import posix_relpath
 from deltafuse.core.steps import STEP_CONTRACTS
@@ -52,11 +51,6 @@ class WorkItem:
 
 def _rel(root: Path, path: Path) -> str:
     return path.resolve().relative_to(root.resolve()).as_posix()
-
-
-def _task_sort_key(task_id: str) -> tuple[int, str]:
-    digits = "".join(c for c in task_id.split("-", 1)[-1] if c.isdigit())
-    return (int(digits) if digits else 0, task_id)
 
 
 def _item_for_step(
@@ -168,17 +162,6 @@ def pending_intake_sources(product_root: Path) -> list[str]:
         if path.is_file() or path.is_dir():
             out.append(rel)
     return out
-
-
-def _load_tasks(change_path: Path) -> list[tuple[str, str, Path, dict[str, Any]]]:
-    """(id, "", file, frontmatter) of each readable task, in task-number order (no status is read)."""
-    found = [
-        (meta["id"], "", task_file, meta)
-        for task_file, meta in iter_frontmatter(change_path / "tasks")
-        if isinstance(meta.get("id"), str)
-    ]
-    found.sort(key=lambda row: _task_sort_key(row[0]))
-    return found
 
 
 DEFAULT_ADAPTER_ROOTS = (".agents/skills", ".cursor/skills", ".gemini/skills")

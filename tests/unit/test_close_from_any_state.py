@@ -152,7 +152,6 @@ def test_superseding_the_last_task_through_the_core_reaches_the_same_halt(tmp_pa
             "schema_version": 4, "change": "CHG-783", "task": "TASK-001", "phase": "red",
             "timestamp": "2026-11-17T10:00:00Z", "command": "pytest tests/test_task-001.py", "exit_code": 0,
             "result": "already-green", "summary": "passes", "changed_paths": ["tests/test_task-001.py"],
-            "spec_status": "unchanged",
         },
         tmp_path,
     )

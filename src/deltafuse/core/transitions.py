@@ -70,11 +70,6 @@ def change_id_of(change_path: Path | str) -> str:
     return str(cid or Path(change_path).name)
 
 
-def change_records(change_path: Path | str) -> list[dict[str, Any]]:
-    """The Core's records of one Change, oldest first: its own journal (core/receipts.py)."""
-    return receipts.records(change_path)
-
-
 def record_decide(
     change_path: Path | str,
     *,
@@ -97,37 +92,6 @@ def record_decide(
         change_path, change=change_id_of(change_path), kind="decide", act=act, paths=paths, by="human",
         human_check=human_check, tree=tree, who=who,
     )
-
-
-def verdict_stands(
-    change_path: Path | str,
-    *,
-    rel: str,
-    subject: str,
-    decision: str,
-    artifact: Path | None = None,
-) -> bool:
-    """The human's latest verdict on this file of the Change is this one, and the file is still what
-    the verdict wrote (the latest `decide` record of the Change's journal naming the path)."""
-    return receipts.verdict_stands(
-        receipts.records(change_path), rel=rel, subject=subject, decision=decision, artifact=artifact,
-    )
-
-
-def latest_gate(change_path: Path | str, gate: str) -> dict[str, Any] | None:
-    """The `gate` record of `gate` the Change's records hold now (folded), or None."""
-    from deltafuse.core.gates import fold
-
-    return fold(change_path).held.get(gate)
-
-
-def task_verdict(change_path: Path | str, task: str) -> str | None:
-    """The human's latest decision on this task of the Change (`cancelled`, `returned`), or None."""
-    return receipts.task_verdict(change_path, task)
-
-
-def task_reopened(change_path: Path | str, task: str) -> bool:
-    return task_verdict(change_path, task) == "returned"
 
 
 # Closes the human records with `deltafuse decide <change-dir> --close --status <status> --note ...`.
@@ -191,12 +155,6 @@ def green_attempt_error(change_path: Path, product_root: Path, task_id: str) -> 
         ):
             return None
     return f"no issue is raised on task {task_id} before a Green attempt against the oracle Red froze: {retry}"
-
-
-def red_result(change_path: Path, task_id: str) -> str | None:
-    """The `result` of a task's Red record, or None when it has none."""
-    result = (_evidence_record(change_path, "red", task_id) or {}).get("result")
-    return str(result) if result else None
 
 
 def already_green_advice(change_path: Path | str, task_id: str) -> str:

@@ -2,7 +2,6 @@ from pathlib import Path
 from deltafuse.core.integrity import (
     find_spec_anchors,
     validate_spec_ref,
-    validate_decision_ref,
 )
 
 
@@ -43,15 +42,6 @@ def test_validate_spec_ref_rejects_path_traversal(tmp_path: Path):
     assert "does not exist" not in missing_outside
 
     assert validate_spec_ref("docs/spec/core.md#REQ-01", repo) is None
-
-
-def test_validate_decision_ref_rejects_path_traversal(tmp_path: Path):
-    outside = tmp_path / "DEC-999.md"
-    outside.write_text("---\nstatus: accepted\n---\n", encoding="utf-8")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    errs = validate_decision_ref("../DEC-999.md", repo)
-    assert any("Path traversal forbidden" in e for e in errs)
 
 
 SPEC_WITH_OWN_PREFIX = (
@@ -110,13 +100,12 @@ def _write_dec(root: Path, name: str, **fields: str) -> Path:
 
 def test_accepted_decision_rewritten_after_the_click_is_unrecorded(tmp_path: Path, repo_root: Path):
     from deltafuse.core.decide import apply_decision
-    from deltafuse.core.integrity import find_unrecorded_terminal_decisions_for_change, validate_decision_ref
+    from deltafuse.core.integrity import find_unrecorded_terminal_decisions_for_change
 
     root = _dec_product(tmp_path, repo_root, "CHG-001")
     dec = _write_dec(root, "DEC-0001-storage.md", id="DEC-0001", status="proposed", change="CHG-001", body="Use Postgres.")
     apply_decision(root, status="accepted", decision="DEC-0001", note="the answer")
     assert find_unrecorded_terminal_decisions_for_change("CHG-001", root) == []
-    assert validate_decision_ref("docs/decisions/DEC-0001-storage.md", root) == []
 
     # The same bytes with CRLF line ends (a checkout under core.autocrlf) are still the human's.
     dec.write_bytes(dec.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
@@ -124,7 +113,6 @@ def test_accepted_decision_rewritten_after_the_click_is_unrecorded(tmp_path: Pat
 
     dec.write_text(dec.read_text(encoding="utf-8").replace("Use Postgres.", "Use a CSV file."), encoding="utf-8")
     assert find_unrecorded_terminal_decisions_for_change("CHG-001", root)
-    assert validate_decision_ref("docs/decisions/DEC-0001-storage.md", root)
 
 
 def test_a_reused_decision_id_does_not_borrow_the_answer(tmp_path: Path, repo_root: Path):

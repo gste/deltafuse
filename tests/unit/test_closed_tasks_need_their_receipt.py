@@ -50,7 +50,7 @@ def _already_green_red(builder: MockChangeBuilder, task_id: str) -> None:
             "schema_version": 4, "change": builder.change_id, "task": task_id, "phase": "red",
             "timestamp": "2026-11-17T10:00:00Z", "command": f"pytest tests/test_{task_id.lower()}.py",
             "exit_code": 0, "result": "already-green", "summary": "passes on unchanged code",
-            "changed_paths": [f"tests/test_{task_id.lower()}.py"], "spec_status": "unchanged",
+            "changed_paths": [f"tests/test_{task_id.lower()}.py"],
         },
         builder.root_dir,
     )

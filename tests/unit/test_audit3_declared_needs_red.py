@@ -36,7 +36,6 @@ def _red(builder: MockChangeBuilder, **overrides) -> Path:
         "red": "authentic",
         "summary": "failed as expected",
         "changed_paths": ["tests/test_task-001.py"],
-        "spec_status": "unchanged",
         "tests": {"source": "pytest", "failed": ["tests.test_task_001::test_x"]},
         **overrides,
     }

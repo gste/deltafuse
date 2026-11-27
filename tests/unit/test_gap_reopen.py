@@ -175,7 +175,7 @@ def test_tasks_missing_leaves_decompose_its_turn_for_a_slice_with_no_task(tmp_pa
         "schema_version": 4, "change": "CHG-221", "task": "TASK-002", "phase": "red",
         "timestamp": "2026-11-18T12:00:00Z", "command": "pytest tests/test_task-002.py", "exit_code": 1,
         "result": "expected-failure", "red": "authentic", "summary": "failed",
-        "changed_paths": ["tests/test_task-002.py"], "spec_status": "unchanged",
+        "changed_paths": ["tests/test_task-002.py"],
         "tests": {"source": "pytest", "failed": ["tests.test_task_002::test_x"]},
     })
     assert done(change)[1] == 0 and fold(change).last_gate == "declared"

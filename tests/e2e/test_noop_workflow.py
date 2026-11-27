@@ -44,7 +44,6 @@ def test_noop_not_reproduced_lifecycle(tmp_path: Path, repo_root: Path):
         "result": "not-reproduced",
         "summary": "Bug could not be reproduced under specified test conditions",
         "changed_paths": ["tests/test_bug.py"],
-        "spec_status": "unchanged",
     }
     write_stamped_evidence(red_dir / "TASK-001.yaml", ev_not_rep, tmp_path)
     # The Red record declares the task (3.4 П9).

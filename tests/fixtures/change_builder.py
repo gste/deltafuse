@@ -475,7 +475,7 @@ def write_v4(change_dir: Path, phase: str, task: str | None, fields: dict[str, A
     payload: dict[str, Any] = {
         "schema_version": 4, "change": change_id, "task": task, "phase": phase, "timestamp": _now(),
         "command": _command(root, "suite" if phase == "suite" else "select"), "exit_code": 0, "summary": "",
-        "spec_status": "unchanged", **fields,
+        **fields,
     }
     payload["tree"] = manifest.record_tree(root, change_dir, sections=manifest.EVIDENCE_SECTIONS)
     if phase in ("red", "green"):

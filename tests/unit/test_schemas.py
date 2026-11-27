@@ -60,7 +60,6 @@ def test_evidence_schema_validation(registry: SchemaRegistry):
         "red": "authentic",
         "summary": "Test failed with AssertionError as expected",
         "changed_paths": ["tests/test_auth.py"],
-        "spec_status": "unchanged",
         "tests": {"source": "pytest", "failed": ["tests.test_auth::test_x"],
                   "cases": [{"id": "tests.test_auth::test_x", "red": "assertion"}]},
     }
@@ -87,7 +86,6 @@ def test_evidence_schema_validation(registry: SchemaRegistry):
         "result": "passed",
         "role": "baseline",
         "summary": "Suite passed",
-        "spec_status": "unchanged",
         "expected": [],
         "unexpected": [],
         "base_revision": "sha256:" + ("0" * 64),
