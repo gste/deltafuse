@@ -156,6 +156,12 @@ def test_next_json_declare_envelope_keeps_tests_and_task_paths(
     assert "src/secret.py" not in envelope["write"]
     assert "src/**" not in envelope["write"]
 
+    from deltafuse.core.leash import envelope_errors
+
+    assert envelope_errors(["src/core.py", "tests/test_task-001.py"], envelope, baseline="accepted") == []
+    refused = envelope_errors(["src/other.py"], envelope, baseline="accepted")
+    assert any("outside the declare write envelope" in e for e in refused)
+
 
 def test_next_json_implement_envelope_uses_task_allowed_paths(
     tmp_path: Path, repo_root: Path, capsys
@@ -458,6 +464,14 @@ def test_leash_accepts_decide_spec_and_rejects_an_edited_verdict(tmp_path: Path,
     ret, data = _leash_diff(tmp_path, capsys)
     assert ret == 1
     assert any("append-only" in row for row in data["violations"])
+
+
+def test_leash_without_product_root_still_refuses_core_journals():
+    """The host's check of an envelope (no repository to verify against) keeps DF3-007 strict."""
+    from deltafuse.core.leash import envelope_errors
+
+    errors = envelope_errors([".deltafuse/transitions.jsonl"], None, baseline="draft")
+    assert errors and "Core-owned" in errors[0]
 
 
 def test_leash_accepts_a_slices_done_and_rejects_a_hand_edit_after_it(
