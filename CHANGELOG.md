@@ -7,6 +7,213 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-11-27
+
+An audit of the idea behind 3.3 found that the Core stored what it could compute and asked the Worker to name what
+it already knew; the 3.3.13 fixes that did not hold had trusted a field the Worker writes or a human's record no
+later event voided. 3.4 rebuilds the Core on its own facts. The Core computes the state of a Change, its tasks and
+slices from the receipts the Change keeps; nothing stores a status. Every gate is one table of requirements, each
+owned by the Worker, the human or the Core, and `next` names the first one not met. A Change is one model, defined
+once, from which the Writer's checks, the schemas and the forms are made. The human's verdict is one record that
+names its subject and voids what rested on it. The leash and the proof are facts of the Core: the write set it
+computes at Decompose, judged against the final diff, and the test runs it builds from the human's templates and
+reads from the runner's reports. This is a hard switch with no compatibility layer; see
+[Upgrading a product](#upgrading-a-product-hard-switch).
+
+### Changed
+
+- **State is computed from receipts.** Each Change keeps its own journal, `docs/changes/<dir>/receipts.jsonl`: every
+  gate, step `done`, Writer write, `decide`, `return` and the archive, chained by `seq`/`prev`/`digest`, with the
+  `manifests/` and `snapshots/` the records name. It goes to the archive with the Change, so two branches with a
+  Change each merge without a conflict. No Change, task, slice or spec-delta stores a status; a `status` written by
+  hand is a schema error. A verdict on a Decision without a Change, the human's allowance and `init` are files of
+  their own in `.deltafuse/receipts/` - commit them (`git add -f` where `.deltafuse/` is excluded).
+- **Every gate is a table of requirements, and `next` names the first one not met.** A requirement has an owner -
+  `worker`, `human` or `core` - and every gate records the manifest of the code, the specification and the Change
+  (`tree`). `deltafuse next --json` is schema 2: one selected `requirement {id, owner, unit}` with its
+  `instruction`, `errors`, and `read`, `write` and `do` commands as data, a `form` when it writes a kind, and the
+  other Changes under `waiting`. Exit 0 is the Worker's work or done, 1 a human's halt, 2 an unreadable product.
+  `next <change> --explain` shows every gate's requirements. The Worker protocol is written once, in `/run` and the
+  product's AGENTS.md; the step skills no longer name lifecycle commands. The gate after Declare is `declared`.
+- **One Change model; the Writer writes a file and a record.** Every kind the Worker writes is defined once in
+  `core/model.py` - its place, the step that owns it, each field's type, owner and instruction - and the Worker
+  schemas, the Writer contract's field table, the refusals and the forms are made from it. `deltafuse artifact
+  write` replaces one file and appends one `write` record; the same bytes are a no-op, a cut write is finished by
+  running it again, and a file edited by hand takes only a whole write. Exit 0 written or no-op, 1 refused with the
+  kind's form and the errors by field path, 2 cannot run.
+- **The Writer checks the whole Change when it writes**: every request claim routed exactly once, capabilities from
+  the catalogue, a slice under a routed primary capability, task links that exist and form no cycle, specification
+  files that exist. Each kind is written only while its step is open - routing, slices and change.yaml until
+  `analyzed`, spec-delta until `specified`, tasks until `decomposed` - and the refusal names the human's way back.
+  Routing is thus fixed before Decompose, where rewriting it passed the ownership check.
+- **Intake writes claims as typed input** (`--kind request`, `[{kind, text}]`). The Core numbers them `CR-NNN` in
+  request.md's frontmatter, and `sources` replaces change.yaml's `source.intake_refs`. A slice is named by its
+  primary capability (`slices/<capability>.md`) and its claims are computed; a task names `slice: <capability>`.
+  spec-delta.md is prose, one `## <capability>` section per slice.
+- **The Core computes the specification difference.** `deltafuse new` records its base from the product's `HEAD`
+  (from the disk without git); an edit after `new`, or one left uncommitted before it, is the Change's difference.
+  The human's acceptance holds the difference and the cited sections; `decide --allow` on a specification file
+  makes its text the new base.
+- **Specify runs for every Change, and the human is asked only when it matters**: when the difference is not empty,
+  when a request claim of kind `expectation` stands over an empty difference (the halt names the claims and offers
+  "requirements unchanged" or a return to Specify), or while a `return --to specify` stands. The `spec` halt carries
+  `covers`: the difference and the cited sections.
+- **`intent` is a label.** No gate reads it. `deltafuse new --intent <intent>` sets it, it is writable until Analyze
+  closes, and the board card shows it (`board --json` `intent`).
+- **The human's verdict is one record.** Every `decide` and `return` record carries `subject`, `decision`, `note`,
+  `was` (the subject as the human saw it) and `who` (from git config, else the OS user: an attribution, not an
+  authentication; it lands in committed journals). A later verdict voids the gates that rested on its subject.
+- **The reason reaches the Worker, and a repeat is refused.** The human's note, a Decision's answer or a dismissal
+  goes into the step's instruction, and proposing again what the human returned is refused (`<gate>.changed`). A
+  Decision is answered with `decide --decision <id> --note "<answer>"` (the note is required, and `answer` is written
+  to its frontmatter); a Decision may also be `rejected`.
+- **Verify writes nothing.** `converged` is computed by the Core; Verify says `done` (`converged.done`) or raises an
+  issue. verification.md and its `- Outcome:` lines are no longer read.
+- **The leash judges the final diff against each Change's write set**, which the Core computes when Decompose
+  closes. The pre-commit hook judges the index against the merge-base with the main branch (`workflow.base_branch`,
+  else `origin/HEAD`, else `main`/`master`); CI judges `base...head` without the working tree's untracked files.
+  `deltafuse leash --json` returns `base` and `changes` instead of `envelope`, and `deltafuse leash <change-dir>`
+  judges with that Change acting.
+- **Every gate checks what its step changed.** `<gate>.phase` compares the manifests since the step began, without
+  git, and `<gate>.scope` follows it; under `advisory` the findings go into `act.leash`. Evidence `changed_paths`
+  come from the manifests, so a test committed mid-Declare is still part of Red.
+- **Ownership is checked at Decompose.** `decomposed.ownership` refuses a task path in a capability's code that the
+  Change does not route as primary, and lists files no capability owns as `unowned`.
+- **The Core builds and runs every test command** from the human's `workflow.tests`: `kind` (`maven`, `gradle` or
+  `pytest`), `suite`, `select` with one `{tests}`, and optional `report`, `timeout` and `check`. The Worker passes no
+  command: `deltafuse evidence <change> --phase red|green|suite [--task <id>]`. Evidence is schema 4 only, and in a
+  Maven reactor a test id carries its module (`core/demo.X::m`).
+- **Red and Green are read from the runner's JUnit XML.** Red is a failure on an assertion or an exception whose top
+  project frame is product code; any other failure, a test that did not run and an absent test are refused, naming
+  `path:line`. Green runs the frozen Red tests alone and must change a product file in the task's `allowed_paths`.
+- **The whole suite runs once per manifest** - at `decomposed` (the baseline), `implemented` and `converged` - and
+  `--phase suite` runs it on request. Frozen Reds of tasks that have no Green yet, also another Change's, are
+  expected; a Change's own Red that is not green holds its `implemented`. Running the suite again on the baseline
+  tree keeps the baseline record.
+- **Tests that existed before a Change are frozen** by the baseline run (Python per test, JVM per file). A changed
+  one stops `implemented.suite` and `converged.suite` unless a task names its file, which puts the plan in front of
+  the human (`existing_tests`).
+- **Coverage is by section.** Each section the Change adds or modifies needs a live task with `requirement_delta:
+  changes` that cites it (`decomposed.delta`); coverage.yaml lists `sections` and no claim status.
+- **The Core gives the Change its id.** `deltafuse new <product-root> --title "<title>"` prints
+  `CHG-<yyyymmdd>-<words>-<4 hex>` (Cyrillic transliterated by GOST 7.79-2000 B) and the path; a positional id is an
+  error. The archive is `docs/archive/changes/<id>/`; earlier `<date>-<id>` archives stay and are read by
+  change.yaml's id.
+- **Halt contract v2**: `$id` `.../halt/v2`, a choice's `command` may be `deltafuse decide ...` or `deltafuse
+  return ...`, choice ids are stable, and `plan` is a new kind. **`board --json` is schema 2**: columns `opened` and
+  the seven gates; a card has `column`, `gate`, `closed` and `intent`, and no `status`.
+- **One pin check.** `validate-layout`, the Writer, the gates, `next`, `done`, `evidence`, `new`, `check` and the
+  leash ask the same question; the Writer now also refuses where config and lock disagree. `lock.yaml` is the pin
+  only - `schema_version` and `framework`.
+- The Analyze name-family rule is a warning in the `spec` halt, not an `analyzed` requirement. `deltafuse
+  capability propose` requires `--change <change-dir>`, so two branches' proposals merge.
+
+### Added
+
+- **`deltafuse done <change> [--json]`** ends the Worker's step: it records the step and each gate whose
+  requirements hold, and closes a converged Change to the archive. It never takes a gate name or a status.
+- **`deltafuse return <change> --to intake|analyze|specify|decompose|declare|implement [--task <id>] --note
+  "<why>"`** sends a Change back from any gate before `converged`. Nothing is moved, and a Red or Green taken before
+  a return that names its task no longer counts.
+- **`deltafuse issue <change> [--task <id>] --note "<what is wrong>"`** raises the Worker's problem for the human.
+  `next` halts on it (`open.issues`) until a return, a cancel, `decide --dismiss <seq> --note` or a close; refusals
+  point the Worker to `issue`, never to the human's command.
+- **`deltafuse check <product-root> [--base <rev>] [--ci] [--json]`** judges after a merge what the closed Changes
+  pinned and runs the whole suite once; exit 0 green, 1 findings, 2 cannot judge. It checks that each accepted
+  section has one head and the disk holds its text, that frozen tests are in place and pass unless an act that saw
+  the freeze changed the file, the requirements those tests guard, one directory per Change id, intact journals, and
+  the rest of the suite. A red frozen test, a duplicate id or an accepted section merged from two edits was seen by
+  nobody before.
+  - `decide --spec --status accepted` and `decide --allow` record what they saw (`act.over`): the acts on each
+    section and the freezes in each file. The human clears a red section with an allowance of the merged file or a
+    Change that changes the section.
+  - Locally a red check writes `docs/intake/check-<date>-<head>.md`. While the tree has no check record, `next` asks
+    for `deltafuse check` (`product.check`) and proposes `new --intent bugfix` for the intake; that bugfix's baseline
+    expects the tests the intake names. Closing a converged Change records the check itself when its suite ran on
+    that tree.
+  - `init` installs `.github/workflows/deltafuse-check.yml` (`check --ci` on pull requests and pushes). The leash
+    workflow template no longer runs `pytest`.
+- **`deltafuse decide <product-root> --allow <path>... --note "<why>"`**: the human's allowance, with a receipt, for
+  files changed outside any Change. It replaces `git commit --no-verify`, and CI accepts it, also for changes to the
+  human's settings.
+- **An optional `plan` Human Gate** (`workflow.human_gates: [spec, plan]`) with halt kind `plan`, accepted with
+  `deltafuse decide <change-dir> --plan --status accepted --note "<why>"`; `deltafuse return --to decompose` sends
+  the plan back.
+- **Changes that keep behaviour.** `requirement_delta: preserves` covers refactorings and dependency or build
+  updates: the task has no Red and no Green, lists product paths and no test, and keeps a cited requirement.
+  `implemented.preserves` checks that the product changed since `decomposed` and the existing tests did not, and the
+  whole suite runs before and after. A refactoring that changes no section and states no `expectation` reaches the
+  archive without the human.
+
+### Removed
+
+- `deltafuse advance`, `state`, `check-gate`, `coverage` and `archive`, and `next --step` / `--list`; `done
+  --blocked`.
+- `decide --spec --status rejected`, `decide --plan --status rejected`, `decide --task ... reopened` and `--gap`:
+  they are `deltafuse return`. `reopened/` is gone.
+- `workflow.test_commands` and `workflow.evidence_timeout`, the `--changed-path` and `--timeout` options, the
+  regression phase and `evidence/verification/run.yaml`, and the private-access check.
+- The shared `.deltafuse/transitions.jsonl`, `gate-journal.jsonl` and `journal-head`, the Writer's
+  `.deltafuse/receipts/tx-*.json` and its transaction journal `.deltafuse/journal/`, and the integrity profiles
+  other than `local`.
+- Fields that no gate needed: risk, analysis, framework, policies, confidence, a slice's title, a task's
+  kind/design_ref/context_budget/forbidden_paths, a Decision's kind/owner/date/affects/supersedes, the Writer's
+  `target`, `request_id` and `canonicalize_metadata`, `O1`/`E1` claim ids, change.yaml's index,
+  `intake.spec_clean`, `act.intent`, `act.skipped` and the evidence field `spec_status`.
+- The configuration keys that did nothing: `paths`, `workflow.auto_accept_decisions`, `workflow.integrity_profile`,
+  `workflow.call_width`, `workflow.schema_version` and `project.capability_catalog`. `validate-config` refuses them
+  as unknown keys.
+- `docs/testing-strategy.md` (the test strategy is tests/README.md); the documents no longer describe a typed Delta
+  or verification.md. For code that imports the Core: the hook is `deltafuse.core.hook`, `task_envelope_errors` and
+  `unreachable_green_errors` moved to `deltafuse.core.writeset`, and `runners.py`, `red_cause.py`, `test_graph.py`
+  and the helpers only tests used are gone.
+
+### Fixed
+
+- **Commits mid-Change no longer change the leash's verdict**, nor do revert, stash, squash or rebase. A human's
+  commit of a file outside every envelope (README, `pom.xml`, `.gitignore`) blocked the step for good; the human
+  now allows it with `decide --allow`.
+- **Upgrading a product under `leash: enforce` no longer needs `--no-verify`**: the upgrade commit passes the hook
+  by the `init` record.
+- **An upgrade no longer launders an edit.** The `init` record vouched for the whole bytes of the files it watched,
+  so an edit of `.deltafuse/config.yaml` lying on the disk before `init --force` (`code_roots`, `leash: off`)
+  passed the hook and CI. The record now holds `was`, each path as `init --force` found it, and vouches for a path
+  only when the base of the commit or CI range holds those bytes or another record vouches for them; the refusal
+  names `decide --allow`. `init` keeps the pre-commit hook while the committed leash mode is stricter than the one
+  on the disk.
+- **A Writer's Decision no longer refuses Red**, and **`decide --allow` no longer waits for the next second**.
+- **The queue and the gate agree**: the dead end from `normalized` to `analyzed` is gone.
+- **The clone's own state is git-ignored**: the mutation lock is `.deltafuse/tmp/locks/mutation.lock` and the bench
+  journal `.deltafuse/tmp/bench-journal.jsonl`, so a commit made while a command runs no longer takes them.
+
+### Upgrading a product (hard switch)
+
+A 3.4 Core refuses a product that still has the 3.3 journals and names `deltafuse init <product-root> --force`.
+
+- **Close the live Changes first.** `init --force` refuses while any Change is in `docs/changes/` or the 3.3
+  Writer left a transaction open. With the 3.3 Core the product pins, finish each Change and `deltafuse archive` it,
+  or have the human close it (`decide <change-dir> --close --status rejected|superseded --note "<why>"`, then
+  `deltafuse archive`); open it again on 3.4. A Change opened before 3.4 has no difference base and no journal of
+  its own.
+- **`deltafuse init <product-root> --force`** then, judging everything before it writes anything:
+  - translates `workflow.test_commands` with one Maven, Gradle or pytest command into `workflow.tests`; otherwise
+    it stops and prints the block for the human to write;
+  - strips the dead keys from config.yaml line by line, leaving every other line and comment, and writes the lock
+    as the pin only;
+  - moves `.deltafuse/transitions.jsonl`, `gate-journal.jsonl`, `journal-head`, `receipts/tx-*.json` and
+    `snapshots/` byte for byte to `docs/archive/legacy-3.3/`, and removes `.deltafuse/journal/`;
+  - adds `.github/workflows/deltafuse-check.yml`; an existing leash workflow is not touched;
+  - writes an `init` record to `.deltafuse/receipts/` of what it wrote and moved, with what it found (`was`).
+    Commit it with the upgrade; the commit passes the enforce hook. An edit of the human's settings made before
+    the upgrade needs `deltafuse decide <product-root> --allow .deltafuse/config.yaml`.
+- `scripts/init.sh` and `init.ps1` write no `init` record and strip no keys: an upgrade through them under
+  `enforce` needs an allowance.
+- Archived 3.3 Changes stay as they are: history without a journal of their own.
+- **Hosts must change:** read halt contract v2 (`deltafuse return ...` choices, stable choice ids, the `plan` kind),
+  `next --json` v2 (the selected requirement, its `do` commands, among them `product.check`'s, and the new exit
+  codes) and `board --json` v2; read `leash --json` `base` and `changes`; run the `deltafuse-check.yml` workflow in
+  CI. Tools that compare JVM test ids should expect the module prefix. Fuseback 3.4.0 is the pair of this release.
+
 ## [3.3.14] - 2026-11-18
 
 The fixes from two Fable 5.2 audit rounds - an audit of 3.3.13 and a second pass that probed the merged fixes - plus
