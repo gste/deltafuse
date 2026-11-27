@@ -4,7 +4,7 @@
 
 > A context-sliced, specification-driven engineering framework for AI-assisted software development.
 
-DeltaFuse turns an unstructured feature or bug report into a typed Delta, applies it to the affected artifact layers, and proves that specification, tasks, tests, and code converge.
+DeltaFuse turns an unstructured feature or bug report into a Change, applies it to the affected artifact layers, and proves that specification, tasks, tests, and code converge.
 
 ```text
 Request -> Analyze -> Delta -> Fuse -> Converge
@@ -59,7 +59,7 @@ flowchart LR
 | Step      | Skill        | Primary result                                                               |
 |-----------|--------------|------------------------------------------------------------------------------|
 | Intake    | `/intake`    | Immutable request and Change root                                            |
-| Analyze   | `/analyze`   | Routing, slices, Decisions, typed deltas                                     |
+| Analyze   | `/analyze`   | Routing, slices, Decisions                                                   |
 | Specify   | `/specify`   | Accepted normative state or proven unchanged spec                            |
 | Decompose | `/decompose` | Atomic tasks inside the Change                                               |
 | Declare   | `/declare`   | Declared Red oracle: what must become true, proven failing on unchanged code |

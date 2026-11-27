@@ -204,3 +204,17 @@ def test_the_clones_own_state_stays_out_of_a_commit(tmp_path: Path):
         journal.parent.mkdir(parents=True, exist_ok=True)
         journal.write_text("{}\n", encoding="utf-8")
         assert git(root, "status", "--porcelain", "--untracked-files=all").stdout.strip() == ""
+
+
+def test_the_documents_promise_nothing_the_core_does_not_do():
+    """П11 section 1.6: no command writes a typed delta (B-10), `verification.md` went in П5, the dead keys went in
+    step 3, and testing-strategy.md described 2.0 (owner's decision 6: tests/README.md is the strategy)."""
+    docs = [*REPO_ROOT.glob("README*.md"), *(REPO_ROOT / "docs").rglob("*.md"),
+            *(REPO_ROOT / "process" / "skills").rglob("SKILL.md"), *(REPO_ROOT / "src" / "deltafuse" / "assets").rglob("*.md")]
+    texts = {path.relative_to(REPO_ROOT).as_posix(): path.read_text(encoding="utf-8") for path in docs}
+    assert [rel for rel, text in texts.items() if re.search(r"typed delta|типизированн\w* (дельт|Delta|набор)|дельты строго", text, re.I)] == []
+    assert [rel for rel, text in texts.items() if "verification.md" in text] == []
+    assert [rel for rel, text in texts.items() if "DeltaFuse 2.0" in text] == []
+    lock_words = [rel for rel, text in texts.items() if re.search(r"lock\.yaml`[^.]*auto_accept", text)]
+    assert lock_words == [], lock_words
+    assert not (REPO_ROOT / "docs" / "testing-strategy.md").exists()

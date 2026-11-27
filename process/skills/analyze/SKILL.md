@@ -1,6 +1,6 @@
 ---
 name: analyze
-description: Route a normalized DeltaFuse Change through product capabilities, compare bounded slices with accepted specification and Decisions, and compute typed deltas. Use iteratively until blocking Decisions converge.
+description: Route a normalized DeltaFuse Change through product capabilities, and compare bounded slices with accepted specification and Decisions. Use iteratively until blocking Decisions converge.
 ---
 
 # Analyze
@@ -56,7 +56,7 @@ If context exceeds budget, split by connected capability components and outcomes
 
 ## Gate
 
-Exit only when all claims are routed, every routing primary capability has a slice, every slice has a typed delta (a reading, not a file: no command writes one - the slice, later `spec-delta.md` and each task's `requirement_delta` carry it), blocking Decisions are terminal, accepted choices are represented in deltas, and reconciliation creates no new blocking question.
+Exit only when all claims are routed, every routing primary capability has a slice, every slice says what changes and what stays (the slice, later `spec-delta.md` and each task's `requirement_delta` carry it), blocking Decisions are terminal, accepted choices are represented in deltas, and reconciliation creates no new blocking question.
 
 Write `routing.yaml`, `slices/**` and any Decision or catalog proposal through the Writer. The Core writes `coverage.yaml`; `change.yaml` holds no index of the Change's files. `analysis.md` is optional.
 

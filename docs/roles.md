@@ -55,7 +55,7 @@ Analyst, Spec Editor, Planner, Implementer, and Verifier are **Worker** hats (LL
 | Role | Performer | Primary Responsibilities |
 |---|---|---|
 | **Intake Author / Auditor** | AI agent or human | Receive raw input, structure `CR-*` claims, validate artifacts without consulting spec. |
-| **Analyst** | AI agent | Route claims to capabilities, compute typed deltas, draft decision proposals (`DEC-*`). |
+| **Analyst** | AI agent | Route claims to capabilities, write a slice per capability, draft decision proposals (`DEC-*`). |
 | **Spec Editor** | AI drafts, **human approves** | Update `docs/spec/**`, mirror accepted Decisions into imperative requirement text. |
 | **Task Planner** | AI agent | Decompose accepted specification into dependency-ordered atomic tasks with an explicit Test Oracle. |
 | **Implementer** | AI agent | Author the declared Red oracle (Declare) and minimal product code (Implement / Green). |

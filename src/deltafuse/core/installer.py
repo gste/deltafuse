@@ -1,4 +1,4 @@
-"""Product installer and framework updater for DeltaFuse 2.0."""
+"""Product installer and framework updater: `deltafuse init` and `init --force`."""
 
 from __future__ import annotations
 import os

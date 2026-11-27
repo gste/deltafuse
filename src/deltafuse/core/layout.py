@@ -1,4 +1,4 @@
-"""Product repository layout and integrity validator for DeltaFuse 2.0."""
+"""Product repository layout validator: `deltafuse validate-layout`, and the check `init` runs on what it made."""
 
 from __future__ import annotations
 import re
@@ -104,7 +104,7 @@ def product_path_error(raw: Any) -> str | None:
 
 def validate_product_layout(product_dir: Path | str) -> list[str]:
     """
-    Validates a product repository layout against DeltaFuse 2.0 layout standards.
+    Validates a product repository layout: config and lock in form, the pin, the directories, the skills.
     Replaces and expands upon tests/validate-layout.ps1 / .sh.
     """
     root = Path(product_dir).resolve()

@@ -11,7 +11,7 @@ Request -> Analyze -> Delta -> Fuse -> Converge
 ```
 
 - **Change** — контейнер полного lifecycle.
-- **Delta** — типизированный набор различий, вычисленный анализом.
+- **Delta** — что меняет Change: это говорит каждый слайс, несут `spec-delta.md` и `requirement_delta` каждой задачи (своего файла нет).
 - **Fuse** — применение Delta только к затронутым слоям артефактов.
 - **Convergence** — доказательство согласованности claims, specification, tasks, tests и code.
 

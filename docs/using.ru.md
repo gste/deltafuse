@@ -52,7 +52,7 @@ Installer не создаёт `docs/process/`, `docs/init/` или `docs/todo/` 
 git submodule add https://github.com/gste/deltafuse.git vendor/deltafuse
 ```
 
-`.deltafuse/config.yaml` объявляет требуемую версию framework и project settings, включая `workflow.leash` и `workflow.auto_accept_decisions`. `.deltafuse/lock.yaml` фиксирует resolved version, schema version, framework content hash и `auto_accept_decisions`. После смены `auto_accept_decisions` перезапустите инсталлятор, чтобы lock совпал с config. `workflow.tests` - шаблоны тестов человека; любой прогон тестов ядро собирает из них (см. Evidence ядра). (`workflow.call_width` убран в 3.3.6; старый config или lock с ним принимается и игнорируется.)
+`.deltafuse/config.yaml` объявляет требуемую версию framework и project settings, включая `workflow.leash`. `.deltafuse/lock.yaml` фиксирует resolved version, schema version и framework content hash, и больше ничего. Ключ, которого никто не читает, отклоняется как неизвестный: 3.4 убрал `paths`, `workflow.auto_accept_decisions`, `workflow.integrity_profile`, `workflow.call_width`, `workflow.schema_version` и `project.capability_catalog`, а `deltafuse init --force` вырезает их из существующего config (за это ручается его запись `init`). `workflow.tests` - шаблоны тестов человека; любой прогон тестов ядро собирает из них (см. Evidence ядра).
 
 Framework content hash - идентичность содержимого: текстовые файлы хешируются с CRLF, прочитанным как LF, поэтому CRLF- и LF-checkout одного фреймворка дают один хеш.
 

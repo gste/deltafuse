@@ -15,7 +15,7 @@ Decompose is an open step: only you know when the last task is written. Say the 
 
 ## Context
 
-Read one specified slice and typed delta, exact accepted spec references, optional `design.md`, capability dependencies, compact code/test index or narrowly selected files, and existing task IDs/dependencies.
+Read one specified slice and its `spec-delta.md`, exact accepted spec references, optional `design.md`, capability dependencies, compact code/test index or narrowly selected files, and existing task IDs/dependencies.
 
 Do not read all raw intake, the entire spec/codebase, or unrelated Changes/tasks.
 

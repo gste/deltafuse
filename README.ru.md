@@ -4,7 +4,7 @@
 
 > Контекстно-нарезанный specification-driven framework для разработки программного обеспечения с помощью ИИ.
 
-DeltaFuse преобразует неструктурированный feature- или bug-запрос в типизированную Delta, применяет её к затронутым слоям артефактов и доказывает convergence спецификации, задач, тестов и кода.
+DeltaFuse преобразует неструктурированный feature- или bug-запрос в Change, применяет его к затронутым слоям артефактов и доказывает convergence спецификации, задач, тестов и кода.
 
 ```text
 Request -> Analyze -> Delta -> Fuse -> Converge
@@ -59,7 +59,7 @@ flowchart LR
 | Шаг       | Skill        | Основной результат                                                            |
 |-----------|--------------|-------------------------------------------------------------------------------|
 | Intake    | `/intake`    | Immutable request и корень Change                                             |
-| Analyze   | `/analyze`   | Routing, slices, Decisions, typed deltas                                      |
+| Analyze   | `/analyze`   | Routing, slices, Decisions                                                    |
 | Specify   | `/specify`   | Принятое нормативное состояние или доказанный unchanged spec                  |
 | Decompose | `/decompose` | Atomic tasks внутри Change                                                    |
 | Declare   | `/declare`   | Объявленный Red-оракул: что должно стать правдой, падает на неизменённом коде |

@@ -52,7 +52,7 @@ Anything the Core owns uses the token `deltafuse` (no hyphen): the CLI, the Pyth
 git submodule add https://github.com/gste/deltafuse.git vendor/deltafuse
 ```
 
-`.deltafuse/config.yaml` specifies the requested framework version and repository settings, including `workflow.leash` and `workflow.auto_accept_decisions`. `.deltafuse/lock.yaml` pins the resolved version, schema version, framework content hash, and `auto_accept_decisions`. Re-run the installer after changing `auto_accept_decisions` so lock matches config. `workflow.tests` holds the human's test templates; the Core builds every test run from them (see Kernel evidence). (`workflow.call_width` was retired in 3.3.6; an older config or lock that carries it is accepted and ignored.)
+`.deltafuse/config.yaml` specifies the requested framework version and repository settings, including `workflow.leash`. `.deltafuse/lock.yaml` pins the resolved version, schema version and framework content hash, and nothing else. A key no reader has is refused as unknown: 3.4 removed `paths`, `workflow.auto_accept_decisions`, `workflow.integrity_profile`, `workflow.call_width`, `workflow.schema_version` and `project.capability_catalog`, and `deltafuse init --force` takes them out of an existing config (its `init` record vouches for that). `workflow.tests` holds the human's test templates; the Core builds every test run from them (see Kernel evidence).
 
 The framework content hash is a content identity: text files are hashed with CRLF read as LF, so a CRLF and an LF checkout of the same framework pin the same hash.
 

@@ -15,7 +15,7 @@ Specify is written one slice at a time - the slice the Core names (`requirement`
 
 ## Context
 
-Read the named slice, its typed delta, the spec files the step lists, accepted related Decisions/catalog delta, and only those specification files. Do not read the whole spec, codebase, or unrelated Changes.
+Read the named slice, the spec files the step lists, accepted related Decisions/catalog delta, and only those specification files. Do not read the whole spec, codebase, or unrelated Changes.
 
 ## Procedure
 
