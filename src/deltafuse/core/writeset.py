@@ -527,6 +527,18 @@ def changed_since_boundary(product_root: Path | str, change_dir: Path | str,
     return out
 
 
+def boundary_entries(change_dir: Path | str, rows: list[dict[str, Any]]) -> dict[str, str]:
+    """Path -> digest of every file the boundary record's manifests hold (the step as it began); {} before one."""
+    from deltafuse.core import manifest
+
+    tree = (step_boundary(rows) or {}).get("tree") or {}
+    out: dict[str, str] = {}
+    for section in manifest.SECTIONS:
+        if tree.get(section):
+            out.update(manifest.load(change_dir, tree[section]) or {})
+    return out
+
+
 def _in_change(tail: str, globs: Iterable[str]) -> bool:
     return any(_segments_match(tail.split("/"), glob.split("/")) for glob in globs)
 
@@ -538,16 +550,23 @@ def phase_errors(change_dir: Path | str, gate: str, *, rows: list[dict[str, Any]
     gates' to judge, paths in no set the scope's; bytes a record of the Core vouches for (the Writer,
     `decide`, the human's allowance, `init`) are not judged. While `project.baseline` is draft the
     specification is not judged either (Bootstrap)."""
+    from deltafuse.core import receipts
     from deltafuse.core.fsm import find_repo_root
     from deltafuse.core.gates import GATE_STEP
-    from deltafuse.core.leash import vouched_digests, vouched_path
+    from deltafuse.core.leash import vouched_path
 
     change_dir = Path(change_dir).resolve()
     root = find_repo_root(change_dir)
     home = change_dir.relative_to(Path(root).resolve()).as_posix()
     ws = standing(held)
     changes = changed_since_boundary(root, change_dir, rows)
-    vouched = vouched_digests(root)
+    found = boundary_entries(change_dir, rows)
+
+    def at_boundary(rel: str, digest: str) -> bool:
+        # 3.4 П11: an `init` record vouches for what it saw (`was`) - here, the file as the step found it.
+        return found.get(rel) is None if digest == receipts.DELETED else found.get(rel) == digest
+
+    vouched = receipts.vouched(root, base_holds=at_boundary)
     step = GATE_STEP[gate]
     allowed = PHASE_CHANGE_FILES[gate] + CORE_CHANGE_FILES
     errors: list[str] = []

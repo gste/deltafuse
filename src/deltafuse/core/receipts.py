@@ -23,7 +23,8 @@ edit, a record of another Change - not the author: anyone can recompute an unkey
 (docs/contracts/leash.md). The Worker errs; it does not attack.
 
 `paths` names every file the act wrote, moved or removed, with the sha256 of its line-ending
-normalised content or `deleted`; that is what vouches for bytes the Worker did not write. `tree`
+normalised content or `deleted`; that is what vouches for bytes the Worker did not write. An `init` record
+also keeps `act.was`, each path as it found it: it vouches only over those bytes (`vouched`, 3.4 П11). `tree`
 holds the digests of the manifest sections at that moment (core/manifest.py).
 """
 
@@ -34,7 +35,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from deltafuse.core.product_layout import normalize_line_endings, posix_relpath
 
@@ -422,25 +423,62 @@ def task_verdict(change_dir: Path | str, task: str) -> str | None:
     return None
 
 
-def vouched(product_root: Path | str, *, head: str | None = None) -> dict[str, set[str]]:
+def _digest_of(raw: Any) -> str | None:
+    return raw.removeprefix("sha256:").lower() if isinstance(raw, str) and raw else None
+
+
+def vouched(
+    product_root: Path | str, *, head: str | None = None, base_holds: Callable[[str, str], bool] | None = None
+) -> dict[str, set[str]]:
     """Path -> every digest (or `deleted`) a record of the Core vouches for: the union of the
     `paths` of every Change journal, live and archived, and of the product-level records, as they
-    are at ``head`` (a revision, the index, or the working tree when None)."""
+    are at ``head`` (a revision, the index, or the working tree when None).
+
+    An `init` record vouches for a path only through what it saw there (3.4 П11, П6's `over`): its
+    `act.was` - the digest the path had before `init` ran, or `deleted`. ``base_holds(path, digest)``
+    answers whether the base of what is judged holds those bytes; otherwise another record must vouch
+    for them. An edit lying on the disk before `init` is not `init`'s to vouch for, and a record without
+    `was` saw nothing. Without ``base_holds`` only the chain of records counts."""
     from deltafuse.core import leash
 
     root = Path(product_root)
     out: dict[str, set[str]] = {}
+    seen_by_init: list[tuple[str, str, str | None]] = []  # (path, digest written, digest seen)
 
     def take(row: Any) -> None:
         if not intact(row):
             return
+        act = row.get("act") if isinstance(row.get("act"), dict) else {}
+        was = act.get("was") if row.get("kind") == "init" and isinstance(act.get("was"), dict) else {}
         for rel, digest in (row.get("paths") or {}).items():
-            if isinstance(rel, str) and isinstance(digest, str) and digest:
-                out.setdefault(posix_relpath(rel), set()).add(digest.removeprefix("sha256:").lower())
+            if not isinstance(rel, str) or _digest_of(digest) is None:
+                continue
+            if row.get("kind") == "init":
+                seen_by_init.append((posix_relpath(rel), _digest_of(digest), _digest_of(was.get(rel))))
+            else:
+                out.setdefault(posix_relpath(rel), set()).add(_digest_of(digest))
 
     if head == leash.INDEX:
-        for rel, digests in vouched(root, head=None).items():
+        for rel, digests in vouched(root, head=None, base_holds=base_holds).items():
             out.setdefault(rel, set()).update(digests)
+    _read_records(root, head, take)
+    pending = [row for row in seen_by_init if row[2] is not None]
+    while pending:
+        # A chain: an allowance, then `init` over the allowed bytes; `init` over what another `init` wrote.
+        taken = [row for row in pending
+                 if row[2] in out.get(row[0], set()) or (base_holds is not None and base_holds(row[0], row[2]))]
+        if not taken:
+            break
+        for rel, now, _ in taken:
+            out.setdefault(rel, set()).add(now)
+        pending = [row for row in pending if row not in taken]
+    return out
+
+
+def _read_records(root: Path, head: str | None, take: Callable[[Any], None]) -> None:
+    """Every record of the Core at ``head``, given to ``take`` one by one."""
+    from deltafuse.core import leash
+
     for rel in record_files(root, head=head):
         data = leash._bytes_at(root, rel, head=head)
         if data is None:
@@ -453,7 +491,6 @@ def vouched(product_root: Path | str, *, head: str | None = None) -> dict[str, s
                 take(json.loads(data.decode("utf-8")))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
-    return out
 
 
 def record_files(product_root: Path | str, *, head: str | None = None) -> list[str]:

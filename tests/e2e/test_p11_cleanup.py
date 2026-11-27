@@ -55,7 +55,6 @@ def _enforced_product(root: Path, *, config_too: bool = True) -> str:
     return git(root, "rev-parse", "HEAD").stdout.strip()
 
 
-@pytest.mark.xfail(strict=True, reason="П11 step 2: the `init` record vouches only for what it saw (`was`)")
 @pytest.mark.parametrize("edit", [{"code_roots": ["src/**", "pom.xml"]}, {"leash": "off"}], ids=["u6", "u7"])
 def test_an_edit_of_the_human_settings_before_init_force_is_not_laundered(tmp_path: Path, edit: dict):
     root = tmp_path / "p"
@@ -68,6 +67,58 @@ def test_an_edit_of_the_human_settings_before_init_force_is_not_laundered(tmp_pa
     commit(root, "upgrade, past the hook")
     code, data = leash(root, "--base", base, "--head", git(root, "rev-parse", "HEAD").stdout.strip())
     assert code != 0 and any(".deltafuse/config.yaml" in v for v in data["violations"]), data
+
+
+def test_a_clean_upgrade_passes_by_the_record_of_what_init_saw(tmp_path: Path):
+    """u2: nothing on the disk but what the base holds; the record carries `was`, and the commit passes the hook."""
+    from deltafuse.core import receipts
+
+    root = tmp_path / "p"
+    base = _enforced_product(root)
+    earlier = {r["digest"] for r in receipts.product_records(root)}
+    cli("init", root, "--force")
+    [record] = [r for r in receipts.product_records(root) if r["digest"] not in earlier]
+    assert set(record["act"]["was"]) == set(record["paths"]), record
+    assert record["act"]["was"][".deltafuse/config.yaml"] == receipts.content_digest(
+        git(root, "show", "HEAD:.deltafuse/config.yaml").stdout.encode("utf-8"))
+    proc = commit(root, "upgrade", verify=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    code, data = leash(root, "--base", base, "--head", git(root, "rev-parse", "HEAD").stdout.strip())
+    assert code == 0 and data["violations"] == [], data
+
+
+def test_an_allowance_then_init_in_one_range_pass_by_the_chain(tmp_path: Path):
+    """The human allows the edit, then upgrades: `init` saw the allowed bytes, so the chain vouches for the result."""
+    root = tmp_path / "p"
+    base = _enforced_product(root)
+    set_workflow(root, code_roots=["src/**", "pom.xml"])
+    cli("decide", root, "--allow", ".deltafuse/config.yaml", "--note", "pom.xml is code")
+    cli("init", root, "--force")
+    proc = commit(root, "allowed edit and upgrade", verify=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    code, data = leash(root, "--base", base, "--head", git(root, "rev-parse", "HEAD").stdout.strip())
+    assert code == 0 and data["violations"] == [], data
+
+
+def test_a_record_of_init_without_was_saw_nothing(tmp_path: Path):
+    """A record of the branches before П11 vouches for no path: the path is judged by the base (no migration)."""
+    import json
+
+    from deltafuse.core import receipts
+
+    root = tmp_path / "p"
+    _enforced_product(root)
+    set_workflow(root, code_roots=["src/**", "pom.xml"])
+    earlier = set((root / ".deltafuse" / "receipts").glob("*.json"))
+    cli("init", root, "--force")
+    [path] = set((root / ".deltafuse" / "receipts").glob("*.json")) - earlier
+    record = json.loads(path.read_text(encoding="utf-8"))
+    del record["act"]["was"]
+    record["digest"] = receipts.record_digest(record)
+    path.unlink()
+    (path.parent / f"{path.name[:16]}-{record['digest'][:12]}.json").write_bytes(receipts.canonical(record) + b"\n")
+    proc = commit(root, "upgrade", verify=True)
+    assert proc.returncode != 0 and "--allow .deltafuse/config.yaml" in proc.stdout + proc.stderr
 
 
 @pytest.mark.xfail(strict=True, reason="П11 step 3: `paths` is a dead key")

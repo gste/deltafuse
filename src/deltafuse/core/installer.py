@@ -392,6 +392,8 @@ def install(
     watched = sorted({".gitignore", ".deltafuse/config.yaml", ".deltafuse/lock.yaml", "AGENTS.md",
                       "AGENTS.override.md", *(dst for _, dst in TEMPLATE_MAPPINGS)})
     before = {rel: receipts.file_digest(target_root / rel) for rel in watched}
+    # What this run sees before it writes: the record vouches for a path only over these bytes (3.4 П11).
+    before.update({rel: receipts.file_digest(target_root / rel) for rel in legacy})
     moved = _move_legacy(target_root, legacy) if legacy else {}
     if (target_root / ".deltafuse" / "journal").is_dir():
         # 3.4 П10: the Writer keeps no transaction journal any more (one file, one `write` record); the
@@ -564,11 +566,20 @@ def install(
         # The lock written above named the link source; the fallback copies, so re-pin it.
         write_lock(effective_source)
 
-    sync_leash_hook(target_root, load_leash_mode(target_root))
+    # The hook follows the stricter of the mode on the disk and the committed one (3.4 П11): a mode relaxed and
+    # not yet committed does not take the hook away from the commit that relaxes it.
+    from deltafuse.core.leash import verdict_leash_mode
+
+    try:
+        hook_mode = verdict_leash_mode(target_root, base="HEAD", head=None)
+    except Exception:  # noqa: BLE001 - no git: the file on disk is all there is
+        hook_mode = load_leash_mode(target_root)
+    sync_leash_hook(target_root, hook_mode)
 
     # The `init` record: what this run wrote and moved, so the commit of an upgrade passes the
     # leash by it - no `--no-verify` (3.4 П1; .gitignore lines 3.3.14 added were refused by its
-    # own hook).
+    # own hook). `was`: each path as this run found it - the record vouches for its bytes only where
+    # the base of the diff holds those (3.4 П11, П6's `over`).
     written = dict(moved)
     for rel in watched:
         now = receipts.file_digest(target_root / rel)
@@ -576,8 +587,10 @@ def install(
             written[rel] = now
     record_path = None
     if written:
+        was = {rel: before.get(rel, receipts.DELETED) for rel in written}
         record_path, _ = receipts.write_product_record(
-            target_root, kind="init", act={"version": version, "content_hash": content_hash}, paths=written, by="human"
+            target_root, kind="init", act={"version": version, "content_hash": content_hash, "was": was},
+            paths=written, by="human",
         )
 
     return InstallResult(

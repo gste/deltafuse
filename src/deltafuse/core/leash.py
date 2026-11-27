@@ -152,15 +152,17 @@ def config_guard_errors(product_root: Path, *, base: str, head: str | None) -> l
     after = config_at(product_root, head)
     if before is None or after is None:
         return []
-    if vouched_path(product_root, CONFIG_REL, head=head, vouched=vouched_digests(product_root, head=head)):
-        return []  # 3.4 П2: the human's allowance (or `init`'s record) vouches for these bytes
+    if vouched_path(product_root, CONFIG_REL, head=head, vouched=vouched_digests(product_root, head=head, base=base)):
+        # 3.4 П2: the human's allowance vouches for these bytes - or `init`'s record, over bytes it saw at the
+        # base (3.4 П3: `workflow.tests` in place of the 3.3 `test_commands`; П11: not an edit made before it).
+        return []
     (mode_before, roots_before), (mode_after, roots_after) = _guarded_workflow(before), _guarded_workflow(after)
     errors: list[str] = []
     if _LEASH_STRENGTH[mode_after] < _LEASH_STRENGTH[mode_before]:
         errors.append(
             f"leash: '{CONFIG_REL}' sets workflow.leash from '{mode_before}' to '{mode_after}'; the "
             f"leash is the human's setting, outside every Worker envelope, and this diff is judged "
-            f"as '{mode_before}' (the human changes it in a commit of their own)"
+            f"as '{mode_before}'"
         )
     if roots_after != roots_before:
         errors.append(
@@ -170,20 +172,14 @@ def config_guard_errors(product_root: Path, *, base: str, head: str | None) -> l
         )
     # Audit 3 (B-6): what the whole suite is, how long it may run and the task budget decide how
     # the Worker's evidence is judged, as the mode and the roots decide its envelope.
-    changes = _human_setting_changes(before, after)
-    if changes and vouched_path(product_root, CONFIG_REL, head=head,
-                                vouched=vouched_digests(product_root, head=head)):
-        # 3.4 П3 (section 11): `init --force` wrote these bytes - `workflow.tests` in place of the
-        # 3.3 `test_commands` - and its record (by the human) vouches for them.
-        changes = []
-    for key, before_value, after_value in changes:
+    for key, before_value, after_value in _human_setting_changes(before, after):
         errors.append(
             f"leash: '{CONFIG_REL}' changes {key} from {before_value!r} to {after_value!r}; it decides "
             "how the Worker's evidence is judged, is the human's setting, outside every Worker "
-            "envelope, and evidence is judged with the committed value (the human changes it in a "
-            "commit of their own)"
+            "envelope, and evidence is judged with the committed value"
         )
-    return errors
+    # 3.4 П11: the way out is the human's allowance of the file, the same as for any path in no write set.
+    return [f"{error}; {allowance_hint(CONFIG_REL)}" for error in errors]
 
 
 def _human_setting_changes(before: dict[str, Any], after: dict[str, Any]) -> list[tuple[str, Any, Any]]:
@@ -427,15 +423,32 @@ def _vouched_bytes(data: bytes | None, digests: set[str]) -> bool:
             or hashlib.sha256(normalize_line_endings(data)).hexdigest() in digests)
 
 
-def vouched_digests(product_root: Path, *, head: str | None = None) -> dict[str, set[str]]:
-    """sha256 of every write whose writer is known, per path: core/receipts.py's `vouched`.
+def base_holder(product_root: Path, base: str | None) -> Callable[[str, str], bool]:
+    """Whether the base of a diff holds a path's bytes by their digest (`deleted`: holds no such file).
+    No base: no file. What an `init` record saw (`act.was`) is asked this (3.4 П11)."""
+    root = Path(product_root)
+
+    def holds(rel: str, digest: str) -> bool:
+        data = _git_bytes(root, base, rel) if base else None
+        if digest == receipts.DELETED:
+            return data is None
+        return _vouched_bytes(data, {digest})
+
+    return holds
+
+
+def vouched_digests(
+    product_root: Path, *, head: str | None = None, base: str | None = None
+) -> dict[str, set[str]]:
+    """sha256 of every write whose writer is known, per path: core/receipts.py's `vouched`, with an
+    `init` record's paths judged by what the diff's ``base`` holds (3.4 П11; no base: no file there).
 
     The digests are not keyed: like the journals, this proves the shape of the Core's path, not
     provenance (docs/contracts/leash.md).
     """
     from deltafuse.core.receipts import vouched
 
-    return vouched(product_root, head=head)
+    return vouched(product_root, head=head, base_holds=base_holder(product_root, base))
 
 
 def _catalog_split(data: Any) -> tuple[dict[str, Any], Any]:
@@ -741,7 +754,7 @@ def check_paths(
     if active is None:
         active = active_changes(root, base=base, head=head, dirty=rel_paths)
     errors: list[str] = []
-    vouched = vouched_digests(root, head=head)
+    vouched = vouched_digests(root, head=head, base=base)
     moved = _moved_with(active, root, head)
     for raw in _unique(rel_paths):
         rel = posix_relpath(raw)
