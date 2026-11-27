@@ -387,7 +387,7 @@ def _main(argv: list[str] | None = None) -> int:
     new_parser.add_argument(
         "--intent", default="feature",
         choices=["feature", "bugfix", "refactor", "maintenance", "documentation", "unknown"],
-        help="What the Change is (fixed when Intake closes; the Writer may correct it until then)",
+        help="What the Change is: a label for people that no gate reads (the Writer may correct it until Analyze closes)",
     )
     new_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
 
