@@ -60,7 +60,8 @@ $defs:
         type: ['string', 'null']
         description: >
           The commit the diff was taken from (3.4 П2): the merge-base with the main branch for the
-          hook, `done` and `deltafuse leash <root>`, the merge-base of `--base` and `--head` in CI.
+          hook, `done` and `deltafuse leash <root>`, the merge-base of `--base` and `--head` in CI;
+          when that commit has no DeltaFuse, the commit that installed it on the judged line (3.4.1).
       changes:
         type: array
         items:
@@ -81,7 +82,7 @@ $defs:
           type: string
         description: >
           What the human should know although nothing is refused for it: the leash is on and no
-          pre-commit hook runs it in this clone (FW-13). Empty inside the hook and when `CI` is
+          pre-commit (or pre-merge-commit) hook runs it in this clone (FW-13). Empty inside the hook and when `CI` is
           set. `deltafuse leash` prints each to stderr; `deltafuse next --json` carries the same
           list under `warnings`.
       note:
@@ -89,4 +90,5 @@ $defs:
         description: >
           When the diff was not judged at all (`skipped`), why: the first commit of the repository,
           or a base without DeltaFuse (the commit that installs it); the text mode prints `leash: not
-          judged: <note>`. When it was judged, how its base was chosen if no main branch is known.
+          judged: <note>`. When it was judged, how its base was chosen if no main branch is known,
+          or when the base is the commit that installed DeltaFuse on a branch.

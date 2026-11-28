@@ -227,9 +227,9 @@ def _human_gate_halt(
 def product_warnings(product_root: Path | None) -> list[str]:
     """What the human should know about the product although no step is refused for it (FW-13).
 
-    Today one thing: the leash is on and no pre-commit hook runs it in this clone - hooks are not
-    cloned, and `core.hooksPath` set after `init` moves git away from the installed one - so
-    commits go unjudged. `next` is the command run at every step; `leash` and `validate-layout`
+    Today one thing: the leash is on and no `pre-commit` (or `pre-merge-commit`) hook runs it in
+    this clone - hooks are not cloned, and `core.hooksPath` set after `init` moves git away from the
+    installed one - so commits (or merges) go unjudged. `next` is the command run at every step; `leash` and `validate-layout`
     say the same. Silent in CI (`CI` set): a checkout there has no hook and the leash job judges.
     """
     import os

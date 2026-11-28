@@ -203,19 +203,22 @@ leash_hooks_dir() {
     *) printf '%s\n' "$TARGET_ROOT/$hooks"; return 0 ;;
   esac
   if [ "$2" != quiet ]; then
-    printf 'deltafuse: core.hooksPath points at %s, outside this repository; the leash pre-commit hook was not put there. Run .deltafuse/hooks/pre-commit from the pre-commit hook in that directory to have commits judged.\n' "$hooks" >&2
+    printf 'deltafuse: core.hooksPath points at %s, outside this repository; the leash pre-commit and pre-merge-commit hooks were not put there. Run .deltafuse/hooks/pre-commit from the pre-commit and pre-merge-commit hooks in that directory to have commits and merges judged.\n' "$hooks" >&2
   fi
 }
 
 sync_leash_hook() {
   local mode="$1"
   local managed="$TARGET_ROOT/.deltafuse/hooks/pre-commit"
-  local hooks_dir git_hook
+  local hooks_dir git_hook name judged
   case "$mode" in
     off|'')
       remove_marked_hook "$managed"
       hooks_dir="$(leash_hooks_dir "" quiet)"
-      [ -n "$hooks_dir" ] && remove_marked_hook "$hooks_dir/pre-commit"
+      if [ -n "$hooks_dir" ]; then
+        remove_marked_hook "$hooks_dir/pre-commit"
+        remove_marked_hook "$hooks_dir/pre-merge-commit"
+      fi
       return 0
       ;;
   esac
@@ -226,14 +229,19 @@ sync_leash_hook() {
   if [ -z "$hooks_dir" ]; then
     return
   fi
-  git_hook="$hooks_dir/pre-commit"
-  if [ -f "$git_hook" ] && ! grep -F -q "$HOOK_MARKER" "$git_hook"; then
-    printf 'deltafuse: %s is a pre-commit hook DeltaFuse did not write and is left as it is; run .deltafuse/hooks/pre-commit from it to have commits judged by the leash.\n' "$git_hook" >&2
-    return
-  fi
-  mkdir -p "$(dirname "$git_hook")"
-  printf '%s\n' "$(hook_script)" >"$git_hook"
-  chmod +x "$git_hook" 2>/dev/null || true
+  # The same script as pre-merge-commit: a clean `git merge` runs no pre-commit (3.4.1 D2).
+  for name in pre-commit pre-merge-commit; do
+    git_hook="$hooks_dir/$name"
+    judged=commits
+    [ "$name" = pre-commit ] || judged=merges
+    if [ -f "$git_hook" ] && ! grep -F -q "$HOOK_MARKER" "$git_hook"; then
+      printf 'deltafuse: %s is a %s hook DeltaFuse did not write and is left as it is; run .deltafuse/hooks/pre-commit from it to have %s judged by the leash.\n' "$git_hook" "$name" "$judged" >&2
+      continue
+    fi
+    mkdir -p "$(dirname "$git_hook")"
+    printf '%s\n' "$(hook_script)" >"$git_hook"
+    chmod +x "$git_hook" 2>/dev/null || true
+  done
 }
 
 nested_framework_rel() {

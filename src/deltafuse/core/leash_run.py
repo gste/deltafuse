@@ -24,12 +24,14 @@ from deltafuse.core.leash import (
     LOCK_REL,
     LeashError,
     _bytes_at,
+    _install_note,
     active_changes,
     check_paths,
     config_at,
     config_guard_errors,
     git_dirty_paths,
     has_commit,
+    installed_since,
     judged_base,
     load_baseline,
     load_leash_mode,
@@ -97,7 +99,15 @@ def run_leash(
                             "make an initial commit of the installed scaffold (`git add -A` and `git commit`)")
     note = None
     if base:
-        base = merge_base(root, base, head if head not in (None, INDEX) else None)
+        committed_head = head not in (None, INDEX)
+        tip = head if committed_head else "HEAD"
+        base = merge_base(root, base, tip)
+        # D1: a range off a line without DeltaFuse is judged from the commit that installed it -
+        # unless that commit is the range's head: then the range is the install, as before (the
+        # working tree past HEAD is judged from HEAD).
+        installed = installed_since(root, base, tip)
+        if installed is not None and not (committed_head and installed == _commit_of(root, tip)):
+            base, note = installed, _install_note("the base of this range", base, installed)
     elif committed:
         base, note = judged_base(root)
     if files:
@@ -111,8 +121,9 @@ def run_leash(
         dirty = git_dirty_paths(root, base=base, head=head, ignored=True)
     if base is not None and _bytes_at(root, LOCK_REL, head=base) is None:
         # The commit (or range) that installs DeltaFuse: its base is a repository without it, so
-        # there is no baseline for the scaffold `init` wrote. Removing the pin later is refused by
-        # the lock guard, so a judged tree cannot get back here.
+        # there is no baseline for the scaffold `init` wrote. A branch that already carries the pin
+        # is judged from the commit that installed it (`installed_since`, D1), so only the install
+        # itself gets here; removing the pin later is refused by the lock guard.
         return _skipped(root, "DeltaFuse is not installed at the base of this diff: nothing to judge it against", dirty)
     # df-leash #3: the tree is judged with its base's config - the mode and the code roots it may
     # not change for itself.
@@ -140,6 +151,15 @@ def run_leash(
     if note:
         payload["note"] = note
     return payload
+
+
+def _commit_of(root: Path, rev: str) -> str | None:
+    """The commit a revision names, or None."""
+    from deltafuse.core.leash import _git
+
+    proc = _git(Path(root), "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
+    found = (proc.stdout or "").strip()
+    return found if proc.returncode == 0 and found else None
 
 
 def _repository_without_commit(root: Path) -> bool:

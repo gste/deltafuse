@@ -845,14 +845,61 @@ def _merge_heads(root: Path) -> list[str]:
     return [line.strip() for line in target.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def installed_since(product_root: Path, base: str, tip: str = "HEAD") -> str | None:
+    """The commit that installed DeltaFuse on ``tip``'s line since ``base``, or None.
+
+    3.4.1 (D1): a product adopts DeltaFuse on a branch while its main branch has none, so the
+    merge-base the leash judges from has no pin and every commit on that branch read as the one that
+    installs DeltaFuse - under `enforce` nothing was judged. The first commit on the first-parent line
+    from ``base`` to ``tip`` that carries the pin is that branch's install: what came after it is
+    judged from it. None when ``base`` carries the pin itself, or when no commit up to ``tip`` does:
+    then the judged tree (the index, the working tree, ``tip``) is the one that installs it."""
+    root = Path(product_root)
+    if _bytes_at(root, LOCK_REL, head=base) is not None:
+        return None
+    listing = _git(root, "rev-list", "--first-parent", "--reverse", f"{base}..{tip}")
+    commits = (listing.stdout or "").split() if listing.returncode == 0 else []
+    if not commits:
+        return None
+    # One `cat-file` for the whole line: a long adoption branch is one process, not one per commit.
+    # Bytes, not text: a text-mode pipe on Windows would end each line with CRLF.
+    probe = "".join(f"{commit}:{LOCK_REL}\n" for commit in commits).encode("utf-8")
+    try:
+        proc = subprocess.run(["git", "cat-file", "--batch-check"], cwd=root, input=probe, capture_output=True,
+                              check=False)
+    except OSError:
+        return None
+    answers = proc.stdout.decode("utf-8", errors="replace").splitlines() if proc.returncode == 0 else []
+    for commit, answer in zip(commits, answers):
+        if not answer.endswith(" missing") and " blob " in answer:
+            return commit
+    return None
+
+
+def _install_note(where: str, base: str, installed: str) -> str:
+    return (f"{where} has no DeltaFuse at {base[:12]}: judged from {installed[:12]}, the commit that "
+            "installed it on this branch")
+
+
 def judged_base(product_root: Path) -> tuple[str, str | None]:
     """(the commit the hook, `done` and `deltafuse leash <root>` judge from, a note or None).
 
     The merge-base of the main branch with HEAD, so a commit outside every set and its exact revert
     leave nothing to judge (A-6), and a merge of the main branch into a Change's branch brings in no
     one else's change. During a merge (`MERGE_HEAD`), the newest of the merge-bases with HEAD and with
-    each head being merged. On the main branch itself that is HEAD: the uncommitted is judged."""
-    root = Path(product_root)
+    each head being merged. On the main branch itself that is HEAD: the uncommitted is judged.
+
+    When that commit has no DeltaFuse - the branch adopts it while the main branch has none (D1) -
+    the commit that installed it on HEAD's line (`installed_since`): the merge-base would make every
+    commit of the branch the install, judged by nothing."""
+    base, note = _main_merge_base(Path(product_root))
+    installed = installed_since(Path(product_root), base)
+    if installed is None:
+        return base, note
+    return installed, _install_note("the main branch", base, installed)
+
+
+def _main_merge_base(root: Path) -> tuple[str, str | None]:
     branch = main_branch(root)
     if branch is None:
         return "HEAD", ("no main branch is known (workflow.base_branch, origin/HEAD, main or master): "
