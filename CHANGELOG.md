@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A branch that adopts DeltaFuse while the main branch has none is judged again** (a 3.4 regression, found on
+  three services that keep DeltaFuse on a branch of their own). The hook, `done` and `deltafuse leash <root>` judge
+  from the merge-base with the main branch; that commit had no `.deltafuse/lock.yaml`, so every commit of the branch
+  read as the one that installs DeltaFuse and nothing was judged under `enforce` (3.3.14 judged from HEAD). When the
+  merge-base has no pin, the base is now the first commit on the first-parent line from it to HEAD that carries the
+  pin - the commit that installed DeltaFuse on the branch - and the payload's `note` says so; a CI range
+  (`--base/--head`) whose merge-base has no pin is judged from that commit too. Only the commit (or range) that
+  installs DeltaFuse is still not judged. What a merge of a branch without DeltaFuse brings into such a branch is
+  judged like any change: a Change or an allowance (`deltafuse decide <root> --allow`).
+- **A clean `git merge` is judged by the leash.** `init` installed only a `pre-commit` hook, and a clean merge runs
+  `pre-merge-commit` instead, so what it brought in was committed unjudged. `init` (and `init.sh`, `init.ps1`) now
+  installs the same script as `pre-merge-commit`, with the same interpreter rule, the same treatment of a foreign
+  hook and the same removal under `leash: off`. `deltafuse leash`, `next` and `validate-layout` warn about a clone
+  that has `pre-commit` only (installed by 3.4.0): run `deltafuse init <product-root>` there.
+
 ## [3.4.0] - 2026-11-27
 
 An audit of the idea behind 3.3 found that the Core stored what it could compute and asked the Worker to name what
