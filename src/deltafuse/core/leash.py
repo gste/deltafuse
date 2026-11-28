@@ -862,13 +862,14 @@ def installed_since(product_root: Path, base: str, tip: str = "HEAD") -> str | N
     if not commits:
         return None
     # One `cat-file` for the whole line: a long adoption branch is one process, not one per commit.
-    probe = "".join(f"{commit}:{LOCK_REL}\n" for commit in commits)
+    # Bytes, not text: a text-mode pipe on Windows would end each line with CRLF.
+    probe = "".join(f"{commit}:{LOCK_REL}\n" for commit in commits).encode("utf-8")
     try:
         proc = subprocess.run(["git", "cat-file", "--batch-check"], cwd=root, input=probe, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", check=False)
+                              check=False)
     except OSError:
         return None
-    answers = (proc.stdout or "").splitlines() if proc.returncode == 0 else []
+    answers = proc.stdout.decode("utf-8", errors="replace").splitlines() if proc.returncode == 0 else []
     for commit, answer in zip(commits, answers):
         if not answer.endswith(" missing") and " blob " in answer:
             return commit
