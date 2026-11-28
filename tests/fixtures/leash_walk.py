@@ -1,7 +1,7 @@
 """A real product walked through the lifecycle by the CLI, for leash and Writer tests.
 
 The second audit (2026-11-17, df-leash) reproduced every finding on a product built by the real
-commands in a real git repository: the Writer writes the structure, the Core the statuses, and
+commands in a real git repository: the Writer writes the structure, `done` and `decide` the records, and
 each step is committed. `walk` builds it once per test session and keeps a copy of the tree at
 each stage; a test takes its own copy with `product_at`.
 """
@@ -23,19 +23,18 @@ import yaml
 
 from deltafuse.cli import main
 from deltafuse.core.installer import install
+from tests.fixtures.ids import open_change
 
 CHANGE = "CHG-701-writer-walk"
 STAGES = ("init", "intake", "analyzed", "specified", "decomposed", "declared", "implemented", "converged")
 ORACLE = (
-    "from pathlib import Path\n"
-    "assert 'BANNER' in Path('src/app.py').read_text(encoding='utf-8') "
+    "from pathlib import Path\n\n\ndef test_banner():\n"
+    "    assert 'BANNER' in Path('src/app.py').read_text(encoding='utf-8') "
     "if Path('src/app.py').is_file() else False, 'no banner'\n"
 )
 TASK_FIELDS = {
-    "slice": "SLICE-01", "title": "Print the banner", "kind": "feature", "depends_on": [],
-    "requirement_delta": "added", "spec_refs": ["docs/spec/core.md#REQ-02"], "design_ref": None,
-    "allowed_paths": ["src/app.py", "tests/test_banner.py"], "forbidden_paths": [],
-}
+    "slice": "system.core", "title": "Print the banner", "depends_on": [],
+    "requirement_delta": "changes", "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": ["src/app.py", "tests/test_banner.py"], }
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _WALK: Path | None = None
 
@@ -95,6 +94,16 @@ def commit(root: Path, label: str, *, verify: bool = False) -> subprocess.Comple
     return git(root, *args, check=not verify)
 
 
+def as_branch(root: Path, name: str = "feature") -> str:
+    """Make the walk a Change branch: `name` at HEAD, `main` back at the first commit (the install).
+    Everything the walk did is then the range a pull request shows, and what the leash judges from
+    the merge-base with `main` (3.4 П2). Returns the first commit."""
+    first = git(root, "rev-list", "--max-parents=0", "HEAD").stdout.split()[0]
+    git(root, "checkout", "-q", "-b", name)
+    git(root, "branch", "-f", "main", first)
+    return first
+
+
 def put(root: Path, rel: str, text: str = "x = 1\n") -> Path:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -128,7 +137,9 @@ def build(root: Path, snapshots: Path | None = None) -> None:
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "core.autocrlf", "false")
     install(target_dir=root, framework_root=REPO_ROOT)
-    set_workflow(root, leash="enforce")
+    py = Path(sys.executable).as_posix()
+    set_workflow(root, leash="enforce", tests={"kind": "pytest", "suite": f"{py} -m pytest tests",
+                                               "select": f"{py} -m pytest {{tests}}"})
     install(target_dir=root, framework_root=REPO_ROOT)  # the hook, now that the mode is enforce
     put(root, "docs/spec/core.md", "# Core\n\n## REQ-01\n\nThe system MUST start.\n")
     put(root, "docs/spec/_capabilities.yaml", yaml.safe_dump({
@@ -138,11 +149,11 @@ def build(root: Path, snapshots: Path | None = None) -> None:
         }}},
     }, sort_keys=False))
     put(root, "src/existing.py", "X = 1\n")
+    put(root, "tests/test_existing.py", "def test_existing():\n    assert True\n")
     gitignore = root / ".gitignore"
     gitignore.write_text(gitignore.read_text(encoding="utf-8") + "__pycache__/\n*.pyc\n.pytest_cache/\n",
                          encoding="utf-8", newline="\n")
     change = root / "docs" / "changes" / CHANGE
-    run = [sys.executable, "tests/test_banner.py"]
 
     def done(stage: str) -> None:
         commit(root, stage)
@@ -150,52 +161,40 @@ def build(root: Path, snapshots: Path | None = None) -> None:
             shutil.copytree(root, snapshots / stage, symlinks=True)
 
     done("init")
-    cli("new", root, CHANGE, "--title", "Writer walk")
-    request = change / "request.md"
-    request.write_text(
-        request.read_text(encoding="utf-8")
-        + "\nStart the system with a banner.\n\n## Provenance\n\nTest.\n\n## Claims\n\n"
-        "- CR-001 (expectation): the system prints a banner on start.\n", encoding="utf-8")
-    cli("advance", change, "--gate", "intake")
+    open_change(root, CHANGE, title="Writer walk")
+    write(root, "request", {"fields": {"claims": [
+        {"kind": "expectation", "text": "The system prints a banner on start."}]},
+        "body": "Start the system with a banner.\n\n## Provenance\n\nTest."})
+    cli("done", change)  # Intake closes
     done("intake")
-    write(root, "routing", {"identity": "routing", "fields": {"route": "code", "claims": {
-        "CR-001": {"summary": "Banner on start", "primary_capability": "system.core",
-                   "related_capabilities": [], "policies": [], "confidence": "high"}}}})
-    write(root, "slice", {"identity": "SLICE-01", "fields": {
-        "title": "Banner", "primary_capability": "system.core", "claims": ["CR-001"],
-        "spec_refs": ["docs/spec/core.md"]}, "body": "Print a banner on start. Unchanged: start-up itself."})
-    cli("advance", change, "--gate", "analyzed")
+    write(root, "routing", {"identity": "routing", "fields": {"claims": {
+        "CR-001": {"primary_capability": "system.core",
+                   "related_capabilities": []}}}})
+    write(root, "slice", {"identity": "system.core", "fields": {"spec_refs": ["docs/spec/core.md"]},
+                          "body": "Print a banner on start. Unchanged: start-up itself."})
+    cli("done", change)  # the analyzed gate
     done("analyzed")
     spec = root / "docs" / "spec" / "core.md"
     spec.write_text(spec.read_text(encoding="utf-8")
                     + "\n## REQ-02\n\nWHEN the system starts THE SYSTEM SHALL print a banner.\n", encoding="utf-8")
-    write(root, "spec-delta", {"identity": "spec-delta", "fields": {
-        "slices": ["SLICE-01"], "added": ["docs/spec/core.md#REQ-02"], "modified": [], "removed": []},
-        "body": "## SLICE-01\n\nAdds REQ-02: a banner on start."})
-    cli("state", change, "--slice", "SLICE-01", "--status", "specified")
-    cli("state", change, "--change", "--status", "specification-proposed")
+    write(root, "spec-delta", {"identity": "system.core", "body": "Adds REQ-02: a banner on start."})
+    cli("done", change)  # system.core specified; the specification waits for the human
     commit(root, "specify close")
     cli("decide", change, "--spec", "--status", "accepted")
     done("specified")
     write(root, "task", {"identity": "TASK-001", "fields": TASK_FIELDS,
                          "body": "Print the banner. Oracle: tests/test_banner.py."})
-    cli("advance", change, "--gate", "decomposed")
+    cli("done", change)  # Decompose closes
     done("decomposed")
     put(root, "tests/test_banner.py", ORACLE)
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "declared")
-    cli("advance", change, "--gate", "declaring")
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
+    cli("done", change)  # the declared gate
     done("declared")
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
-    cli("advance", change, "--gate", "implemented")
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
+    cli("done", change)  # the implemented gate; the Core runs the whole suite in it
     done("implemented")
-    put(root, f"docs/changes/{CHANGE}/verification.md", "# Change Verification\n\n- Outcome: `converged`\n")
-    cli("evidence", change, "--phase", "verification", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "verified")
-    cli("advance", change, "--gate", "converged")
+    cli("done", change)  # the converged gate; the Change goes to the archive (3.4 П9)
     done("converged")
 
 

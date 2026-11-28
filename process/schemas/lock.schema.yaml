@@ -4,6 +4,8 @@ title: DeltaFuse Framework Lock Pin
 description: >-
   Canonical lock contract v3 (V3-FIX-014). Cores reject lock pins that do not
   declare this schema_version; re-run the installer to regenerate the pin.
+  The lock is the pin only (3.4 П11): `init --force` writes it without the
+  `workflow` section of earlier Cores.
 type: object
 additionalProperties: false
 required: [schema_version, framework]
@@ -23,10 +25,3 @@ properties:
       content_hash:
         type: string
         pattern: '^sha256:[a-fA-F0-9]{64}$'
-  workflow:
-    type: object
-    additionalProperties: false
-    properties:
-      call_width: {}  # retired (F14): accepted from an older lock, ignored
-      auto_accept_decisions: {type: boolean}
-      leash: {enum: [off, advisory, enforce]}

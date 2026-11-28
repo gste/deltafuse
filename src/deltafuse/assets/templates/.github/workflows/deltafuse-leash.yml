@@ -1,5 +1,6 @@
 # Copied once by the DeltaFuse installer. Product-owned: edit freely.
-# Runs `deltafuse leash`, then the product's pytest (not the framework suite).
+# Runs `deltafuse leash`: who wrote what in the range. The product's tests run in deltafuse-check.yml
+# (`deltafuse check`, by the human's `workflow.tests`).
 name: DeltaFuse leash
 
 on:
@@ -25,13 +26,9 @@ jobs:
       - name: Install pinned DeltaFuse
         run: |
           set -e
-          # Canonical nested path is vendor/deltafuse. Hyphenated dirs are leftover checkouts.
+          # Canonical nested path is vendor/deltafuse; a top-level deltafuse/ checkout also works.
           if [ -d vendor/deltafuse ]; then
             python -m pip install -e ./vendor/deltafuse
-          elif [ -d vendor/deltafuse ]; then
-            python -m pip install -e ./vendor/deltafuse
-          elif [ -d deltafuse ]; then
-            python -m pip install -e ./deltafuse
           elif [ -d deltafuse ]; then
             python -m pip install -e ./deltafuse
           else
@@ -65,8 +62,3 @@ jobs:
             fi
           fi
           python -m deltafuse leash . --base "$BASE" --head "$HEAD"
-      - name: Product tests
-        run: |
-          if [ -d tests ]; then
-            python -m pytest -q
-          fi

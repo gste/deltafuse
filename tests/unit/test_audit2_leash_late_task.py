@@ -48,9 +48,9 @@ def test_the_writer_creates_tasks_until_the_decomposed_gate_closes(product_at):
 
 def _late_task_through_the_writer(root, monkeypatch) -> None:
     """A Writer-vouched TASK-002 created after Decompose: the leash's own rule, without the Writer's."""
-    from deltafuse.core import artifacts
+    from deltafuse.core import model
 
-    monkeypatch.setattr(artifacts, "late_task_error", lambda *a, **k: None)
+    monkeypatch.setattr(model, "owner_step_problems", lambda *a, **k: [])
     write(root, "task", {"identity": "TASK-002", "fields": WIDE, "body": "helper"})
     monkeypatch.undo()
 
@@ -63,12 +63,11 @@ def test_a_task_created_after_decompose_opens_no_envelope(product_at, monkeypatc
     assert (root / TASK_002).is_file()
     code, data = leash(root)
     assert code == 1 and _outside(data["violations"]), data
-    # the hook, and `advance` at the end of the step
+    # the hook, and the gate's scope (3.4 П2: the write set the decomposed gate recorded)
     assert commit(root, "widen", verify=True).returncode != 0
-    from deltafuse.core.leash_run import leash_at_advance
+    from deltafuse.core.leash_run import scope_at_gate
 
-    commit(root, "widen")  # --no-verify: `advance` judges the step's commits too
-    verdict = leash_at_advance(change, root)
+    verdict = scope_at_gate(change, root)
     assert verdict["checked"] and _outside(verdict["violations"]), verdict
 
 
@@ -87,12 +86,10 @@ def test_a_hand_written_late_task_opens_no_envelope(product_at):
 
 
 def test_a_late_task_does_not_become_the_ready_envelope_either(product_at, monkeypatch):
-    """With TASK-001 implemented the queue's next ready item is the new pending task's Declare."""
+    """With TASK-001 implemented `next`'s next Worker step is the new pending task's Declare."""
     root, change = product_at("declared")
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", sys.executable, "tests/test_banner.py")
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
     commit(root, "task 1 implemented")
     _late_task_through_the_writer(root, monkeypatch)
     commit(root, "late task")  # --no-verify: the task file is at HEAD now, and still not declared in time
@@ -107,17 +104,14 @@ def test_decompose_declare_and_implement_in_one_uncommitted_diff_stay_inside(pro
     base is before Decompose closed - its envelope opens."""
     root, change = product_at("specified")
     write(root, "task", {"identity": "TASK-001", "fields": TASK_FIELDS, "body": "Print the banner."})
-    cli("advance", change, "--gate", "decomposed")
+    cli("done", change)  # Decompose closes
     put(root, "tests/test_banner.py", ORACLE)
     run = [sys.executable, "tests/test_banner.py"]
-    cli("evidence", change, "--phase", "red", "--task", "TASK-001", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "declared")
-    cli("advance", change, "--gate", "declaring")
+    cli("evidence", change, "--phase", "red", "--task", "TASK-001")
+    cli("done", change)  # the declared gate
     put(root, "src/app.py", "BANNER = 'hello'\n")
-    for phase in ("green", "regression"):
-        cli("evidence", change, "--phase", phase, "--task", "TASK-001", "--", *run)
-    cli("state", change, "--task", "TASK-001", "--status", "implemented")
-    cli("advance", change, "--gate", "implemented")
+    cli("evidence", change, "--phase", "green", "--task", "TASK-001")
+    cli("done", change)  # the implemented gate
     code, data = leash(root)
     assert code == 0 and data["violations"] == [], data
     assert commit(root, "three steps", verify=True).returncode == 0
@@ -128,12 +122,11 @@ def test_a_pending_task_past_decompose_keeps_its_paths_in_the_writer(tmp_path, r
     another task is in Implement (df-leash #9 froze the paths only once the task left `pending`)."""
     import pytest
 
-    from deltafuse.core.artifact_write import write_artifact
-    from deltafuse.core.artifacts import ArtifactServiceError
+    from deltafuse.core.writer import Refused, write_artifact
     from tests.unit.test_leash_chain_guards import _declared
 
     root, builder = _declared(tmp_path, repo_root)  # TASK-002 (src/other.py) is pending
-    with pytest.raises(ArtifactServiceError, match="allowed_paths"):
+    with pytest.raises(Refused, match="allowed_paths"):
         write_artifact(builder.change_dir, "task", identity="TASK-002", fields={"allowed_paths": ["src/**"]})
 
 

@@ -1,6 +1,7 @@
 """The Core's per-clone bookkeeping is ignored; what it needs across clones is not (B-12).
 
-Audit 3: `.deltafuse/tmp/*.json` (the Worker's Writer inputs, runner reports) and
+3.4 П10: the Writer keeps no `.deltafuse/journal/` any more (`init --force` removes it). Audit 3:
+`.deltafuse/tmp/*.json` (the Worker's Writer inputs, runner reports) and
 `.deltafuse/journal/tx-*.json` (the Writer's crash-recovery journal, absolute paths with the
 user's name) were picked up by `git add -A`. Neither is read across clones: the journal finishes
 an interrupted write in this working copy, tmp/ holds inputs and reports. The Writer's receipts
@@ -24,7 +25,6 @@ def _ignored(root: Path, rel: str) -> bool:
 @pytest.mark.parametrize("rel, ignored", [
     (".deltafuse/tmp/task.json", True),
     (".deltafuse/tmp/reports/junit.xml", True),
-    (".deltafuse/journal/tx-0123.json", True),
     (".deltafuse/receipts/tx-0123.json", False),
     (".deltafuse/transitions.jsonl", False),
     (".deltafuse/journal-head", False),

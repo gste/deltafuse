@@ -10,8 +10,20 @@ from jsonschema.validators import validator_for
 
 from deltafuse.cli import main
 from deltafuse.core.installer import install
-from tests.fixtures.change_builder import MockChangeBuilder
+from tests.fixtures.change_builder import MockChangeBuilder, record
 from tests.unit.test_queue import _write_proposed_dec
+
+
+def _specify_done(builder: MockChangeBuilder) -> None:
+    """Every slice specified (its Specify `done`) and a spec delta written: what the human's verdict
+    waits for."""
+    (builder.change_dir / "spec-delta.md").write_text(
+        f"---\nchange: {builder.change_id}\n"
+        "---\n\n## system.core\n\nDetails\n",
+        encoding="utf-8",
+    )
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
+    record(builder.change_dir, builder.change_id, "done", {"step": "specify", "unit": "system.core"})
 
 
 def _halt_schema(repo_root: Path) -> dict:
@@ -33,7 +45,7 @@ def _assert_valid_halt(halt: dict, repo_root: Path) -> None:
         if cmd is None:
             continue
         text = str(cmd)
-        assert text.startswith("deltafuse decide ")
+        assert text.startswith(("deltafuse decide ", "deltafuse return "))  # 3.4 П5: the human's return
         assert "git push" not in text
         assert "git merge" not in text
 
@@ -47,7 +59,7 @@ def _next_json(product: Path, capsys) -> tuple[int, dict]:
 def test_halt_schema_is_draft_2020(repo_root: Path):
     schema = _halt_schema(repo_root)
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    assert "halt/v1" in schema["$id"]
+    assert "halt/v2" in schema["$id"]
 
 
 def test_next_json_done_halt_matches_contract(tmp_path: Path, repo_root: Path, capsys):
@@ -62,15 +74,14 @@ def test_next_json_done_halt_matches_contract(tmp_path: Path, repo_root: Path, c
 
 def test_next_json_decision_halt_matches_contract(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-080", title="Halt dec").step_intake()
-    builder._update_change_yaml({"status": "blocked-on-decision"})
+    MockChangeBuilder(tmp_path, change_id="CHG-080", title="Halt dec").step_intake()
     _write_proposed_dec(tmp_path, "CHG-080", title="Pick a store")
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 1
     halt = data["halt"]
     assert halt["kind"] == "decision"
     _assert_valid_halt(halt, repo_root)
-    assert data["envelope"] is None
+    assert data["write"] == [] and data["do"] == []
     assert any("deltafuse decide" in (row["command"] or "") and "--decision" in (row["command"] or "") for row in halt["choices"])
 
 
@@ -79,27 +90,33 @@ def test_next_json_spec_halt_matches_contract(tmp_path: Path, repo_root: Path, c
     builder = MockChangeBuilder(tmp_path, change_id="CHG-081", title="Halt spec").step_intake().step_analyze()
     # specification-proposed is reached from analyzed (intake + analyzed receipts).
     builder._core_advance("analyzed")
-    builder._update_change_yaml({"status": "specification-proposed"})
+    _specify_done(builder)
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 1
+    assert data["requirement"] == {"id": "specified.verdict", "owner": "human", "unit": None}
     halt = data["halt"]
     assert halt["kind"] == "spec"
     _assert_valid_halt(halt, repo_root)
-    assert data["envelope"] is None
+    assert data["write"] == [] and data["do"] == []
     assert any("--spec" in (row["command"] or "") for row in halt["choices"])
 
 
 def test_next_json_blocked_halt_matches_contract(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-083", title="Halt blocked").step_through_decompose()
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: pending", "status: blocked"), encoding="utf-8")
+    # A task is blocked by the Worker's `done --blocked` record, not by a status in its file (3.4 П9).
+    record(builder.change_dir, builder.change_id, "issue",
+           {"step": "implement", "task": "TASK-001", "note": "the oracle cannot pass", "digest": "sha256:x"}, by="worker")
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 1
+    assert data["requirement"]["id"] == "open.issues"
     halt = data["halt"]
     assert halt["kind"] == "blocked"
     _assert_valid_halt(halt, repo_root)
-    assert all(row["command"] is None for row in halt["choices"])
+    # Contract v1 addition (3.4 П9): a blocked halt names the `decide` that answers it.
+    commands = [row["command"] for row in halt["choices"] if row["command"]]
+    assert any("--task TASK-001 --status cancelled" in c for c in commands)
+    assert any("deltafuse return " in c and "--to declare --task TASK-001" in c for c in commands)
 
 
 def test_halt_schema_rejects_push_and_inspect_command(repo_root: Path):
@@ -126,7 +143,7 @@ def test_ready_step_has_null_halt(tmp_path: Path, repo_root: Path, capsys):
     ret, data = _next_json(tmp_path, capsys)
     assert ret == 0
     assert data["halt"] is None
-    assert data["selected"]["skill"] == "analyze"
+    assert data["skill"] == "intake" and data["requirement"]["owner"] == "worker"
 
 
 def test_installer_adapters_do_not_vendor_oracle(tmp_path: Path, repo_root: Path):
@@ -151,7 +168,7 @@ def _spec_halt_product(tmp_path: Path, repo_root: Path):
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-082", title="Halt human check").step_intake().step_analyze()
     builder._core_advance("analyzed")
-    builder._update_change_yaml({"status": "specification-proposed"})
+    _specify_done(builder)
     return builder
 
 
@@ -201,3 +218,19 @@ def test_decide_without_a_terminal_names_the_command_to_type(tmp_path: Path, rep
     assert code == 1
     assert "interactive terminal" in err
     assert f"deltafuse decide {change} --spec --status accepted" in err
+
+
+def test_the_halt_contract_is_v2_and_a_return_choice_validates(repo_root: Path):
+    """Owner's decision 2026-11-26: since 3.4 a choice's `command` may be `deltafuse return …` - the contract is v2."""
+    schema = _halt_schema(repo_root)
+    assert schema["$id"].endswith("/halt/v2"), schema["$id"]
+    halt = {"kind": "spec", "prompt": "Specification accept is a Human Gate.",
+            "choices": [{"id": "accept-spec:CHG-20261126-fee-3f9a", "label": "Accept the specification",
+                         "command": "deltafuse decide docs/changes/CHG-20261126-fee-3f9a --spec --status accepted"},
+                        {"id": "return-specify", "label": "Return it to Specify",
+                         "command": 'deltafuse return docs/changes/CHG-20261126-fee-3f9a --to specify --note "<why>"'},
+                        {"id": "inspect", "label": "Stop and inspect", "command": None}]}
+    _assert_valid_halt(halt, repo_root)
+    halt["choices"][1]["command"] = "deltafuse merge docs/changes/CHG-20261126-fee-3f9a"
+    validator_cls = validator_for(schema)
+    assert list(validator_cls(schema).iter_errors(halt)), "a command other than decide or return is refused"

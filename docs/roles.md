@@ -55,7 +55,7 @@ Analyst, Spec Editor, Planner, Implementer, and Verifier are **Worker** hats (LL
 | Role | Performer | Primary Responsibilities |
 |---|---|---|
 | **Intake Author / Auditor** | AI agent or human | Receive raw input, structure `CR-*` claims, validate artifacts without consulting spec. |
-| **Analyst** | AI agent | Route claims to capabilities, compute typed deltas, draft decision proposals (`DEC-*`). |
+| **Analyst** | AI agent | Route claims to capabilities, write a slice per capability, draft decision proposals (`DEC-*`). |
 | **Spec Editor** | AI drafts, **human approves** | Update `docs/spec/**`, mirror accepted Decisions into imperative requirement text. |
 | **Task Planner** | AI agent | Decompose accepted specification into dependency-ordered atomic tasks with an explicit Test Oracle. |
 | **Implementer** | AI agent | Author the declared Red oracle (Declare) and minimal product code (Implement / Green). |
@@ -88,15 +88,15 @@ Analyst, Spec Editor, Planner, Implementer, and Verifier are **Worker** hats (LL
 ## Orchestration Levels
 
 The DeltaFuse lifecycle is built upon 7 canonical skill primitives (`process/skills/*`):
-- `intake` — normalize raw request into `CHG-NNN`;
+- `intake` — normalize raw request into a Change (`deltafuse new` gives its id);
 - `analyze` — route claims to capabilities and compute deltas;
 - `specify` — apply deltas to normative specification;
 - `decompose` — decompose into atomic implementation tasks;
 - `declare` — declare what must become true (Red oracle) before Implement;
-- `implement` — implement code and record Green/Regression evidence;
-- `verify` — verify artifact convergence and archive package.
+- `implement` — implement code and record Green evidence (the Core runs the whole suite);
+- `verify` — verify artifact convergence (the Core archives the package).
 
-Those files bind the Worker to an LLM. They are not the Core. The Core (`next`, `evidence`, `advance`) selects the step and checks gates. Skills do not choose the next step.
+Those files bind the Worker to an LLM. They are not the Core. The Core (`next`, `done`, `evidence`) selects the step, checks its requirements and records it. Skills do not choose the next step.
 
 ### Execution Profiles
 
@@ -105,7 +105,7 @@ High-level operational workflows are orchestrated by invoking these canonical pr
 1. **Standard Change (Feature / Specification Change)**:
    `intake` → `analyze` → *(Human Gate: Decisions)* → `specify` → *(Human Gate: Spec)* → `decompose` → `declare` (every task) → `implement` (every task) → `verify` → *(Human Gate: Merge)*.
 2. **Implementation Bug**:
-   `intake` → `analyze` *(delta specification.operation: none)* → `decompose` *(bugfix task; Specify is skipped while `docs/spec/**` is unchanged since Intake)* → `declare` *(Red evidence)* → `implement` *(Green evidence)* → `verify` → *(Human Gate: Merge)*.
+   `intake` → `analyze` *(delta specification.operation: none)* → `decompose` *(bugfix task; Specify says `done` per slice and needs no human while the Change's specification difference is empty and no claim expects a new behaviour)* → `declare` *(Red evidence)* → `implement` *(Green evidence)* → `verify` → *(Human Gate: Merge)*.
 3. **Bootstrap Profile**:
    Draft initial capability catalog `docs/spec/_capabilities.yaml`, resolve baseline architecture decisions (`docs/decisions/DEC-*` with `change: null`), and transition `project.baseline: accepted` in `.deltafuse/config.yaml` before running the first Change.
 

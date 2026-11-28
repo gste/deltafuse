@@ -21,11 +21,12 @@ from deltafuse.core import leash as leash_mod
 from deltafuse.core import product_layout as layout_mod
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.hasher import compute_product_baseline_revision
+from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
 from deltafuse.core.leash_run import run_leash
 from deltafuse.core.product_layout import ProductLayout, product_layout
 from deltafuse.core.queue import WorkItem
-from deltafuse.core.transitions import advance_change, set_artifact_status
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import done
 from tests.fixtures.evidence_kit import (
     CALC_DONE,
     MAVEN_TIMEOUT,
@@ -79,18 +80,13 @@ def test_the_leash_keeps_no_lists_of_its_own(monkeypatch):
 
 
 def test_the_guarded_globs_are_the_layouts(tmp_path: Path):
-    assert leash_mod.code_and_ops_globs(None) == ("src/**", "tests/**", "deploy/**", "docs/ops/**", "ops/**")
+    assert product_layout(None).guarded_globs() == ("src/**", "tests/**", "deploy/**", "docs/ops/**", "ops/**")
     write(tmp_path / ".deltafuse/config.yaml", "workflow:\n  code_roots: ['svc/src/**', 'pom.xml']\n")
     layout = product_layout(tmp_path)
-    assert leash_mod.code_and_ops_globs(tmp_path) == layout.guarded_globs()
     assert layout.guarded_globs() == ("svc/src/**", "pom.xml", "deploy/**", "docs/ops/**", "ops/**")
     for rel, guarded in [("pom.xml", True), ("svc/src/main/App.java", True), ("ops/run.sh", True),
                          ("src/app.py", False), ("svc/pom.xml", False), ("README.md", False)]:
         assert layout.is_guarded(rel) is guarded, rel
-        assert leash_mod.is_product_path(rel, product_root=tmp_path) is guarded, rel
-    # The specification is the product's once the baseline is accepted.
-    assert not leash_mod.is_product_path("docs/spec/core.md", baseline="draft", product_root=tmp_path)
-    assert leash_mod.is_product_path("docs/spec/core.md", baseline="accepted", product_root=tmp_path)
     # A guarded path is guarded whatever the hash leaves out (FW-17).
     assert layout.is_guarded("svc/src/__pycache__/payload.py") and not layout.is_code("svc/src/__pycache__/payload.py")
 
@@ -125,7 +121,7 @@ def test_a_bare_directory_is_still_not_a_code_root(tmp_path: Path, repo_root: Pa
 
 def _declare_envelope(root: Path, builder) -> list[str]:
     home = builder.change_dir.relative_to(root).as_posix()
-    item = WorkItem(kind="ready", step="declare", skill="declare", gate="declaring", change_id="CHG-900",
+    item = WorkItem(kind="ready", step="declare", skill="declare", gate="declared", change_id="CHG-900",
                     path=home, task="TASK-001", task_path=f"{home}/tasks/TASK-001.md", reason="test")
     return leash_mod.envelope_write_globs(item, root)
 
@@ -160,7 +156,7 @@ def test_a_dirty_file_outside_the_code_roots_is_named_for_what_it_is(tmp_path: P
     Since R5 a dirty `README.md` or un-ignored build output is among them; the refusal said what
     Red may write, which is no help for a file that is not the task's at all. Real caches and
     what git ignores stay out."""
-    from tests.fixtures.evidence_kit import git_init, pytest_argv
+    from tests.fixtures.evidence_kit import git_init
 
     builder = product(tmp_path, repo_root, allowed=["src/calc.py", "tests/test_calc.py"])
     write(tmp_path / ".gitignore", "target/\n")
@@ -168,17 +164,15 @@ def test_a_dirty_file_outside_the_code_roots_is_named_for_what_it_is(tmp_path: P
     write(tmp_path / "tests/test_calc.py", "def test_x():\n    assert False\n")
     write(tmp_path / "tests/__pycache__/test_calc.cpython-314.pyc", "cache")
     write(tmp_path / "target/classes/A.class", "ignored build output")
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv("tests/test_calc.py"))
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert red.authentic and red.payload["changed_paths"] == ["tests/test_calc.py"], red.errors
 
+    # 3.4 П2: a dirty README or un-ignored build output is no path of the Change's write set, so it is
+    # not in Red's changed_paths; the leash names it at the gate (`declared.scope`).
     write(tmp_path / "README.md", "edited\n")
     write(tmp_path / "build/out.bin", "un-ignored build output")
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv("tests/test_calc.py"))
-    assert not red.authentic
-    for rel in ("README.md", "build/out.bin"):
-        named = [e for e in red.errors if f"'{rel}'" in e]
-        assert named and "outside the product's code roots (src/**, tests/**)" in named[0], red.errors
-        assert ".gitignore" in named[0] and "Red writes tests" not in named[0]
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
+    assert red.authentic and red.payload["changed_paths"] == ["tests/test_calc.py"], red.errors
 
 
 # --- an honest Change on a Maven product ------------------------------------------------------
@@ -214,7 +208,10 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
         assert _git(root, *args).returncode == 0
     maven_module(root, done=False)
     (root / test).unlink()  # the task's test is written in Declare
-    builder = product(root, repo_root, workflow={"code_roots": ["src/**", "pom.xml"], "leash": "enforce"},
+    from tests.fixtures.evidence_kit import maven_templates
+
+    builder = product(root, repo_root, workflow={"code_roots": ["src/**", "pom.xml"], "leash": "enforce",
+                                                 "tests": maven_templates()},
                       allowed=[code, test, build])
     install(target_dir=root, framework_root=repo_root)  # the hook, now that the mode is enforce
     ignore = root / ".gitignore"
@@ -222,17 +219,16 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
     change = builder.change_dir
     _git(root, "add", "-A")
     assert _git(root, "commit", "-q", "--no-verify", "-m", "decomposed").returncode == 0
-    assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"] == "decomposed"
+    assert fold(change).last_gate == "decomposed"
 
     # Declare
     maven_module(root, done=False)  # writes the test (and the same stub and pom)
-    red = run_evidence(change, phase="red", task="TASK-001", argv=mvn("test", "-Dtest=CalcTest"), timeout=MAVEN_TIMEOUT)
+    red = run_evidence(change, phase="red", task="TASK-001")
     assert red.authentic, red.errors
     assert (root / "target").is_dir()
     assert red.payload["changed_paths"] == [test], red.payload["changed_paths"]  # no build output, no cache
-    set_artifact_status(change, status="declared", task_id="TASK-001")
     _clean(root)
-    advance_change(change, "declaring")
+    assert done(change)[0]["recorded"] == ["gate declared"]
     _commit(root, "declared")
 
     # Implement: the code and the build file, both the task's
@@ -240,16 +236,13 @@ def test_an_honest_change_on_a_maven_product_passes_under_enforce(tmp_path: Path
     pom = root / build
     pom.write_text(pom.read_text(encoding="utf-8").replace("</properties>", "<demo.note>x</demo.note></properties>"),
                    encoding="utf-8", newline="\n")
-    green = run_evidence(change, phase="green", task="TASK-001", argv=mvn("test", "-Dtest=CalcTest"), timeout=MAVEN_TIMEOUT)
+    green = run_evidence(change, phase="green", task="TASK-001")
     assert green.authentic, green.errors
     assert sorted(green.payload["changed_paths"]) == sorted([code, build])
-    regression = run_evidence(change, phase="regression", task="TASK-001", argv=mvn("test"), timeout=MAVEN_TIMEOUT)
-    assert regression.authentic, regression.errors
-    set_artifact_status(change, status="implemented", task_id="TASK-001")
     assert check_gate(change, "implemented") == []
     _clean(root)
-    result = advance_change(change, "implemented")
-    assert result["leash"]["checked"] and result["leash"]["violations"] == [], result["leash"]
+    data, code = done(change)  # the suite, then the gate - recorded only when the leash (enforce) passes
+    assert code == 0 and data["recorded"] == ["run implemented.suite", "gate implemented"], data["errors"]
     _commit(root, "implemented")
 
     # The same build file outside a task is the product's, and refused (R5 stands).

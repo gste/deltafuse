@@ -63,11 +63,9 @@ def _hand_task(change: Path, allowed: list[str]) -> None:
     """A task file as a Worker's file tool would write it (the Writer is the other entry point)."""
     import yaml
 
-    meta = {"id": "TASK-001", "change": "CHG-701", "slice": "SLICE-01", "status": "pending",
-            "kind": "feature", "depends_on": [], "requirement_delta": "added",
-            "spec_refs": ["docs/spec/core.md#REQ-02"], "design_ref": None,
-            "allowed_paths": allowed, "forbidden_paths": [],
-            "context_budget": {"max_tokens": 64000, "max_files": 24}}
+    meta = {"id": "TASK-001", "change": "CHG-701", "slice": "system.core", "status": "pending",
+            "depends_on": [], "requirement_delta": "changes",
+            "spec_refs": ["docs/spec/core.md#REQ-02"], "allowed_paths": allowed, "context_budget": {"max_tokens": 64000, "max_files": 24}}
     (change / "tasks").mkdir(exist_ok=True)
     (change / "tasks" / "TASK-001.md").write_text(
         "---\n" + yaml.safe_dump(meta, sort_keys=False) + "---\n# TASK-001: t\n\nbody\n", encoding="utf-8")
@@ -76,20 +74,23 @@ def _hand_task(change: Path, allowed: list[str]) -> None:
 def test_the_decomposed_gate_refuses_allowed_paths_with_dotdot(product_at):
     """FW-8: `src/../.deltafuse/gate-password.yaml` starts with `src/`, so the gate took it as under
     `src/**` and `next --json` handed it to the host as a path the Worker may write."""
-    from deltafuse.core.leash import task_envelope_errors
+    from deltafuse.core.writeset import task_envelope_errors
 
     root, change = product_at("specified")
     _hand_task(change, ["src/app.py", *DOTDOT])
     errors = task_envelope_errors(change)
     assert len(errors) == 2 and all("TASK-001" in e for e in errors), errors
-    code, out = cli("advance", change, "--gate", "decomposed", check=False)
+    code, out = cli("done", change, check=False)  # Decompose does not close on them (3.4 П9)
     assert code != 0, out
+    from deltafuse.core.gates import fold
+
+    assert fold(change).held.get("decomposed") is None
 
 
 @pytest.mark.parametrize("bad", ["/etc/passwd", "C:/Windows/x.py", "src" + chr(92) + ".." + chr(92) + "x.py", "./src/app.py", "src//app.py",
                                  "src" + chr(92) + "x.py", " src/x.py"])
 def test_the_decomposed_gate_refuses_other_unnormalised_allowed_paths(product_at, bad):
-    from deltafuse.core.leash import task_envelope_errors
+    from deltafuse.core.writeset import task_envelope_errors
 
     root, change = product_at("specified")
     _hand_task(change, ["src/app.py", bad])

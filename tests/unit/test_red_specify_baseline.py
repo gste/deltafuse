@@ -11,13 +11,12 @@ changed after acceptance still counts, and evidence names it at once.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import load_receipts
+from tests.fixtures.change_builder import flat_records
 from tests.fixtures.change_builder import MockChangeBuilder
 from tests.fixtures.git import git
 
@@ -32,6 +31,12 @@ def _specified_with_uncommitted_spec(tmp_path: Path, repo_root: Path) -> MockCha
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-m", "base")
     builder = MockChangeBuilder(tmp_path, change_id="CHG-210", title="Blank").step_intake().step_analyze()
+    # The slice cites the file Specify changes, so the human's acceptance covers the change (3.4 П4: with no
+    # verdict the difference must be empty).
+    slice_file = builder.change_dir / "slices" / "system.core.md"
+    slice_file.write_text(slice_file.read_text(encoding="utf-8").replace(
+        "- docs/spec/core.md#REQ-01", f"- docs/spec/core.md#REQ-01\n- {SPEC}#REQ-U-01"), encoding="utf-8")
+    builder.vouch_written()
     (tmp_path / SPEC).write_text("# utilities\n\n## REQ-U-01\n\nNew: is_blank.\n", encoding="utf-8")
     return builder.step_specify()
 
@@ -42,14 +47,16 @@ def _red(tmp_path: Path, builder: MockChangeBuilder):
     test.write_text("def test_blank():\n    assert 1 == 2\n", encoding="utf-8")
     return run_evidence(
         builder.change_dir, phase="red", task="TASK-001",
-        argv=[sys.executable, "-m", "pytest", "tests/test_task-001.py"],
     )
 
 
 def test_the_specified_gate_records_the_uncommitted_spec(tmp_path: Path, repo_root: Path):
     _specified_with_uncommitted_spec(tmp_path, repo_root)
-    specified = [r for r in load_receipts(tmp_path, "CHG-210") if r.get("gate") == "specified"]
-    assert specified and SPEC in (specified[-1].get("spec_snapshot") or {})
+    from deltafuse.core.manifest import load
+
+    builder_dir = tmp_path / "docs" / "changes" / "CHG-210"
+    specified = [r for r in flat_records(builder_dir) if r.get("gate") == "specified"]
+    assert specified and SPEC in (load(builder_dir, specified[-1]["tree"]["spec"]) or {})
 
 
 def test_red_leaves_out_the_spec_specify_wrote(tmp_path: Path, repo_root: Path):
@@ -58,40 +65,5 @@ def test_red_leaves_out_the_spec_specify_wrote(tmp_path: Path, repo_root: Path):
     assert SPEC not in outcome.payload["changed_paths"]
     assert "tests/test_task-001.py" in outcome.payload["changed_paths"]
     assert not any("outside the phase contract" in e for e in outcome.errors), outcome.errors
-    gate = check_gate(builder.change_dir, "declaring")
+    gate = check_gate(builder.change_dir, "declared")
     assert not any(SPEC in e for e in gate), gate
-
-
-def test_a_spec_changed_after_acceptance_is_named_at_once(tmp_path: Path, repo_root: Path):
-    builder = _specified_with_uncommitted_spec(tmp_path, repo_root).step_decompose()
-    (tmp_path / SPEC).write_text("# utilities\n\n## REQ-U-01\n\nEdited in Declare.\n", encoding="utf-8")
-    outcome = _red(tmp_path, builder)
-    assert SPEC in outcome.payload["changed_paths"]
-    assert not outcome.authentic
-    named = [e for e in outcome.errors if SPEC in e]
-    assert named and "outside the phase contract" in named[0]
-    assert "after the `specified` gate" in named[0]
-
-
-def test_a_forbidden_path_in_red_is_named_when_recorded_not_a_step_later(tmp_path: Path, repo_root: Path):
-    """Codebase audit 2026-10-21: the record-time check kept only gate messages holding
-    "<record>.yaml:", and the forbidden_paths message has no colon after the name - so the
-    record read authentic and only the `declaring` gate refused it."""
-    install(target_dir=tmp_path, framework_root=repo_root)
-    builder = MockChangeBuilder(tmp_path, change_id="CHG-211", title="Forbidden").step_through_decompose()
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    text = task.read_text(encoding="utf-8")
-    task.write_text(
-        text.replace("forbidden_paths: [src/secret.py]", "forbidden_paths: [src/secret.py, tests/fixtures_shared.py]"),
-        encoding="utf-8",
-    )
-    (tmp_path / "tests").mkdir(exist_ok=True)
-    (tmp_path / "tests" / "fixtures_shared.py").write_text("SHARED = 1\n", encoding="utf-8")
-    (tmp_path / "tests" / "test_task-001.py").write_text("def test_x():\n    assert 1 == 2\n", encoding="utf-8")
-    outcome = run_evidence(
-        builder.change_dir, phase="red", task="TASK-001",
-        argv=[sys.executable, "-m", "pytest", "tests/test_task-001.py"],
-        changed_paths=["tests/test_task-001.py", "tests/fixtures_shared.py"],
-    )
-    assert not outcome.authentic
-    assert any("forbidden_paths" in e for e in outcome.errors), outcome.errors

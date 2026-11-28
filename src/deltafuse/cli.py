@@ -9,33 +9,16 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from deltafuse.core.installer import install, InstallationError
-from deltafuse.core.fsm import check_gate
-from deltafuse.core.archiver import archive_change, ArchivalError
 from deltafuse.core.evidence import EvidenceRunError, run_evidence
 from deltafuse.core.layout import validate_product_layout
+from deltafuse.core.model import KINDS as WRITER_KINDS
 from deltafuse.core.board import BoardError, build_board_snapshot
-from deltafuse.core.analyze import CoverageError, claim_trace_warnings, write_coverage
-from deltafuse.core.queue import (
-    QueueError,
-    build_work_queue,
-    format_human_blocked_queue,
-    format_human_guide,
-    format_item,
-    format_queue,
-    intake_sources_pending,
-    load_product_root,
-    product_warnings,
-    queue_snapshot,
-    select_next,
-)
-from deltafuse.core.decide import DecideError, apply_decision
+from deltafuse.core.queue import QueueError, load_product_root
+from deltafuse.core.decide import DecideError, apply_decision, return_change
 from deltafuse.core import gate_password
-from deltafuse.core.transitions import TransitionError, advance_change, gate_order_errors
-from deltafuse.core.transitions import already_green_advice, set_artifact_status
+from deltafuse.core.transitions import already_green_advice
 from deltafuse.core.leash import LeashError, load_leash_mode
 from deltafuse.core.leash_run import run_leash
-from deltafuse.core.steps import step_names
-from deltafuse.core.context import tokenizer_config
 
 
 class _HintingParser(argparse.ArgumentParser):
@@ -111,8 +94,9 @@ def _fail(start: Path, what: str, error: object, code: int, **event: object) -> 
 
 def _pin_refusal(change_dir: Path, cmd: str, **event: object) -> int | None:
     """Exit code 2 and the reason when this Core is not the one the product pins, else None
-    (audit 2026-11, FL-11, FW-10). `advance`, `state` and `next` ask in the Core itself."""
-    from deltafuse.core.fsm import find_repo_root, product_pin_errors
+    (audit 2026-11, FL-11, FW-10). `next` and `done` ask in the Core itself."""
+    from deltafuse.core.fsm import find_repo_root
+    from deltafuse.core.lock import product_pin_errors
 
     try:
         errors = product_pin_errors(find_repo_root(Path(change_dir).resolve()))
@@ -204,6 +188,7 @@ def _capability_command(args) -> int:
             summary=args.summary,
             spec=args.spec,
             code_roots=args.code_root or [],
+            change=Path(args.change).resolve(),
         )
     except capability.CapabilityError as ex:
         print(f"capability: {ex}", file=sys.stderr)
@@ -244,22 +229,18 @@ def _gate_password_command(action: str, target: Path) -> int:
     return 0
 
 def _artifact_write_command(args: argparse.Namespace) -> int:
-    """`deltafuse artifact write`: one command, the Core decides create or update."""
-    from deltafuse.core.artifact_lock import ArtifactLockError
-    from deltafuse.core.artifact_patch import ArtifactPatchError
-    from deltafuse.core.artifact_policy import ArtifactPolicyError
+    """`deltafuse artifact write`: one file and its `write` record (3.4 П10). Exit 0 written or no-op, 1 refused
+    (the kind's form with the errors), 2 cannot run."""
     from deltafuse.core.artifact_reader import ArtifactReaderError, strict_parse_json
-    from deltafuse.core.artifact_transactions import ArtifactTransactionError
-    from deltafuse.core.artifact_write import split_envelope, write_artifact
-    from deltafuse.core.artifacts import ArtifactServiceError
+    from deltafuse.core.writer import Refused, WriterError, write
 
     max_bytes = 1024 * 1024
 
-    def fail(code: str, message: str, ret: int) -> int:
+    def fail(code: str, message: str) -> int:
         if args.json:
             print(json.dumps({"ok": False, "error": {"code": code, "message": message}}, ensure_ascii=False, indent=2))
-        print(f"artifact write: {message}", file=sys.stderr)
-        return ret
+        print(f"artifact write: [{code}] {message}", file=sys.stderr)
+        return 2
 
     try:
         if args.input == "-":
@@ -267,35 +248,27 @@ def _artifact_write_command(args: argparse.Namespace) -> int:
         else:
             source = Path(args.input)
             if not source.is_file():
-                return fail("file_not_found", f"input file not found: {args.input}", 2)
+                return fail("file_not_found", f"input file not found: {args.input}")
             raw_bytes = source.read_bytes()
         raw_json = strict_parse_json(raw_bytes, max_bytes=max_bytes)
-        identity, target, fields, body = split_envelope(raw_json)
-        receipt = write_artifact(
-            Path(args.change),
-            args.kind,
-            identity=identity,
-            target=target,
-            fields=fields,
-            body=body,
-            request_id=raw_json.get("request_id") if isinstance(raw_json, dict) else None,
-        )
+        result = write(Path(args.change), args.kind, raw_json)
     except ArtifactReaderError as ex:
-        return fail(ex.code, f"input is not valid JSON: {ex.message}", 2)
-    except (ArtifactPolicyError, ArtifactPatchError, ArtifactServiceError) as ex:
-        code = getattr(ex, "code", "artifact_error")
-        # A policy refusal is 3, a malformed request 2 - the split the retired `artifact create` made.
-        denied = ("core_owned_field", "policy_denied", "missing_core_context", "missing_change_authority",
-                  "unauthorized_stage", "stage_halted")
-        ret = 3 if code in denied else 2
-        message = str(ex) if str(ex).startswith("[") else f"[{code}] {ex}"
-        return fail(code, message, ret)
-    except (ArtifactLockError, ArtifactTransactionError) as ex:
-        return fail(getattr(ex, "code", "lock_error"), str(ex), 5)
+        return fail(ex.code, f"input is not valid JSON: {ex.message}")
+    except WriterError as ex:
+        return fail(ex.code, str(ex))
+    except Refused as ex:
+        if args.json:
+            print(json.dumps({"ok": False, "form": ex.form or {"kind": ex.kind, "errors": [
+                {"path": p.path, "message": p.message} for p in ex.problems]}}, ensure_ascii=False, indent=2))
+        lines = "\n".join(f"  {p.path}: {p.message}" for p in ex.problems)
+        print(f"artifact write: [refused] {args.kind}:\n{lines}\n"
+              "The kind's form, with what the Core knows filled in: deltafuse artifact write ... --json",
+              file=sys.stderr)
+        return 1
     if args.json:
-        print(json.dumps({"ok": True, **receipt}, ensure_ascii=False, indent=2))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
-        print(f"artifact write: {receipt['operation']} {receipt.get('target')}")
+        print(f"artifact write: {result['operation']} {result.get('target')}")
     return 0
 
 
@@ -403,49 +376,19 @@ def _main(argv: list[str] | None = None) -> int:
     init_parser.add_argument("--agents-md", choices=["prompt", "bridge", "preserve", "replace"], default=None,
                              help="Host instruction integration: prompt (TTY), bridge, preserve, or replace")
 
-    # check-gate command
-    gate_parser = subparsers.add_parser("check-gate", help="Check lifecycle gate preconditions")
-    gate_parser.add_argument("change_path", help="Path to Change package directory")
-    gate_parser.add_argument("--gate", "-g", required=True, help="Target gate (intake, analyzed, specified, decomposed, declaring, implemented, converged)")
-
-    # archive command
-    arch_parser = subparsers.add_parser("archive", help="Archive a converged Change package")
-    arch_parser.add_argument("change_path", help="Path to Change package directory")
-    arch_parser.add_argument("--force", "-f", action="store_true", help="Accepted for compatibility; archive always requires status 'converged' (or a terminal status) and never skips the gate")
-
-    # advance command (DF3-004): Core-owned gate validation + transition
-    advance_parser = subparsers.add_parser(
-        "advance", help="Apply a gate transition: Core validates, writes status, records a receipt"
-    )
-    advance_parser.add_argument("change_path", help="Path to Change package directory")
-    advance_parser.add_argument(
-        "--gate", "-g", required=True,
-        help="Gate to apply (intake, analyzed, specified, decomposed, declaring, implemented, converged)",
-    )
-    advance_parser.add_argument("--json", action="store_true", help="Write JSON result to stdout")
-
-    # V3-FIX-010: Core-owned artifact status writes
-    state_parser = subparsers.add_parser(
-        "state", help="Set a Core-owned task/slice/Change in-flight status (never hand-edit status)"
-    )
-    state_parser.add_argument("change_path", help="Path to Change package directory")
-    group = state_parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--task", help="Task id like TASK-001")
-    group.add_argument("--slice", dest="slice_id", help="Slice id like SLICE-01")
-    group.add_argument("--change", action="store_true", help="Target the Change itself (in-flight status)")
-    state_parser.add_argument("--status", default=None, help="New status")
-    state_parser.add_argument(
-        "--intent", default=None,
-        help="With --change, before Intake closes: feature, bugfix, refactor, maintenance, documentation or unknown",
-    )
-    state_parser.add_argument("--json", action="store_true", help="Write JSON result to stdout")
-
     # new command (DF3-005 / C-03): deterministic Change scaffolding
     new_parser = subparsers.add_parser("new", help="Scaffold a minimal Change package (does not close Intake)")
     new_parser.add_argument("product_path", nargs="?", default=".", help="Product root (default: current dir)")
-    new_parser.add_argument("change_id", help="Change id like CHG-101 or CHG-101-auth")
+    # 3.4 П6: the Core gives the id (CHG-<yyyymmdd>-<words of the title>-<4 hex>); a positional id is an error.
+    new_parser.add_argument("change_id", nargs="?", default=None, help=argparse.SUPPRESS)
     new_parser.add_argument("--route", default="code", choices=["code", "docs", "ops"], help="Change route")
-    new_parser.add_argument("--title", default="", help="Short Change title")
+    new_parser.add_argument("--title", default=None,
+                            help="Short Change title (required); the Core makes the Change id from its words")
+    new_parser.add_argument(
+        "--intent", default="feature",
+        choices=["feature", "bugfix", "refactor", "maintenance", "documentation", "unknown"],
+        help="What the Change is: a label for people that no gate reads (the Writer may correct it until Analyze closes)",
+    )
     new_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
 
     layout_parser = subparsers.add_parser("validate-layout", help="Validate product repository layout, locks, and adapters")
@@ -453,34 +396,44 @@ def _main(argv: list[str] | None = None) -> int:
 
     # evidence command (WK-002)
     ev_parser = subparsers.add_parser(
-        "evidence", help="Run a command after '--' and write evidence/red|green|regression YAML"
+        "evidence",
+        help="Run the task's tests (red, green) or the whole suite as the Core builds them from workflow.tests, "
+        "and write evidence/red|green|suite YAML",
     )
     ev_parser.add_argument("change_path", help="Path to Change package directory")
     ev_parser.add_argument(
-        "--phase", "-p", required=True, choices=["red", "green", "regression", "verification"],
-        help="Evidence phase to record",
+        "--phase", "-p", required=True, choices=["red", "green", "suite"],
+        help="red or green of a task; suite: the whole suite on the current tree, on request",
     )
-    ev_parser.add_argument("--task", "-t", default=None, help="Task id (TASK-NNN); required for red/green/regression, forbidden for verification")
-    ev_parser.add_argument("--changed-path", action="append", default=[], dest="changed_paths",
-                           help="Relative path written by the Worker (repeatable)")
-    ev_parser.add_argument("--timeout", type=int, default=None,
-                           help="Command timeout in seconds (default: workflow.evidence_timeout, else 90)")
-
-    cov_parser = subparsers.add_parser("coverage",
-                                       help="Write coverage.yaml from routing and slices (no LLM)")
-    cov_parser.add_argument("change_path", help="Path to Change package directory")
+    ev_parser.add_argument("--task", "-t", default=None, help="Task id (TASK-NNN); required for red/green, forbidden for suite")
 
     # next / work queue (WK-003)
-    next_parser = subparsers.add_parser("next", help="Select the next ready lifecycle step (no LLM)")
+    next_parser = subparsers.add_parser(
+        "next", help="The first requirement that does not hold, and whose it is (no LLM, read only)"
+    )
     next_parser.add_argument("path", nargs="?", default=".",
                              help="Product root or Change package directory (default: current dir)")
-    next_parser.add_argument("--list", action="store_true", help="Print the full ready/blocked queue")
-    next_parser.add_argument("--json", action="store_true", help="Write a JSON snapshot to stdout")
+    next_parser.add_argument("--json", action="store_true", help="Write the answer as JSON (schema 2)")
+    next_parser.add_argument("--human", action="store_true", help="Write the same answer as text")
     next_parser.add_argument(
-        "--human", action="store_true",
-        help="Print a checklist from the step contract (same files, not a second process)",
+        "--explain", action="store_true",
+        help="With a Change directory: every gate and each requirement's answer (read only)",
     )
-    next_parser.add_argument("--step", choices=list(step_names()), help="Only select this step")
+
+    done_parser = subparsers.add_parser(
+        "done", help="Record what now holds for the Change: the step's done, then each gate whose requirements hold"
+    )
+    done_parser.add_argument("change_path", help="Path to the Change directory")
+
+    # 3.4 П5: the Worker's problem for the human
+    issue_parser = subparsers.add_parser(
+        "issue", help="Raise a problem the Worker cannot solve in its step: one record; `next` halts for the human"
+    )
+    issue_parser.add_argument("change_path", help="Path to the Change directory")
+    issue_parser.add_argument("--task", default=None, help="The task the problem is about (TASK-NNN)")
+    issue_parser.add_argument("--note", required=True, help="What is wrong")
+    issue_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
+    done_parser.add_argument("--json", action="store_true", help="Write the answer as JSON (next's schema 2 + recorded)")
 
     decide_parser = subparsers.add_parser(
         "decide", help="Apply a Human Gate choice after the human answers (no LLM, no auto-accept)"
@@ -492,12 +445,23 @@ def _main(argv: list[str] | None = None) -> int:
                                help="Apply the specification Human Gate (spec-delta.md on the Change path)")
     decide_parser.add_argument(
         "--task", default=None,
-        help="Answer this blocked task of the Change on the path (--status cancelled or reopened)",
+        help="Cancel this task of the Change on the path (--status cancelled --note)",
     )
     decide_parser.add_argument(
-        "--status", required=True,
-        choices=["accepted", "rejected", "cancelled", "reopened", "duplicate", "superseded", "not-reproduced"],
-        help="Recorded human choice (cancelled, reopened: only with --task or --gap; duplicate, "
+        "--plan", action="store_true",
+        help="The plan Human Gate (`plan` in workflow.human_gates): accept the Change's write set (--status "
+        "accepted); `deltafuse return --to decompose` sends it back",
+    )
+    decide_parser.add_argument(
+        "--allow", nargs="+", default=None, metavar="PATH",
+        help="The human's allowance: these files, with their bytes now (or their removal), are changed outside any "
+        "Change - the leash passes them while the bytes stay the same (a directory is expanded; no globs; --note "
+        "required)",
+    )
+    decide_parser.add_argument(
+        "--status", default=None,
+        choices=["accepted", "rejected", "cancelled", "duplicate", "superseded", "not-reproduced"],
+        help="Recorded human choice (rejected: a Decision, or --close; cancelled: only with --task; duplicate, "
         "superseded, not-reproduced: only with --close)",
     )
     decide_parser.add_argument(
@@ -506,15 +470,28 @@ def _main(argv: list[str] | None = None) -> int:
         "or not-reproduced; --note with the rationale, naming the other CHG-NNN for duplicate/superseded)",
     )
     decide_parser.add_argument(
-        "--gap", default=None,
-        help="With --status reopened: send the Change whose Verify recorded this gap back (spec-gap, tasks-missing -> Analyze)",
+        "--dismiss", type=int, default=None, metavar="SEQ",
+        help="Dismiss the Worker's open issue (its journal seq) with --note: the step goes on as it is",
     )
     decide_parser.add_argument(
         "--note", default=None,
-        help="With --task or --gap and --status reopened: what the human passes on to the step that runs "
-        "again; with --close: the rationale (required). Not with --spec or --decision"
+        help="The human's reason: required with --task and --close; with --decision the answer (required); "
+        "optional with --spec and --plan",
     )
     decide_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
+
+    # 3.4 П5: the human sends a Change back to a step
+    return_parser = subparsers.add_parser(
+        "return", help="The human returns a Change to a step, with the reason (no LLM; before `converged`)"
+    )
+    return_parser.add_argument("path", help="The Change directory")
+    return_parser.add_argument("--to", required=True,
+                               choices=["intake", "analyze", "specify", "decompose", "declare", "implement"],
+                               help="The step that runs again; its gate and every later one are void")
+    return_parser.add_argument("--task", default=None,
+                               help="With --to declare or implement: the one task whose Red or Green is taken again")
+    return_parser.add_argument("--note", required=True, help="Why: it goes into the instruction of the step")
+    return_parser.add_argument("--json", action="store_true", help="Write JSON to stdout")
 
     # Human Gate password: interactive only, never a flag or an environment
     # variable - anything a Worker's shell can pass, a Worker can pass.
@@ -535,6 +512,8 @@ def _main(argv: list[str] | None = None) -> int:
     cap_propose.add_argument("--code-root", action="append", default=[],
                              help="Code root it will own (repeatable)")
     cap_propose.add_argument("--path", default=".", help="Product root")
+    cap_propose.add_argument("--change", required=True,
+                             help="The Change directory that needs it: its journal records the proposal")
 
     # board snapshot (FM-001)
     board_parser = subparsers.add_parser("board",
@@ -552,6 +531,21 @@ def _main(argv: list[str] | None = None) -> int:
                                        help="Validate .deltafuse/config.yaml as one contract")
     cfg_parser.add_argument("product_path", nargs="?", default=".")
     cfg_parser.add_argument("--json", action="store_true")
+
+    # 3.4 П6: what the closed Changes pin, after a merge - the product's state, not a range (that is the leash)
+    check_parser = subparsers.add_parser(
+        "check",
+        help="Judge whether the tree still holds what the closed Changes pinned (accepted sections, frozen tests, "
+        "the requirements they guard, one directory per id) and run the whole suite; exit 0 green, 1 findings, "
+        "2 cannot judge",
+    )
+    check_parser.add_argument("product_path", nargs="?", default=".", help="Product root (default: current dir)")
+    check_parser.add_argument("--base", default=None,
+                              help="Only for the description: the Changes whose directories `git diff <base>...HEAD` "
+                              "names came in (default: at a merge commit, those of its second parent)")
+    check_parser.add_argument("--ci", action="store_true",
+                              help="Write nothing (no record of the check, no intake): the output and the exit code")
+    check_parser.add_argument("--json", action="store_true", help="Write JSON to stdout (schema 1)")
 
     leash_parser = subparsers.add_parser("leash",
                                          help="Check git diff against the current write envelope (no LLM)")
@@ -571,13 +565,13 @@ def _main(argv: list[str] | None = None) -> int:
     art_write = art_sub.add_parser(
         "write", help="Create or update a Change artifact: fields plus a prose body (the Worker's path)"
     )
-    art_write.add_argument("--kind", "-k", required=True, help="task | slice | routing | spec-delta | change")
+    art_write.add_argument("--kind", "-k", required=True, help=" | ".join(WRITER_KINDS))
     art_write.add_argument("--change", "-c", required=True, help="Change directory")
     art_write.add_argument(
         "--input", "-i", required=True,
-        help='JSON file (or - for stdin): {"identity" | "target", "fields": {...}, "body": "..."}',
+        help='JSON file (or - for stdin): {"identity"?, "fields": {...}, "body"?}',
     )
-    art_write.add_argument("--json", action="store_true", help="Output the Writer receipt as JSON")
+    art_write.add_argument("--json", action="store_true", help="Output the result, or the refusal's form, as JSON")
 
     args = parser.parse_args(raw)
 
@@ -592,6 +586,13 @@ def _main(argv: list[str] | None = None) -> int:
                 print("Host instruction files were preserved; activate DeltaFuse explicitly with /run or deltafuse next --json.")
             if result.adapter_mode == "link":
                 print("Adapter skills are relative links into the nested framework checkout.")
+            if result.moved_legacy:
+                print(f"Moved the 3.3 journals as they are to docs/archive/legacy-3.3/ ({len(result.moved_legacy)} files).")
+            if result.record is not None:
+                rel = result.record.relative_to(result.target_dir).as_posix()
+                print(f"Recorded what init wrote in {rel}: commit it with the upgrade "
+                      f"(`git add -f {rel}` when .deltafuse/ is excluded from git) - the hook passes the "
+                      "upgrade commit by it, no --no-verify.")
             # The installed product is checked here, where it was made: lock, config, adapter
             # skills against the lock; `deltafuse validate-layout` runs the same check on request.
             errors = validate_product_layout(result.target_dir)
@@ -607,146 +608,35 @@ def _main(argv: list[str] | None = None) -> int:
             print(f"Unexpected error during installation: {e}", file=sys.stderr)
             return 2
 
-    elif args.command == "check-gate":
-        target = Path(args.change_path)
-        # A gate whose turn has not come must not read as "passed": advance
-        # would refuse it a moment later.
-        errors = gate_order_errors(target, args.gate) + check_gate(target, args.gate)
-        # P12 (workflow.trace_claims: warn, default off): advisory only - never in
-        # `errors`, never affects the exit code. `off` costs nothing here (empty list).
-        warnings = claim_trace_warnings(target) if args.gate == "converged" else []
-        # Q0-2: a gate verdict that rests on a token budget must say how that
-        # budget was counted; the configuration is what the campaign pins.
-        tokenizer = tokenizer_config()
-        _journal(
-            target,
-            cmd="check-gate",
-            gate=args.gate,
-            ok=not errors,
-            errors=errors,
-            n_errors=len(errors),
-            **({"warnings": warnings} if warnings else {}),
-            token_endpoint=tokenizer["endpoint"],
-            token_required=tokenizer["required"],
-            token_heuristic=tokenizer["heuristic"],
-        )
-        if errors:
-            _print_errors(f"Gate {args.gate} check failed for {target}:", errors)
-            return 1
-        for warning in warnings:
-            print(f"Gate {args.gate} (advisory): {warning}", file=sys.stderr)
-        print(f"Gate {args.gate} passed for {target}.")
-        return 0
-
-    elif args.command == "archive":
-        target = Path(args.change_path)
-        try:
-            dest = archive_change(target, force=args.force)
-            _journal(target, cmd="archive", ok=True)
-            print(f"Change package {target.name} successfully archived to {dest}")
-            return 0
-        except ArchivalError as ae:
-            return _fail(target, "Archival failed", ae, 1, cmd="archive")
-        except Exception as ex:
-            return _fail(target, "Unexpected error during archival", ex, 2, cmd="archive")
-
-    elif args.command == "advance":
-        target = Path(args.change_path)
-        try:
-            result = advance_change(target, args.gate)
-        except TransitionError as te:
-            # One journal error per gate finding, as `check-gate` writes them: the bench reads
-            # gate retries (T3) and waits for the human from these lines.
-            _journal(target, cmd="advance", gate=args.gate, ok=False, errors=te.errors, n_errors=len(te.errors))
-            print(f"advance failed: {te}", file=sys.stderr)
-            return 1
-        receipt = dict(result)
-        receipt.pop("ok", None)
-        # P12: `advance --gate converged` is the one call a Worker makes now, so the
-        # advisory claim-to-test findings that `check-gate` printed are printed here.
-        warnings = claim_trace_warnings(target) if args.gate == "converged" else []
-        if warnings:
-            receipt["warnings"] = warnings
-        _journal(target, cmd="advance", ok=True, errors=[], n_errors=0, **receipt)
-        for warning in warnings:
-            print(f"Gate {args.gate} (advisory): {warning}", file=sys.stderr)
-        if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-        else:
-            for finding in (result.get("leash") or {}).get("violations") or []:
-                print(f"advance: leash ({result['leash']['mode']}): {finding}", file=sys.stderr)
-            if (result.get("leash") or {}).get("checked") is False:
-                print(f"advance: leash not checked: {result['leash']['reason']}", file=sys.stderr)
-            print(f"advance: gate '{result['gate']}' applied: {result['from']} -> {result['to']} "
-                  f"(receipt {result['receipt'][:12]})")
-        return 0
-
-    elif args.command == "state":
-        target = Path(args.change_path)
-        if (args.status is None) == (args.intent is None):
-            print("state failed: pass exactly one of --status or --intent", file=sys.stderr)
-            return 1
-        if args.intent is not None and not args.change:
-            print("state failed: --intent goes with --change", file=sys.stderr)
-            return 1
-        try:
-            if args.intent is not None:
-                from deltafuse.core.transitions import set_change_intent
-
-                result = set_change_intent(target, args.intent)
-            else:
-                result = set_artifact_status(
-                    target, status=args.status, task_id=args.task, slice_id=args.slice_id,
-                    change_status=args.change,
-                )
-        except TransitionError as te:
-            return _fail(target, "state failed", te, 1, cmd="state", status=args.status, intent=args.intent)
-        _journal(target, cmd="state", status=args.status, ok=True, errors=[], n_errors=0,
-                 **({"intent": args.intent} if args.intent is not None else {}))
-        if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-        elif args.intent is not None:
-            print(f"state: change intent {result['from']} -> {result['to']}"
-                  + (" (nothing written)" if result.get("unchanged") else f" (receipt {result['receipt'][:12]})"))
-        elif result.get("unchanged"):
-            print(f"state: {result['artifact']} status is already {result['to']} (nothing written)")
-        else:
-            print(f"state: {result['artifact']} status {result['from']} -> {result['to']} "
-                  f"(receipt {result['receipt'][:12]})")
-        return 0
-
     elif args.command == "new":
         from deltafuse.core.scaffold import ScaffoldError, scaffold_change
 
+        if args.change_id is not None or not (args.title or "").strip():
+            given = f"new takes no Change id ({args.change_id!r}): the Core gives it" if args.change_id is not None                 else "new needs --title"
+            new_parser.error(f'{given} - deltafuse new <product-root> --title "<title>" --intent <intent>')
         # FW-10: a Change is not opened under a Core the product does not pin.
-        refused = _pin_refusal(Path(args.product_path), "new", change=args.change_id)
+        refused = _pin_refusal(Path(args.product_path), "new")
         if refused is not None:
             return refused
         try:
-            change_dir = scaffold_change(
-                Path(args.product_path), args.change_id, route=args.route, title=args.title
-            )
+            change_dir = scaffold_change(Path(args.product_path), route=args.route, title=args.title,
+                                         intent=args.intent)
         except ScaffoldError as se:
             print(f"new failed: {se}", file=sys.stderr)
             return 1
-        payload = {"ok": True, "change": args.change_id, "path": str(change_dir), "route": args.route}
+        change_id = change_dir.name
+        payload = {"ok": True, "change": change_id, "path": str(change_dir), "route": args.route,
+                   "intent": args.intent}
         if args.json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
-            print(f"new: scaffolded {args.change_id} at {change_dir} (Intake stays open)")
+            print(f"new: {change_id} at {change_dir} (Intake stays open)")
         return 0
 
     elif args.command == "validate-layout":
         target = Path(args.product_path)
+        # FW-10: "is valid" under a Core the lock does not pin was the one answer left; the layout asks the pin.
         errors = validate_product_layout(target)
-        # FW-10: "is valid" under a Core the lock does not pin was the one answer left.
-        from deltafuse.core.lock import product_pin_errors
-
-        try:
-            pin = product_pin_errors(target.resolve())
-        except OSError:
-            pin = []
-        errors += [f"this Core is not the one the product pins: {e}" for e in pin if not any(e in known for known in errors)]
         valid = f"DeltaFuse product layout at {target} is valid."
         return _report("validate-layout", target, errors, "Product layout validation failed", valid)
 
@@ -756,16 +646,14 @@ def _main(argv: list[str] | None = None) -> int:
         if refused is not None:
             return refused
         try:
-            outcome = run_evidence(
-                target, phase=args.phase, task=args.task, argv=evidence_argv,
-                changed_paths=args.changed_paths, timeout=args.timeout,
-            )
+            outcome = run_evidence(target, phase=args.phase, task=args.task, argv=evidence_argv)
         except EvidenceRunError as ex:
             return _fail(target, "Evidence run failed", ex, 2, cmd="evidence", phase=args.phase,
                          task=args.task)
         errors = list(outcome.errors or [])
+        red = outcome.payload.get("red")
         _journal(target, cmd="evidence", phase=args.phase, task=args.task, ok=bool(outcome.authentic),
-                 errors=errors, n_errors=len(errors))
+                 errors=errors, n_errors=len(errors), **({"red": red} if red else {}))
         print(f"Wrote {outcome.dest}")
         if outcome.authentic:
             print("Evidence is authentic.")
@@ -783,96 +671,75 @@ def _main(argv: list[str] | None = None) -> int:
         _print_errors("Evidence is not authentic:", outcome.errors)
         return 1
 
-    elif args.command == "coverage":
-        target = Path(args.change_path)
-        refused = _pin_refusal(target, "coverage")
-        if refused is not None:
-            return refused
-        try:
-            dest = write_coverage(target)
-        except Exception as ex:
-            code = 1 if isinstance(ex, CoverageError) else 2
-            return _fail(target, "Coverage failed", ex, code, cmd="coverage")
-        _journal(target, cmd="coverage", ok=True)
-        print(f"Wrote {dest}")
-        return 0
-
     elif args.command == "next":
+        from deltafuse.core.protocol import ProtocolError, exit_code, explain, next_payload, render_explain, render_text
+
         target = Path(args.path)
-        mode = "list" if args.list else "json" if args.json else "human" if args.human else "select"
+        mode = "explain" if args.explain else "json" if args.json else "human" if args.human else "text"
+        if args.explain:
+            if not (target.resolve() / "change.yaml").is_file():
+                return _fail(target, "next --explain", "give it a Change directory", 2, cmd="next", mode=mode)
+            data = explain(target)
+            _journal(target, cmd="next", ok=True, mode=mode, change=data["change"])
+            print(json.dumps(data, ensure_ascii=False, indent=2) if args.json else render_explain(data))
+            return 0
         try:
-            only = target.resolve() if (target.resolve() / "change.yaml").is_file() else None
-            queue = build_work_queue(target, only_change=only)
-        except QueueError as ex:
-            return _fail(target, "Next failed", ex, 2, cmd="next", ok=False, mode=mode)
-        selected = select_next(queue, step=args.step)
-        had_item = selected is not None
-        if (
-            args.step is None
-            and selected is not None
-            and selected.step == "intake"
-            and not (
-                selected.intake_pending
-                if selected.intake_pending is not None
-                else intake_sources_pending(load_product_root(target))
-            )
-        ):
-            # ref-m03-347 (2026-10-07): after the archive, `next` named a ready intake step
-            # (intake_pending false) next to a "done" halt; the verify skill says to execute a
-            # ready step, and the reference opened CHG-002 from the request CHG-001 had just
-            # delivered. With no intake waiting there is no ready step to name.
-            selected = None
-        scope = target if only is None else only
+            data, root = next_payload(target)
+        except ProtocolError as ex:
+            return _fail(target, "Next failed", ex, 2, cmd="next", mode=mode)
+        code = exit_code(data)
+        requirement = data.get("requirement") or {}
         _journal(
-            scope,
-            cmd="next",
-            ok=True if mode in {"list", "json"} else selected is not None,
-            mode=mode,
-            skill=selected.skill if selected is not None else None,
-            step=selected.step if selected is not None else None,
-            change=selected.change_id if selected is not None else None,
-            empty=selected is None,
+            target, cmd="next", ok=code == 0, mode=mode, step=data.get("step"), change=data.get("change"),
+            requirement=requirement.get("id"), owner=requirement.get("owner"),
+            halt=(data.get("halt") or {}).get("kind"),
         )
-        guide = (
-            format_human_guide(selected, load_product_root(scope))
-            if selected is not None
-            else format_human_blocked_queue(queue)
-        )
-        if not args.json:
-            # FW-13, O7: every text mode says what the --json snapshot carries in `warnings` - a
-            # missing hook, a converged Change that is not archived - on stderr.
-            for warning in product_warnings(load_product_root(scope)):
-                print(f"deltafuse: warning: {warning}", file=sys.stderr)
         if args.json:
-            payload = queue_snapshot(queue, selected=selected, product_root=load_product_root(scope))
-            if args.human:
-                payload["guide"] = guide
-            print(json.dumps(payload, ensure_ascii=False, indent=2))
-        elif args.human:
-            if selected is not None:
-                print(guide)
-            else:
-                print(guide, file=sys.stderr)
-        elif args.list:
-            print(format_queue(queue))
-        elif selected is not None:
-            print(format_item(selected))
+            print(json.dumps(data, ensure_ascii=False, indent=2))
         else:
-            print("No ready work.", file=sys.stderr)
-            print(format_queue(queue), file=sys.stderr)
-            print("To start a new Change: /intake", file=sys.stderr)
-        return 0 if had_item else 1
+            # FW-13: every text mode says what the --json answer carries in `warnings`, on stderr.
+            for warning in data.get("warnings") or []:
+                print(f"deltafuse: warning: {warning}", file=sys.stderr)
+            print(render_text(data))
+        return code
+
+    elif args.command == "done":
+        from deltafuse.core.protocol import ProtocolError, done, render_text
+
+        target = Path(args.change_path)
+        try:
+            data, code = done(target)
+        except ProtocolError as ex:
+            return _fail(target, "done refused", ex, 2, cmd="done")
+        requirement = data.get("requirement") or {}
+        _journal(
+            target, cmd="done", ok=code == 0, recorded=list(data.get("recorded") or []),
+            gate=data.get("gate"), requirement=requirement.get("id"), owner=requirement.get("owner"),
+            halt=(data.get("halt") or {}).get("kind"), errors=list(data.get("errors") or []),
+            n_errors=len(data.get("errors") or []),
+        )
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            for warning in data.get("warnings") or []:
+                print(f"deltafuse: warning: {warning}", file=sys.stderr)
+            for note in data.get("leash") or []:
+                print(f"done: {note}", file=sys.stderr)
+            print(render_text(data))
+        return code
 
     elif args.command == "decide":
         target = Path(args.path)
         which = (f"--decision {args.decision}" if args.decision else f"--task {args.task}" if args.task
-                 else f"--gap {args.gap}" if args.gap else "--close" if args.close else "--spec")
+                 else "--close" if args.close else "--plan" if args.plan
+                 else f"--dismiss {args.dismiss}" if args.dismiss is not None
+                 else "--allow " + " ".join(args.allow) if args.allow else "--spec")
         try:
             result = apply_decision(
-                target, status=args.status, decision=args.decision, spec=args.spec, task=args.task,
-                gap=args.gap, note=args.note, close=args.close,
+                target, status=args.status, allow=args.allow, decision=args.decision, spec=args.spec, plan=args.plan,
+                task=args.task, note=args.note, close=args.close, dismiss=args.dismiss,
                 password_prompt=lambda: _gate_password_prompt(
-                    f"deltafuse decide {args.path} {which} --status {args.status}"
+                    f"deltafuse decide {args.path} {which}" + (f" --status {args.status}" if args.status else "")
                 ),
             )
         except (DecideError, QueueError) as ex:
@@ -896,19 +763,74 @@ def _main(argv: list[str] | None = None) -> int:
                 print(f"change_status: {result['change_status']}")
             for rel in result.get("written") or []:
                 print(f"wrote: {rel}")
-            if result.get("ok") and result.get("status") == "reopened":
-                # GAP-REOPEN-COMMIT (Fuse-Back, 2026-10-21): the leash knows these writes are the
-                # human's, but a step's diff reads clearest against a commit that holds them.
-                print("next: commit these changes before the next step")
+            for rel, digest in (result.get("allowed") or {}).items():
+                print(f"allowed: {rel} ({digest if digest == 'deleted' else digest[:12]})")
+            if result.get("commit"):
+                print(f"next: {result['commit']}")
             for err in result.get("gate_errors") or []:
                 print(f"gate: {err}", file=sys.stderr)
         return 0 if result.get("ok") else 1
+
+    elif args.command == "return":
+        target = Path(args.path)
+        try:
+            result = return_change(
+                target, to=args.to, task=args.task, note=args.note,
+                password_prompt=lambda: _gate_password_prompt(
+                    f"deltafuse return {args.path} --to {args.to}" + (f" --task {args.task}" if args.task else "")
+                ),
+            )
+        except (DecideError, QueueError) as ex:
+            return _fail(target, "Return failed", ex, 1 if isinstance(ex, DecideError) else 2, cmd="return")
+        _journal(target, cmd="return", ok=True, to=args.to, task=args.task)
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            print(f"return: {args.to}" + (f" {args.task}" if args.task else ""))
+            if result.get("change_status"):
+                print(f"change_status: {result['change_status']}")
+            for rel in result.get("written") or []:
+                print(f"wrote: {rel}")
+            # GAP-REOPEN-COMMIT (Fuse-Back, 2026-10-21): the leash knows these writes are the human's, but a
+            # step's diff reads clearest against a commit that holds them.
+            print("next: commit these changes before the next step")
+        return 0
+
+    elif args.command == "issue":
+        from deltafuse.core.protocol import ProtocolError, Refused, issue
+
+        target = Path(args.change_path)
+        try:
+            result = issue(target, task=args.task, note=args.note)
+        except Refused as ex:
+            return _fail(target, "issue refused", ex, 1, cmd="issue")
+        except ProtocolError as ex:
+            return _fail(target, "issue refused", ex, 2, cmd="issue")
+        _journal(target, cmd="issue", ok=True, task=args.task, step=result.get("step"))
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            print(f"issue: {result['issue']} ({result['step']}" + (f", {result['task']}" if result.get("task") else "")
+                  + "); `deltafuse next` halts for the human")
+        return 0
 
     elif args.command == "capability":
         return _capability_command(args)
 
     elif args.command == "gate-password":
         return _gate_password_command(args.action, Path(args.path))
+
+    elif args.command == "check":
+        from deltafuse.core.check import judge, render
+
+        data = judge(Path(args.product_path), base=args.base, write=not args.ci)
+        _journal(Path(args.product_path), cmd="check", ok=data["exit"] == 0, n_errors=len(data["findings"]),
+                 errors=[str(f.get("rule")) for f in data["findings"]])
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print(render(data))
+        return int(data["exit"])
 
     elif args.command == "leash":
         if args.head and not args.base:
@@ -930,14 +852,14 @@ def _main(argv: list[str] | None = None) -> int:
                 print(f"deltafuse: warning: {warning}", file=sys.stderr)
             if args.json:
                 print(json.dumps(payload, ensure_ascii=False, indent=2))
-            elif payload.get("note"):
-                print(f"leash: not judged: {payload['note']}")
             elif skipped:
-                print("leash: no write envelope (no ready Worker step)")
+                print(f"leash: not judged: {payload.get('note')}")
             elif errors:
-                _print_errors(f"leash: {len(errors)} path(s) outside the write envelope", errors)
+                if payload.get("note"):
+                    print(f"leash: {payload['note']}")
+                _print_errors(f"leash: {len(errors)} path(s) outside the write sets of this diff", errors)
             else:
-                print("leash: diff is inside the write envelope")
+                print("leash: every changed path is in a write set of this diff, or allowed")
             if errors and mode != "advisory":
                 return 1
             return 0

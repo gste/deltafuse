@@ -63,17 +63,12 @@ def test_linked_skill_not_a_symlink_detected(tmp_path: Path, repo_root: Path):
     assert any("Generated skill is not a symlink: .agents/skills/intake" in e for e in errors)
 
 
-def test_a_retired_call_width_is_not_a_layout_error(tmp_path: Path, repo_root: Path):
-    """F14: an older lock or config may still carry `workflow.call_width`, whatever
-    its value or whether the two agree; nothing reads it, so nothing checks it."""
+def test_a_lock_with_a_workflow_section_is_a_layout_error(tmp_path: Path, repo_root: Path):
+    """3.4 П11: the lock is the pin only; `init --force` writes it without the `workflow` section of earlier Cores."""
     install(target_dir=tmp_path, framework_root=repo_root)
     lock_file = tmp_path / ".deltafuse" / "lock.yaml"
     lock = yaml.safe_load(lock_file.read_text(encoding="utf-8"))
-    lock["workflow"]["call_width"] = "ornith"
+    lock["workflow"] = {"auto_accept_decisions": False}
     lock_file.write_text(yaml.safe_dump(lock, sort_keys=False), encoding="utf-8")
-    cfg_path = tmp_path / ".deltafuse" / "config.yaml"
-    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-    cfg["workflow"]["call_width"] = "narrow"
-    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     errors = validate_product_layout(tmp_path)
-    assert not any("call_width" in e for e in errors), errors
+    assert any("workflow" in e for e in errors), errors

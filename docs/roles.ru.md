@@ -55,7 +55,7 @@ Analyst, Spec Editor, Planner, Implementer и Verifier — шляпы **ворк
 | Роль | Исполнитель | Основные обязанности |
 |---|---|---|
 | **Intake Author / Auditor** | ИИ-агент или человек | Приём сырого ввода, структурирование утверждений `CR-*`, валидация артефактов без анализа спеки. |
-| **Analyst** | ИИ-агент | Маршрутизация по capabilities, вычисление типизированных дельт, подготовка черновиков решений (`DEC-*`). |
+| **Analyst** | ИИ-агент | Маршрутизация по capabilities, слайс на каждую capability, подготовка черновиков решений (`DEC-*`). |
 | **Spec Editor** | ИИ готовит черновик, **человек утверждает** | Актуализация `docs/spec/**`, зеркалирование принятых Decisions в императивный текст требований. |
 | **Task Planner** | ИИ-агент | Декомпозиция принятой спецификации на упорядоченные атомарные задачи с явным Test Oracle. |
 | **Implementer** | ИИ-агент | Написание объявленного Red-оракула (Declare) и минимального продуктового кода (Implement / Green). |
@@ -88,15 +88,15 @@ Analyst, Spec Editor, Planner, Implementer и Verifier — шляпы **ворк
 ## Уровни оркестрации
 
 Жизненный цикл DeltaFuse базируется на 7 канонических скиллах-примитивах (`process/skills/*`):
-- `intake` — нормализация входящего запроса в `CHG-NNN`;
+- `intake` — нормализация входящего запроса в Change (номер даёт `deltafuse new`);
 - `analyze` — маршрутизация по capabilities и вычисление дельт;
 - `specify` — применение дельт к нормативной спецификации;
 - `decompose` — нарезка на атомарные задачи реализации;
 - `declare` — объявить, что должно стать правдой (Red-оракул) до Implement;
-- `implement` — реализация кода и фиксация Green/Regression evidence;
-- `verify` — проверка сходимости артефактов и архивация.
+- `implement` — реализация кода и фиксация Green evidence (весь набор тестов прогоняет Ядро);
+- `verify` — проверка сходимости артефактов (архивирует пакет Ядро).
 
-Эти файлы привязывают воркера к LLM. Это не Ядро. Ядро (`next`, `evidence`, `advance`) выбирает шаг и проверяет гейты. Скилл сам не выбирает следующий шаг.
+Эти файлы привязывают воркера к LLM. Это не Ядро. Ядро (`next`, `done`, `evidence`) выбирает шаг, проверяет его требования и записывает его. Скилл сам не выбирает следующий шаг.
 
 ### Профили исполнения (Execution Profiles)
 
@@ -105,7 +105,7 @@ Analyst, Spec Editor, Planner, Implementer и Verifier — шляпы **ворк
 1. **Стандартная доработка (Feature / Specification Change)**:
    `intake` → `analyze` → *(Human Gate: Decisions)* → `specify` → *(Human Gate: Spec)* → `decompose` → `declare` (каждая задача) → `implement` (каждая задача) → `verify` → *(Human Gate: Merge)*.
 2. **Исправление дефекта реализации (Implementation Bug)**:
-   `intake` → `analyze` *(дельта specification.operation: none)* → `decompose` *(создание задачи фикса; Specify пропускается, пока `docs/spec/**` не изменилась с Intake)* → `declare` *(Red evidence)* → `implement` *(Green evidence)* → `verify` → *(Human Gate: Merge)*.
+   `intake` → `analyze` *(дельта specification.operation: none)* → `decompose` *(создание задачи фикса; Specify — `done` на срез, без человека, пока разность спецификации Change пуста и ни один claim не ждёт нового поведения)* → `declare` *(Red evidence)* → `implement` *(Green evidence)* → `verify` → *(Human Gate: Merge)*.
 3. **Инициализация проекта (Bootstrap Profile)**:
    Формирование начального каталога `docs/spec/_capabilities.yaml`, принятие базовых архитектурных решений (`docs/decisions/DEC-*` с `change: null`) и фиксация `project.baseline: accepted` в `.deltafuse/config.yaml` до запуска первого Change.
 

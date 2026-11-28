@@ -14,10 +14,10 @@ import pytest
 from deltafuse.core.context import validate_task_context_budget
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.fsm import check_gate
-from deltafuse.core.hasher import compute_product_baseline_revision, compute_red_oracle_digest
+from deltafuse.core.hasher import compute_red_oracle_digest
+from deltafuse.core.manifest import base_revision as compute_product_baseline_revision
 from deltafuse.core.product_layout import ProductLayout, product_layout
-from deltafuse.core.transitions import set_artifact_status
-from tests.fixtures.evidence_kit import only, product, pytest_argv, write
+from tests.fixtures.evidence_kit import only, product, pytest_argv, pytest_templates, write
 
 
 # --- the layout itself --------------------------------------------------------------------------
@@ -80,24 +80,21 @@ def _limiter(tmp_path: Path, repo_root: Path, code_rel: str, test_rel: str, work
     return builder, head
 
 
-@pytest.mark.parametrize("test_rel", ["app/test_limiter.py", "test/test_limiter.py", "app/checks.py"])
+@pytest.mark.parametrize("test_rel", ["app/test_limiter.py", "test/test_limiter.py"])
 def test_red_freezes_a_test_outside_tests_and_a_rewritten_oracle_is_refused(tmp_path: Path, repo_root: Path, test_rel: str):
-    """`app/checks.py` is the bypass: no test directory, no test name - the command names the file."""
+    """3.4 П3: the Core takes the task's test files by the layout (a test directory or a test name);
+    a file named neither is no test it selects - no command names one any more."""
     builder, head = _limiter(tmp_path, repo_root, "app/limiter.py", test_rel, {"code_roots": ["app/**", "test/**"]})
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv(test_rel), changed_paths=[test_rel])
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert red.authentic, red.errors
     frozen = red.payload.get("red_oracle_tests")
     assert frozen and [t["path"] for t in frozen["tests"]] == [test_rel]
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     # Implement rewrites the oracle instead of the product.
     write(tmp_path / test_rel, head + "def test_cooldown():\n    assert cooldown() >= 0\n")
-    green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=pytest_argv(test_rel), changed_paths=[test_rel])
+    green = run_evidence(builder.change_dir, phase="green", task="TASK-001")
     assert not green.authentic
     assert only(green.errors, "frozen Red oracle"), green.errors
-    run_evidence(builder.change_dir, phase="regression", task="TASK-001", argv=pytest_argv(test_rel.split("/")[0]),
-                 changed_paths=[test_rel])
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
     assert only(check_gate(builder.change_dir, "implemented"), "frozen Red oracle")
 
 
@@ -113,29 +110,33 @@ def test_the_whole_file_freeze_follows_the_layout_too(tmp_path: Path):
     assert compute_red_oracle_digest(tmp_path, ["app/test_limiter.py", "app/limiter.py"]) != before
 
 
-# --- FE-4: evidence goes stale when the product's tree moves, wherever the code is ------------------
+# --- FE-4: the suite runs again when the product's tree moves, wherever the code is -----------------
 
 @pytest.mark.parametrize("roots,code_rel", [
     (["svc/src/**", "tests/**"], "svc/src/limiter.py"),
     (["*/src/**", "tests/**"], "svc/src/limiter.py"),
     (["app/**"], "app/limiter.py"),
 ])
-def test_green_goes_stale_when_code_under_a_code_root_moves(tmp_path: Path, repo_root: Path, roots, code_rel):
+def test_the_suite_runs_again_when_code_under_a_code_root_moves(tmp_path: Path, repo_root: Path, roots, code_rel):
+    from deltafuse.core import gates
+
     test_rel = "tests/test_limiter.py" if "tests/**" in roots else "app/test_limiter.py"
-    builder, _ = _limiter(tmp_path, repo_root, code_rel, test_rel, {"code_roots": roots})
-    red = run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=pytest_argv(test_rel), changed_paths=[test_rel])
+    builder, _ = _limiter(tmp_path, repo_root, code_rel, test_rel, {"code_roots": roots, "tests": pytest_templates()})
+    red = run_evidence(builder.change_dir, phase="red", task="TASK-001")
     assert red.authentic, red.errors
-    set_artifact_status(builder.change_dir, status="declared", task_id="TASK-001")
-    builder._core_advance("declaring")
+    builder._core_advance("declared")
     write(tmp_path / code_rel, "def cooldown():\n    return 30\n")
-    paths = [test_rel, code_rel]
-    green = run_evidence(builder.change_dir, phase="green", task="TASK-001", argv=pytest_argv(test_rel), changed_paths=paths)
-    reg = run_evidence(builder.change_dir, phase="regression", task="TASK-001", argv=pytest_argv(), changed_paths=paths)
-    assert green.authentic and reg.authentic, (green.errors, reg.errors)
-    set_artifact_status(builder.change_dir, status="implemented", task_id="TASK-001")
-    assert check_gate(builder.change_dir, "implemented") == []
+    green = run_evidence(builder.change_dir, phase="green", task="TASK-001")
+    assert green.authentic, green.errors
+    gates._implemented_suite(gates.Ctx(builder.change_dir)).act()  # what `done` runs
+    assert gates._implemented_suite(gates.Ctx(builder.change_dir)) is None
     write(tmp_path / code_rel, "def cooldown():\n    return 0\n")  # the product is broken again
-    assert only(check_gate(builder.change_dir, "implemented"), "stale evidence")
+    # 3.4 П3: the suite record is the old tree's; the new tree needs its own run, and that one fails.
+    waiting = gates._implemented_suite(gates.Ctx(builder.change_dir))
+    assert waiting is not None and waiting.state == "missing"
+    waiting.act()
+    found = gates._implemented_suite(gates.Ctx(builder.change_dir))
+    assert found is not None and any("test_cooldown" in e for e in found.errors), found
 
 
 def test_the_base_revision_covers_tests_and_ignores_caches_and_build_products(tmp_path: Path):

@@ -6,7 +6,6 @@ from deltafuse.core.context import (
     count_tokens,
     count_files_tokens,
     token_count_receipt,
-    validate_context_budget,
     validate_task_context_budget,
     matches_contract_globs,
     try_endpoint_token_count,
@@ -50,53 +49,6 @@ def test_estimate_tokens_a04_01_counts_bytes_not_file_type(tmp_path: Path):
 
     russian = "Задача не может обогнать свой Change. " * 10
     assert count_tokens(russian).tokens == -(-len(russian.encode("utf-8")) // 3.75)
-
-
-def test_validate_context_budget(tmp_path: Path):
-    f1 = tmp_path / "a.py"
-    f2 = tmp_path / "b.py"
-    f1.write_text("word " * 100, encoding="utf-8")  # ~130 tokens
-    f2.write_text("word " * 200, encoding="utf-8")  # ~260 tokens
-
-    budget_ok = {"max_tokens": 1000, "max_files": 5}
-    assert validate_context_budget(budget_ok, [f1, f2]) == []
-
-    budget_file_exceeded = {"max_tokens": 1000, "max_files": 1}
-    errs = validate_context_budget(budget_file_exceeded, [f1, f2])
-    assert any("files loaded, maximum allowed is 1" in e for e in errs)
-
-    budget_token_exceeded = {"max_tokens": 200, "max_files": 5}
-    errs2 = validate_context_budget(budget_token_exceeded, [f1, f2])
-    assert any("tokens loaded, maximum allowed is 200" in e for e in errs2)
-
-
-def test_validate_context_budget_missing_file_is_error(tmp_path: Path):
-    missing = tmp_path / "nope.md"
-    errs = validate_context_budget({"max_tokens": 1000, "max_files": 5}, [missing])
-    assert any("does not exist" in e for e in errs)
-
-
-def test_validate_context_budget_rejects_path_traversal(tmp_path: Path):
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    outside = tmp_path / "outside.md"
-    outside.write_text("word " * 50, encoding="utf-8")
-    errs = validate_context_budget(
-        {"max_tokens": 1000, "max_files": 5},
-        [outside],
-        repo_root=repo,
-    )
-    assert any("Path traversal forbidden" in e for e in errs)
-
-
-def test_validate_context_budget_deduplicates_for_limits(tmp_path: Path):
-    f1 = tmp_path / "a.py"
-    f1.write_text("word " * 100, encoding="utf-8")
-    errs = validate_context_budget(
-        {"max_tokens": 1000, "max_files": 1},
-        [f1, f1],
-    )
-    assert errs == []
 
 
 def test_estimate_files_tokens_deduplicates(tmp_path: Path):

@@ -10,7 +10,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from deltafuse.core.analyze import claim_texts, new_name_family_errors
+from deltafuse.core.analyze import new_name_family_errors
+
+
+def claim_texts(request: str, routing: dict) -> dict[str, str]:
+    """Claim id -> its text (3.4 П10: the Core reads it from request.md's frontmatter; here from the lines)."""
+    import re
+
+    texts: dict[str, list[str]] = {}
+    current = None
+    for line in request.splitlines():
+        found = re.search(r"CR-[0-9]{3}", line)
+        if found:
+            current = found.group(0)
+        if current:
+            texts.setdefault(current, []).append(line)
+    return {cid: " ".join(lines) for cid, lines in texts.items()}
 
 AUDIT_SPEC = (
     "# monitoring.audit\n\n## REQ-AU-02 Event catalogue\n\n| event | meaning |\n| --- | --- |\n"
@@ -31,8 +46,8 @@ REQUEST = """# Request
 
 def _claims(primary_of_cr002: str, related: list[str]) -> dict:
     return {
-        "CR-001": {"summary": "penalty parameter", "primary_capability": "security.ratelimit"},
-        "CR-002": {"summary": "audit the penalty start", "primary_capability": primary_of_cr002,
+        "CR-001": {"primary_capability": "security.ratelimit"},
+        "CR-002": {"primary_capability": primary_of_cr002,
                    "related_capabilities": related},
     }
 
@@ -66,7 +81,9 @@ def test_a_new_name_whose_family_no_other_capability_lists_passes():
     assert new_name_family_errors(claims, claim_texts(request, claims), SPECS) == []
 
 
-def test_the_analyzed_gate_refuses_it(tmp_path: Path, repo_root: Path):
+def test_the_spec_halt_warns_the_human_and_analyzed_closes(tmp_path: Path, repo_root: Path):
+    """3.4 П10 (owner's decision on М2): a warning to the human at the spec gate, no longer a refusal of
+    `analyzed`."""
     import yaml
 
     from deltafuse.core.fsm import check_gate
@@ -86,14 +103,16 @@ def test_the_analyzed_gate_refuses_it(tmp_path: Path, repo_root: Path):
     catalog_path.write_text(yaml.safe_dump(catalog, sort_keys=False), encoding="utf-8")
     (tmp_path / "docs" / "spec" / "monitoring").mkdir(parents=True, exist_ok=True)
     (tmp_path / "docs" / "spec" / "monitoring" / "audit.md").write_text(AUDIT_SPEC, encoding="utf-8")
-    request = builder.change_dir / "request.md"
-    request.write_text(
-        request.read_text(encoding="utf-8")
-        + "\n- **CR-001** (expectation): operations see the event `ratelimit.penalty_started`.\n",
-        encoding="utf-8",
-    )
+    from tests.fixtures.change_builder import request_text
+
+    (builder.change_dir / "request.md").write_text(request_text(builder.change_id, {
+        "CR-001": "Operations see the event `ratelimit.penalty_started`."}), encoding="utf-8")
     errors = check_gate(builder.change_dir, "analyzed")
-    assert any("adds the name `ratelimit.penalty_started`" in e for e in errors), errors
+    assert not any("adds the name" in e for e in errors), errors
+    from deltafuse.core.gates import Ctx, name_family_warnings
+
+    warned = name_family_warnings(Ctx(builder.change_dir))
+    assert any("adds the name `ratelimit.penalty_started`" in w for w in warned), warned
 
 
 # --- Audit 2026-11-17 (FE-6), owner decision R7 ------------------------------------------------------
@@ -112,7 +131,7 @@ JVM_SPECS = {
 
 
 def _one_claim(text: str, primary: str = "system.core") -> list[str]:
-    claims = {"CR-001": {"summary": "s", "primary_capability": primary}}
+    claims = {"CR-001": {"primary_capability": primary}}
     return claims, claim_texts(f"- **CR-001** (expectation): {text}\n", claims)
 
 
@@ -166,7 +185,9 @@ def test_the_analyzed_gate_closes_on_a_jvm_product_whose_specs_name_packages(tmp
     (spec / "_capabilities.yaml").write_text(yaml.safe_dump(catalog, sort_keys=False), encoding="utf-8")
     (spec / "core.md").write_text(JVM_SPECS["system.core"]["docs/spec/core.md"], encoding="utf-8")
     builder.step_intake(["CR-001"])
-    (builder.change_dir / "request.md").write_text(
-        "# Request\n- CR-001: add the package `ru.bank.core.limits` with a daily limit calculator\n", encoding="utf-8")
+    from tests.fixtures.change_builder import request_text
+
+    (builder.change_dir / "request.md").write_text(request_text(builder.change_id, {
+        "CR-001": "Add the package `ru.bank.core.limits` with a daily limit calculator."}), encoding="utf-8")
     builder.step_analyze()
     assert [e for e in check_gate(builder.change_dir, "analyzed") if "family" in e] == []

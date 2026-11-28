@@ -5,40 +5,62 @@ type: object
 additionalProperties: false
 required: [schema_version, change, phase, timestamp, command, exit_code, result, summary]
 properties:
-  schema_version: {const: 3}
+  schema_version: {const: 4}
   change: {type: string, pattern: '^CHG-[0-9]{3,}(-[a-z0-9-]+)?$'}
   task: {type: [string, 'null'], pattern: '^TASK-[0-9]{3,}$'}
-  phase: {enum: [red, green, regression, verification]}
+  phase: {enum: [red, green, suite]}
   timestamp: {type: string, format: date-time}
   command: {type: string}
   exit_code: {type: integer}
   result: {enum: [expected-failure, passed, failed, blocked, not-reproduced, already-green]}
-  failure_category: {type: [string, 'null']}
+  red:
+    enum: [authentic, already-green, test-code, outside, not-run, absent, skipped, timeout, no-report]
+    description: >
+      Schema 4, Red only (3.4 П3): the record's verdict over the task's tests, each test's own word in
+      `tests.cases[].red` - assertion or product (an exception whose top project frame is the product)
+      make Red; test-code, outside, not-run and absent refuse it.
+  refused: {type: array, items: {type: string}, description: Schema 4 - why the Core refused the run, one line each.}
+  test_files: {type: array, items: {type: string}, description: Schema 4 - the task's test files (since the decomposed gate) or its check file.}
+  product_changed: {type: array, items: {type: string}, description: Schema 4 Green - the task's product paths whose content differs from Red's tree.}
+  role: {enum: [baseline, run], description: Schema 4 suite - the baseline run of the decomposed gate, or a later one.}
+  frozen: {type: object, description: 'Schema 4 suite, the baseline (3.4 П5) - the oracle of every test there before the Change, in the form of red_oracle_tests (Python per test, JVM per file): implemented.suite and converged.suite hold it.'}
+  after: {type: string, description: 'Schema 4 Red and Green (3.4 П5) - the digest of the last record of the Change journal when the run was taken; a return of the human that names the task after it makes the record not count.'}
+  tests_digest: {type: string, description: Schema 4 suite - the digest of workflow.tests the run was built from.}
+  duration_s: {type: number}
+  timeout: {type: integer}
+  expected: {type: array, items: {type: string}, description: Schema 4 suite - frozen Red tests of live tasks without an authentic Green.}
+  unexpected: {type: array, items: {type: string}, description: Schema 4 suite - every other test that neither passed nor was skipped.}
   summary: {type: string}
   changed_paths:
     type: array
     items: {type: string}
-  spec_status: {enum: [unchanged, changed, not-applicable]}
   tests:
     type: object
     additionalProperties: false
     description: >
-      What the runner itself reported, read from its JUnit XML (pytest is
-      asked for one; Maven and Gradle write theirs anyway). `failed` means a
-      test ran and did not pass, `not_run` that collection, compilation or a
-      fixture kept it from running - the distinction the two ecosystems spell
-      differently and the Red rule is written in. On a Red record these lists
-      hold the task's own tests only (the test files Declare wrote, or the file
-      or class the command names); a failure of another test is refused as
-      `not-the-tasks-tests`, a Red naming no test as `tests-not-named`, a
-      failure of the test's environment as `environment-error`, and a Red
-      where none of the task's tests passed or failed is `blocked`.
+      What the runner's JUnit XML said of the tests the Core ran (3.4 П3, core/junit.py): `failed` the
+      tests that make Red (an assertion, or an exception whose top project frame is the product),
+      `not_run` the refused ones (test code, outside the project, not run, absent), `cases` each
+      test with its word and, for a failure, type, message, frame and cause.
     properties:
-      source: {enum: [junitxml, surefire]}
+      source: {enum: [maven, gradle, pytest]}
       failed: {type: array, items: {type: string}}
       passed: {type: array, items: {type: string}}
       not_run: {type: array, items: {type: string}}
       skipped: {type: array, items: {type: string}}
+      cases:
+        type: array
+        description: Schema 4 - each test with its outcome word and, for a failure, type, message, frame and cause.
+        items:
+          type: object
+          required: [id, red]
+          properties:
+            id: {type: string}
+            red: {type: string}
+            type: {type: string}
+            message: {type: string}
+            frame: {type: string}
+            cause: {type: string}
   ownership:
     type: object
     description: >
@@ -55,7 +77,18 @@ properties:
   base_revision:
     type: string
     pattern: '^sha256:[a-fA-F0-9]{64}$'
-    description: Content hash of docs/spec/** and the product code roots (workflow.code_roots, else src/** and tests/**) when the evidence was recorded; line endings do not count.
+    description: Content hash of docs/spec/** and the product code roots (workflow.code_roots, else src/** and tests/**) when the evidence was recorded; line endings do not count. Since 3.4 the digest of `tree` (code and spec together).
+  tree:
+    type: object
+    additionalProperties: false
+    required: [code, spec]
+    description: >
+      The digests of the code and specification manifests when the evidence was recorded
+      (core/manifest.py); the manifests themselves are stored in the Change's `manifests/`.
+      Under the stamp.
+    properties:
+      code: {type: string, pattern: '^[a-f0-9]{64}$'}
+      spec: {type: string, pattern: '^[a-f0-9]{64}$'}
   red_oracle:
     type: string
     pattern: '^sha256:[a-fA-F0-9]{64}$'
@@ -122,25 +155,6 @@ properties:
               type: [string, 'null']
               pattern: '^sha256:[a-fA-F0-9]{64}$'
               description: Null when the file did not exist at Red.
-  oracle_isolation:
-    type: object
-    additionalProperties: false
-    required: [command, exit_code, not_passing]
-    description: >
-      Green only, when Red froze tests per test and Green ran pytest: the
-      frozen Red tests run on their own - Green's command with its test
-      selection (paths, node ids, -k, -m, --deselect, --ignore, --lf) replaced
-      by those tests, `-p`, `-o addopts=...` and a `-c` config file the oracle
-      did not freeze dropped, its other configuration options (--rootdir,
-      --import-mode, a plugin's own options) kept, PYTEST_ADDOPTS and
-      PYTEST_PLUGINS cleared. `not_passing` lists the Red ids that did not pass
-      there; the Green evidence call and the implemented gate refuse a Green
-      where it is not empty, or where the runner reported tests and this field
-      is missing.
-    properties:
-      command: {type: string}
-      exit_code: {type: integer}
-      not_passing: {type: array, items: {type: string}}
   recorded_by:
     const: deltafuse-evidence
     description: Optional kernel stamp. Gates reject evidence YAML without a matching hash.
@@ -150,19 +164,19 @@ properties:
 allOf:
   - if:
       properties:
-        phase: {enum: [red, green, regression]}
+        phase: {enum: [red, green]}
     then:
       required: [task]
       properties:
         task: {type: string, pattern: '^TASK-[0-9]{3,}$'}
   - if:
       properties:
-        phase: {const: verification}
+        phase: {const: suite}
     then:
       properties:
         task: {type: 'null'}
   - if:
       properties:
-        phase: {enum: [green, regression, verification]}
+        phase: {enum: [green, suite]}
     then:
       required: [base_revision]

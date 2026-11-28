@@ -1,4 +1,4 @@
-"""Product repository layout and integrity validator for DeltaFuse 2.0."""
+"""Product repository layout validator: `deltafuse validate-layout`, and the check `init` runs on what it made."""
 
 from __future__ import annotations
 import re
@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 import yaml
 from deltafuse.core.adapters import validate_adapter_skills
-from deltafuse.core.lock import lock_schema_version_errors, workflow_alignment_errors
 
 
 CANONICAL_SKILL_NAMES = [
@@ -105,7 +104,7 @@ def product_path_error(raw: Any) -> str | None:
 
 def validate_product_layout(product_dir: Path | str) -> list[str]:
     """
-    Validates a product repository layout against DeltaFuse 2.0 layout standards.
+    Validates a product repository layout: config and lock in form, the pin, the directories, the skills.
     Replaces and expands upon tests/validate-layout.ps1 / .sh.
     """
     root = Path(product_dir).resolve()
@@ -158,41 +157,23 @@ def validate_product_layout(product_dir: Path | str) -> list[str]:
             loaded_lock = yaml.safe_load(lock_file.read_text(encoding="utf-8")) or {}
             if isinstance(loaded_lock, dict):
                 lock = loaded_lock
-            lock_version = lock.get("framework", {}).get("version") or lock.get("version")
-            lock_source = lock.get("framework", {}).get("source") or lock.get("source")
-            lock_hash = lock.get("framework", {}).get("content_hash")
-            if not lock_version:
-                errors.append("Lock file has no framework version")
-            if not lock_source:
-                errors.append("Lock file has no framework source")
-            if not lock_hash or not re.match(r"^sha256:[a-fA-F0-9]{64}$", str(lock_hash)):
-                errors.append("Lock file has no valid framework content hash")
         except Exception as ex:
             errors.append(f"Error parsing .deltafuse/lock.yaml: {ex}")
+        framework = lock.get("framework") if isinstance(lock.get("framework"), dict) else {}
+        lock_version, lock_source, lock_hash = (framework.get(k) for k in ("version", "source", "content_hash"))
 
-    errors.extend(lock_schema_version_errors(lock))
-
-    # V3-FIX-014: validate the full lock pin against the canonical lock contract
-    # when the schema registry can resolve it; the fail-closed version check above
-    # always applies.
+    # The form of the lock is its schema's (V3-FIX-014); whether it pins this Core, and whether config asks for
+    # what it pins, is the one pin check every command asks (3.4 П11).
     try:
         from deltafuse.core.schemas import SchemaRegistry
 
-        lock_schema_errors = SchemaRegistry().validate("lock", lock)
+        lock_schema_errors = SchemaRegistry().validate("lock", lock) if lock_file.is_file() else []
     except Exception:  # noqa: BLE001 — registry unavailable or schema missing
         lock_schema_errors = []
-    errors.extend(lock_schema_errors)
+    errors.extend(f"Lock file: {e}" for e in lock_schema_errors)
+    from deltafuse.core.lock import product_pin_errors
 
-    errors.extend(workflow_alignment_errors(cfg, lock))
-
-    # Version / source alignment
-    if config_version and lock_version and config_version != lock_version:
-        errors.append(f"Requested framework version {config_version} does not match locked version {lock_version}")
-
-    if config_source and lock_source:
-        norm_source = f"deltafuse://v{config_version}" if config_source == "deltafuse" else config_source
-        if norm_source != lock_source:
-            errors.append(f"Requested framework source '{config_source}' does not match locked source '{lock_source}'")
+    errors.extend(product_pin_errors(root))
 
     # 2. Required directories
     required_dirs = [
@@ -217,7 +198,8 @@ def validate_product_layout(product_dir: Path | str) -> list[str]:
     import os
     import sys
 
-    from deltafuse.core.leash import hook_warning, repository_layout_error
+    from deltafuse.core.hook import hook_warning
+    from deltafuse.core.leash import repository_layout_error
 
     layout_error = repository_layout_error(root)
     if layout_error is not None:

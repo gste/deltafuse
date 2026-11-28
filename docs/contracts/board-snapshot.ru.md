@@ -2,7 +2,7 @@
 
 [English](board-snapshot.md) | [**Русский**](board-snapshot.ru.md)
 
-Машинная схема: [board-snapshot.schema.yaml](board-snapshot.schema.yaml) (`schema_version: 1`).
+Машинная схема: [board-snapshot.schema.yaml](board-snapshot.schema.yaml) (`schema_version: 2`, DeltaFuse 3.4).
 
 **Канон продюсера** — этот репозиторий. fuse-map пинит тот же `schema_version` у себя в `docs/contracts/`. SSOT артефактов — git продукта. Снимок — только чтение.
 
@@ -27,12 +27,12 @@
 | Нужно | Источник | Не источник |
 |---|---|---|
 | Колонки и порядок | `layout.columns` | state-machine.md, код UI, user config |
-| Какие status в колонке | `layout.columns[].statuses` | Таблица свёртки в fuse-map |
+| В какой колонке карточка | `card.column` (один из `layout.columns[].id`) | Таблица свёртки в fuse-map, статус карточки |
 | Шаги и какие колонки они соединяют | `layout.steps` | Имена skill в репо UI |
 | Карточки | `changes` (`archive` только по флагу) | Разбор `docs/changes/**` в UI |
 | Куда открыть Change | `card.path` + корень из аргумента | Угаданный `docs/changes/<id>` |
 
-Карточка попадает в колонку, где `card.status` есть в `column.statuses`. Статус ни в одной колонке — не на дефолтной доске (терминалы не входят в happy-path колонки). Две колонки с одним status — невалидный снимок.
+Карточка попадает в колонку, чей `id` равен `card.column`: последний гейт в записях её Change (`opened`, пока гейтов нет; статус не хранится, схема 2). Колонки с таким `id` нет — не на дефолтной доске (терминалы не входят в happy-path колонки). Две колонки с одним `id` — невалидный снимок.
 
 Заголовок колонки/шага: `label`, иначе `id`. `layout.steps` — легенда, не запуск skill. Только `to` — вход (intake). Только `from` — выход (archive).
 
@@ -43,17 +43,17 @@ deltafuse board <product-root> --json
 deltafuse board <product-root> --json --archive
 ```
 
-Stdout при `--json` — ровно один JSON (UTF-8); диагностика в stderr. Успех: exit `0`. Не продукт / битый lock: exit `≠ 0`, без «почти доски». Корни Changes — `docs/changes` и `docs/archive/changes`; ключи `paths.*` в config в этой версии фиксированы (`validate-config` отвергает другие значения), снимок их сообщает. Ноль записи на диск. `check-gate` на каждый CHG в v1 не гонять. `layout` не зависит от набора Changes: пустой `changes` всё равно полный `layout`.
+Stdout при `--json` — ровно один JSON (UTF-8); диагностика в stderr. Успех: exit `0`. Не продукт / битый lock: exit `≠ 0`, без «почти доски». Корни Changes — `docs/changes` и `docs/archive/changes`; ключи `paths.*` в config в этой версии фиксированы (`validate-config` отвергает другие значения), снимок их сообщает. Ноль записи на диск. Все гейты каждого CHG по умолчанию не считать (для одного это делает `next <change> --explain`). `layout` не зависит от набора Changes: пустой `changes` всё равно полный `layout`.
 
 ## Совместимость
 
 `schema_version` снимка **не** равен `schema_version` у `change.yaml` (там `3`).
 
-Новое опциональное поле — остаётся `1`; потребитель игнорирует неизвестные ключи. Переименование / удаление / смена типа обязательного поля — bump на `2`. Неизвестный `schema_version` у потребителя — явный fail этого репо, не сканер YAML. `card.status` — непрозрачная строка только через `layout`.
+Новое опциональное поле — остаётся `2`; потребитель игнорирует неизвестные ключи. Переименование / удаление / смена типа обязательного поля — bump (3.4 подняла до `2`: колонки — гейты, карточка называет `column` и `gate`, `status` нет). Неизвестный `schema_version` у потребителя — явный fail этого репо, не сканер YAML. `card.column` / `card.gate` — id колонки и последний записанный гейт (или `null`), только через `layout`; `card.closed` у карточек архива — `converged` или статус закрытия.
 
 ## Запреты
 
-Потребитель: не парсить `change.yaml` как контракт, когда есть `board`; не хардкодить колонки/шаги/свёртку status; не persist корней и карточек; не писать артефакты Change; не прятать `warnings`. Продюсер: не класть тела spec/request в JSON; не индекс-файл в продукте; не HTTP-демон в v1; не отдавать снимок без `layout`.
+Потребитель: не парсить `change.yaml` как контракт, когда есть `board`; не хардкодить колонки/шаги/гейты; не persist корней и карточек; не писать артефакты Change; не прятать `warnings`. Продюсер: не класть тела spec/request в JSON; не индекс-файл в продукте; не HTTP-демон в v1; не отдавать снимок без `layout`.
 
 Корни продукта — только аргументы запуска.
 

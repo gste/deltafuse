@@ -20,8 +20,9 @@ from deltafuse.core import archiver
 from deltafuse.core.archiver import ArchivalError, archive_change
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue, intake_sources_pending
-from deltafuse.core.transitions import receipt_chain_errors
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import next_payload
+from deltafuse.core.queue import intake_sources_pending
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
@@ -29,7 +30,7 @@ def _converged(tmp_path: Path, repo_root: Path, cid: str, intake_refs: list[str]
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id=cid, title="Arch").step_intake()
     if intake_refs is not None:
-        builder._update_change_yaml({"source": {"request": "request.md", "intake_refs": intake_refs}})
+        builder.set_sources(intake_refs)
     return builder.step_analyze().step_specify().step_decompose().step_declare().step_implement().step_verify()
 
 
@@ -49,12 +50,12 @@ def test_archive_from_inside_the_change_directory(tmp_path: Path, repo_root: Pat
     whatever launched pytest, so the test asks only what the Core controls."""
     builder = _converged(tmp_path, repo_root, "CHG-830")
     monkeypatch.chdir(builder.change_dir)
-    archive_change(Path("."), repo_root=tmp_path)
+    archive_change(Path("."))
     assert Path.cwd().resolve() == tmp_path.resolve()
     assert not builder.change_dir.exists()
     (archived,) = _archives(tmp_path)
-    assert yaml.safe_load((archived / "change.yaml").read_text(encoding="utf-8"))["status"] == "archived"
-    assert not build_work_queue(tmp_path).blocked
+    assert fold(archived).archived is not None  # its `archive` record went with it (3.4 П9)
+    assert next_payload(tmp_path)[0]["halt"]["kind"] == "done"
 
 
 def test_a_shell_inside_the_change_directory_holds_it_on_windows(tmp_path: Path, repo_root: Path):
@@ -63,7 +64,7 @@ def test_a_shell_inside_the_change_directory_holds_it_on_windows(tmp_path: Path,
     moves nothing and says to leave the directory, as its message promises. POSIX renames it."""
     builder = _converged(tmp_path, repo_root, "CHG-832")
     env = dict(os.environ, PYTHONPATH=str(repo_root / "src"), PYTHONIOENCODING="utf-8")
-    command = [sys.executable, "-m", "deltafuse", "archive", "."]
+    command = [sys.executable, "-m", "deltafuse", "done", "."]  # `done` closes a converged Change
     if os.name == "nt":
         shell = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", subprocess.list2cmdline(command)]
     else:
@@ -74,17 +75,20 @@ def test_a_shell_inside_the_change_directory_holds_it_on_windows(tmp_path: Path,
         assert proc.returncode == 0, proc.stderr
         assert not builder.change_dir.exists()
         return
+    said = proc.stdout + proc.stderr
     assert proc.returncode != 0
-    assert "nothing was archived" in proc.stderr and "leave it in every shell" in proc.stderr, proc.stderr
+    assert "nothing was archived" in said and "leave it in every shell" in said, said
     assert (builder.change_dir / "change.yaml").is_file() and _archives(tmp_path) == []
-    assert yaml.safe_load((builder.change_dir / "change.yaml").read_text(encoding="utf-8"))["status"] == "converged"
+    # 3.4 П9: the `archive` record is written first; the move is what is left (FL-15).
+    assert fold(builder.change_dir).archived is not None
     # ... and from the product root it goes through.
-    assert archive_change(builder.change_dir, repo_root=tmp_path).is_dir() and not builder.change_dir.exists()
+    assert archive_change(builder.change_dir).is_dir() and not builder.change_dir.exists()
 
 
 def test_a_move_that_fails_archives_nothing(tmp_path: Path, repo_root: Path, monkeypatch):
     """The nearest bypass: the directory is held by another process, which leaving it ourselves
-    does not cure. Nothing may be half done - no copy, no `archived` status, no empty folder."""
+    does not cure. Nothing may be half done - no copy, no empty folder; the `archive` record is
+    written first (3.4 П9), so the Change is closed and the move is what is left."""
     builder = _converged(tmp_path, repo_root, "CHG-831")
     change = builder.change_dir
     before = sorted(p.relative_to(change).as_posix() for p in change.rglob("*"))
@@ -94,16 +98,18 @@ def test_a_move_that_fails_archives_nothing(tmp_path: Path, repo_root: Path, mon
 
     monkeypatch.setattr(archiver.os, "rename", held)
     with pytest.raises(ArchivalError, match="nothing was archived"):
-        archive_change(change, repo_root=tmp_path)
+        archive_change(change)
     monkeypatch.undo()
 
     assert sorted(p.relative_to(change).as_posix() for p in change.rglob("*")) == before
-    assert yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"] == "converged"
     assert _archives(tmp_path) == []
-    assert receipt_chain_errors(tmp_path, change) == []
-    assert not build_work_queue(tmp_path).blocked
+    state = fold(change)
+    assert state.chain_errors == [] and state.archived is not None
+    # `next` names the move that is left, as a Worker's step (O7, FL-15, 3.4 П9).
+    answer = next_payload(tmp_path)[0]
+    assert answer["change"] == "CHG-831" and answer["halt"] is None and "archive" in answer["instruction"]
     # ... and the second attempt goes through.
-    assert archive_change(change, repo_root=tmp_path).is_dir() and not change.exists()
+    assert archive_change(change).is_dir() and not change.exists()
 
 
 def test_archive_moves_the_intake_sources_the_change_took_in(tmp_path: Path, repo_root: Path):
@@ -113,7 +119,7 @@ def test_archive_moves_the_intake_sources_the_change_took_in(tmp_path: Path, rep
     (intake / "other.md").write_text("Something else.\n", encoding="utf-8")
     builder = _converged(tmp_path, repo_root, "CHG-832", ["docs/intake/banner-request.md"])
 
-    archive_change(builder.change_dir, repo_root=tmp_path)
+    archive_change(builder.change_dir)
     assert not (intake / "banner-request.md").exists()
     assert (tmp_path / "docs" / "archive" / "intake" / "banner-request.md").read_text(encoding="utf-8") == "Please print a banner.\n"
     assert (intake / "other.md").is_file()  # not this Change's
@@ -130,12 +136,12 @@ def test_archive_moves_only_what_lies_under_docs_intake_and_never_overwrites(tmp
     refs = ["docs/intake/../../.deltafuse/lock.yaml", "docs/intake/shared.md", "docs/intake/taken.md", "docs/intake"]
     builder = _converged(tmp_path, repo_root, "CHG-833", refs)
     other = MockChangeBuilder(tmp_path, change_id="CHG-834", title="Other").step_intake()
-    other._update_change_yaml({"source": {"request": "request.md", "intake_refs": ["docs/intake/shared.md"]}})
+    other.set_sources(["docs/intake/shared.md"])
     archived_intake = tmp_path / "docs" / "archive" / "intake"
     archived_intake.mkdir(parents=True, exist_ok=True)
     (archived_intake / "taken.md").write_text("an earlier record", encoding="utf-8")
 
-    archive_change(builder.change_dir, repo_root=tmp_path)
+    archive_change(builder.change_dir)
     assert (tmp_path / ".deltafuse" / "lock.yaml").is_file()
     assert (intake / "shared.md").is_file()
     assert (intake / "taken.md").is_file()
@@ -149,9 +155,9 @@ def test_a_closed_change_takes_its_intake_along_too(tmp_path: Path, repo_root: P
     intake.mkdir(parents=True, exist_ok=True)
     (intake / "note.md").write_text("note", encoding="utf-8")
     builder = MockChangeBuilder(tmp_path, change_id="CHG-835", title="No").step_intake()
-    builder._update_change_yaml({"source": {"request": "request.md", "intake_refs": ["docs/intake/note.md"]}})
+    builder.set_sources(["docs/intake/note.md"])
     builder.step_analyze()
-    apply_decision(builder.change_dir, status="rejected", close=True, note="out of scope")
-    archive_change(builder.change_dir, repo_root=tmp_path)
+    apply_decision(builder.change_dir, status="rejected", close=True, note="out of scope")  # archives it (3.4 П9)
+    assert not builder.change_dir.exists()
     assert not (intake / "note.md").exists()
     assert (tmp_path / "docs" / "archive" / "intake" / "note.md").is_file()

@@ -41,14 +41,14 @@ def test_leash_with_no_commit_is_not_judged(tmp_path: Path, repo_root: Path, cap
     assert payload["skipped"] is True and payload["violations"] == []
 
 
-def test_advance_with_no_commit_still_records_the_leash_unchecked(tmp_path: Path, repo_root: Path):
-    """The twin: `advance` keeps saying it could not check (checked: false), not "clean"."""
-    from deltafuse.core.leash_run import leash_at_advance
+def test_a_gate_with_no_commit_still_records_the_leash_unchecked(tmp_path: Path, repo_root: Path):
+    """The twin: a gate's scope keeps saying it could not check (checked: false), not "clean"."""
+    from deltafuse.core.leash_run import scope_at_gate
 
     _git(tmp_path, "init", "-q")
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-352", title="Fresh").step_intake()
-    result = leash_at_advance(builder.change_dir, tmp_path)
+    result = scope_at_gate(builder.change_dir, tmp_path)
     assert result is not None and result["checked"] is False and "commit" in result["reason"]
 
 
@@ -69,13 +69,17 @@ def test_next_names_the_archive_of_a_converged_change(tmp_path: Path, repo_root:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-354", title="Done").step_intake().step_analyze()
     builder.step_specify().step_decompose().step_declare().step_implement().step_verify()
-    main(["next", str(tmp_path)])
+    # O7: `next` named no step for a converged Change left in docs/changes/. Now its close is the
+    # Worker's next requirement, by command (3.4 П9: `done` moves it to the archive).
+    assert main(["next", str(tmp_path)]) == 0
     out, err = capsys.readouterr()
     rel = builder.change_dir.relative_to(tmp_path).as_posix()
-    assert f"deltafuse archive {rel}" in out + err
+    assert f"deltafuse done {rel}" in out
     main(["next", str(tmp_path), "--json"])
     payload = json.loads(capsys.readouterr()[0])
-    assert any(f"deltafuse archive {rel}" in w for w in payload["warnings"]), payload["warnings"]
+    assert payload["change"] == "CHG-354" and payload["halt"] is None
+    assert payload["do"] == [f"deltafuse done {rel}"]
+    assert "archive" in payload["instruction"]
 
 
 # --- control characters in a stored path ----------------------------------------------------------
@@ -89,10 +93,11 @@ def test_a_stored_path_with_a_control_character_is_refused(raw: str):
 
 def test_the_writer_refuses_a_task_path_with_a_control_character(tmp_path: Path, repo_root: Path):
     """The twin path: the Writer, which stores the task's allowed_paths."""
-    from deltafuse.core.artifacts import ArtifactServiceError, _check_task_paths
+    from deltafuse.core.model import reference_problems
 
-    with pytest.raises(ArtifactServiceError, match="control character"):
-        _check_task_paths({"allowed_paths": ["src/app.py"], "forbidden_paths": ["src/\x1b.py"]})
+    found = reference_problems("task", tmp_path, tmp_path, "TASK-001",
+                               {"allowed_paths": ["src/app.py", "src/\x1b.py"]})
+    assert [p.path for p in found] == ["/allowed_paths/1"] and "control character" in found[0].message
 
 
 # --- ownership of a root file a task declared ------------------------------------------------------
@@ -105,10 +110,21 @@ def test_a_root_file_a_task_declares_is_not_unowned(tmp_path: Path):
         "---\nid: TASK-001\nstatus: implemented\nallowed_paths: [pom.xml, src/limits/**]\n---\n", encoding="utf-8"
     )
     (tasks / "TASK-002.md").write_text(
-        "---\nid: TASK-002\nstatus: cancelled\nallowed_paths: [README.md]\n---\n", encoding="utf-8"
+        "---\nid: TASK-002\nstatus: cancelled\nallowed_paths: [lib/notes.py]\n---\n", encoding="utf-8"
     )
+    # 3.4 П9: cancelled is the human's verdict in the Change's journal; the status above is not read.
+    from deltafuse.core import manifest, writeset
+    from tests.fixtures.change_builder import record as journal
+
+    journal(root / CHANGE, Path(CHANGE).name, "decide",
+            {"subject": "task:TASK-002", "decision": "cancelled", "note": "n"}, by="human")
+    # 3.4 П2: what a task declares is the Change's write set, recorded when Decompose closes - the live
+    # tasks' paths, so a cancelled task's are not in it.
+    ws = writeset.compute(root / CHANGE, held={})
+    journal(root / CHANGE, Path(CHANGE).name, "gate", {"gate": "decomposed", "write_set": ws},
+            tree=manifest.record_tree(root, root / CHANGE, write_set=ws))
     _touch(root, "pom.xml")
-    _touch(root, "README.md")
+    _touch(root, "lib/notes.py")
     record = under_routing(root, root / CHANGE)
-    assert record["unowned"] == ["README.md"]  # a cancelled task declares nothing
+    assert record["unowned"] == ["lib/notes.py"]  # a cancelled task declares nothing
     assert record["declared"] == ["pom.xml"]

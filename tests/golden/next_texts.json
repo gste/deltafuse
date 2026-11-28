@@ -1,367 +1,579 @@
 {
   "analyze-done": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-302 (docs/changes/CHG-302)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: current",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: ahead",
+        "  missing specified.slice (worker) [system.core]: Specify system.core: write the requirements its claims change into docs/spec/core.md, then its prose in spec-delta.md (identity system.core): what changes and why. If its requirements stand as they are, write nothing and say `done`. The Core computes the difference itself. Its claims: CR-001 (expectation: Description for CR-001)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  human   specified.verdict (human): The specification of CHG-302 waits for the human's verdict: it is unchanged, yet its request expects a new behaviour - claims of kind expectation: CR-001 (Description for CR-001). The human accepts that the requirements do not change, or returns the Change to Specify to write them",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: ahead",
+        "  missing decomposed.tasks (worker): Decompose the slices into tasks, each one result with its tests",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  missing decomposed.done (worker): When every requirement of the accepted specification has a task, say so: Decompose closes",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: ahead",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-302: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-302 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
     "human": {
       "exit": 0,
       "out": [
-        "# analyze  CHG-302",
-        "",
-        "You are the Worker (human). Fill the same Change files an LLM Worker would. This is not a second process.",
-        "Do not auto-accept Decisions or merge.",
-        "",
-        "skill: /analyze",
-        "gate: analyzed",
-        "change: CHG-302",
-        "path: docs/changes/CHG-302",
-        "task: -",
-        "task_path: -",
-        "skill_path: .agents/skills/analyze/SKILL.md",
-        "analyze_pass: coverage",
-        "reason: Run deltafuse coverage if needed, then advance --gate analyzed",
-        "",
-        "## Read",
-        "- docs/changes/*/request.md",
-        "- docs/changes/*/routing.yaml",
-        "- docs/changes/*/change.yaml",
-        "- docs/changes/*/slices/**",
-        "",
-        "## Write",
-        "- docs/changes/*/change.yaml",
-        "",
-        "## Record coverage (kernel, do not hand-write YAML)",
-        "- `deltafuse coverage docs/changes/CHG-302`",
-        "",
-        "## Close the gate",
-        "`deltafuse advance docs/changes/CHG-302 --gate analyzed`",
-        "",
-        "Then: `deltafuse next`"
+        "change: CHG-302 (docs/changes/CHG-302)",
+        "gate: analyzed   step: analyze",
+        "skill: /analyze (.agents/skills/analyze/SKILL.md)",
+        "instruction: Every requirement of the gate 'analyzed' holds: `deltafuse done docs/changes/CHG-302` records it",
+        "read: docs/changes/*/request.md",
+        "read: docs/changes/*/change.yaml",
+        "read: docs/spec/**",
+        "read: docs/decisions/**",
+        "read: .deltafuse/**",
+        "write: docs/changes/CHG-302/routing.yaml",
+        "write: docs/changes/CHG-302/analysis.md",
+        "write: docs/changes/CHG-302/slices/**",
+        "write: docs/changes/CHG-302/coverage.yaml",
+        "write: docs/changes/CHG-302/change.yaml",
+        "do: deltafuse done docs/changes/CHG-302"
       ]
     },
     "json": {
       "exit": 0,
       "out": {
-        "blocked": [],
-        "envelope": {
-          "change": "CHG-302",
-          "read": [
-            "docs/changes/*/request.md",
-            "docs/changes/*/routing.yaml",
-            "docs/changes/*/change.yaml",
-            "docs/changes/*/slices/**"
-          ],
-          "step": "analyze",
-          "task": null,
-          "write": [
-            "docs/changes/CHG-302/change.yaml"
-          ]
-        },
-        "halt": null,
-        "ready": [
-          {
-            "allowed_read": [
-              "docs/changes/*/request.md",
-              "docs/changes/*/routing.yaml",
-              "docs/changes/*/change.yaml",
-              "docs/changes/*/slices/**"
-            ],
-            "allowed_write": [
-              "docs/changes/*/change.yaml"
-            ],
-            "analyze_pass": "coverage",
-            "capability": null,
-            "change_id": "CHG-302",
-            "gate": "analyzed",
-            "halt_kind": null,
-            "intake_pending": null,
-            "kind": "ready",
-            "path": "docs/changes/CHG-302",
-            "reason": "Run deltafuse coverage if needed, then advance --gate analyzed",
-            "skill": "analyze",
-            "skill_path": ".agents/skills/analyze/SKILL.md",
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": "analyze",
-            "task": null,
-            "task_path": null
-          }
+        "change": "CHG-302",
+        "do": [
+          "deltafuse done docs/changes/CHG-302"
         ],
-        "schema_version": 1,
-        "selected": {
-          "allowed_read": [
-            "docs/changes/*/request.md",
-            "docs/changes/*/routing.yaml",
-            "docs/changes/*/change.yaml",
-            "docs/changes/*/slices/**"
-          ],
-          "allowed_write": [
-            "docs/changes/*/change.yaml"
-          ],
-          "analyze_pass": "coverage",
-          "capability": null,
-          "change_id": "CHG-302",
-          "gate": "analyzed",
-          "halt_kind": null,
-          "intake_pending": null,
-          "kind": "ready",
-          "path": "docs/changes/CHG-302",
-          "reason": "Run deltafuse coverage if needed, then advance --gate analyzed",
-          "skill": "analyze",
-          "skill_path": ".agents/skills/analyze/SKILL.md",
-          "slice_id": null,
-          "spec_refs": [],
-          "specify_pass": null,
-          "step": "analyze",
-          "task": null,
-          "task_path": null
-        },
-        "warnings": []
+        "errors": [],
+        "gate": "analyzed",
+        "halt": null,
+        "instruction": "Every requirement of the gate 'analyzed' holds: `deltafuse done docs/changes/CHG-302` records it",
+        "path": "docs/changes/CHG-302",
+        "read": [
+          "docs/changes/*/request.md",
+          "docs/changes/*/change.yaml",
+          "docs/spec/**",
+          "docs/decisions/**",
+          ".deltafuse/**"
+        ],
+        "requirement": null,
+        "schema_version": 2,
+        "skill": "analyze",
+        "skill_path": ".agents/skills/analyze/SKILL.md",
+        "step": "analyze",
+        "waiting": [],
+        "warnings": [],
+        "write": [
+          "docs/changes/CHG-302/routing.yaml",
+          "docs/changes/CHG-302/analysis.md",
+          "docs/changes/CHG-302/slices/**",
+          "docs/changes/CHG-302/coverage.yaml",
+          "docs/changes/CHG-302/change.yaml"
+        ]
       }
     }
   },
   "analyzed": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-303 (docs/changes/CHG-303)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 7)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: current",
+        "  missing specified.slice (worker) [system.core]: Specify system.core: write the requirements its claims change into docs/spec/core.md, then its prose in spec-delta.md (identity system.core): what changes and why. If its requirements stand as they are, write nothing and say `done`. The Core computes the difference itself. Its claims: CR-001 (expectation: Description for CR-001)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  human   specified.verdict (human): The specification of CHG-303 waits for the human's verdict: it is unchanged, yet its request expects a new behaviour - claims of kind expectation: CR-001 (Description for CR-001). The human accepts that the requirements do not change, or returns the Change to Specify to write them",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: ahead",
+        "  missing decomposed.tasks (worker): Decompose the slices into tasks, each one result with its tests",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  missing decomposed.done (worker): When every requirement of the accepted specification has a task, say so: Decompose closes",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: ahead",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-303: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-303 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
     "human": {
       "exit": 0,
       "out": [
-        "# specify  CHG-303",
-        "",
-        "You are the Worker (human). Fill the same Change files an LLM Worker would. This is not a second process.",
-        "Do not auto-accept Decisions or merge.",
-        "",
-        "skill: /specify",
-        "gate: specified",
-        "change: CHG-303",
-        "path: docs/changes/CHG-303",
-        "task: -",
-        "task_path: -",
-        "skill_path: .agents/skills/specify/SKILL.md",
-        "specify_pass: slice",
-        "capability: system.core",
-        "slice_id: SLICE-01",
-        "reason: Specify slices/SLICE-01.md (system.core)",
-        "",
-        "## Read",
-        "- docs/changes/*/request.md",
-        "- docs/changes/*/routing.yaml",
-        "- docs/changes/*/change.yaml",
-        "- docs/changes/*/slices/**",
-        "- docs/changes/*/spec-delta.md",
-        "- docs/decisions/**",
-        "- docs/spec/core.md",
-        "",
-        "## Spec refs (this slice)",
-        "- docs/spec/core.md#REQ-01",
-        "",
-        "## Write",
-        "- docs/changes/*/spec-delta.md",
-        "- docs/changes/*/change.yaml",
-        "- docs/changes/*/slices/**",
-        "- docs/spec/_capabilities.yaml",
-        "- docs/spec/core.md",
-        "",
-        "## Close the gate",
-        "Do not run `advance --gate specified` yet. Write only this pass, then `deltafuse next`.",
-        "",
-        "Then: `deltafuse next`"
+        "change: CHG-303 (docs/changes/CHG-303)",
+        "gate: specified   step: specify",
+        "skill: /specify (.agents/skills/specify/SKILL.md)",
+        "requirement: specified.slice (worker) unit system.core",
+        "instruction: Specify system.core: write the requirements its claims change into docs/spec/core.md, then its prose in spec-delta.md (identity system.core): what changes and why. If its requirements stand as they are, write nothing and say `done`. The Core computes the difference itself. Its claims: CR-001 (expectation: Description for CR-001)",
+        "read: docs/changes/*/request.md",
+        "read: docs/changes/*/routing.yaml",
+        "read: docs/changes/*/change.yaml",
+        "read: docs/changes/*/slices/**",
+        "read: docs/changes/*/spec-delta.md",
+        "read: docs/decisions/**",
+        "read: docs/spec/core.md",
+        "write: docs/changes/CHG-303/spec-delta.md",
+        "write: docs/changes/CHG-303/change.yaml",
+        "write: docs/changes/CHG-303/slices/**",
+        "write: docs/spec/_capabilities.yaml",
+        "write: docs/spec/core.md",
+        "do: deltafuse artifact write --kind spec-delta --change docs/changes/CHG-303 --input .deltafuse/tmp/<file>.json",
+        "do: deltafuse done docs/changes/CHG-303",
+        "form: spec-delta - deltafuse next --json"
       ]
     },
     "json": {
       "exit": 0,
       "out": {
-        "blocked": [],
-        "envelope": {
-          "change": "CHG-303",
-          "read": [
-            "docs/changes/*/request.md",
-            "docs/changes/*/routing.yaml",
-            "docs/changes/*/change.yaml",
-            "docs/changes/*/slices/**",
-            "docs/changes/*/spec-delta.md",
-            "docs/decisions/**",
-            "docs/spec/core.md"
-          ],
-          "step": "specify",
-          "task": null,
-          "write": [
-            "docs/changes/CHG-303/spec-delta.md",
-            "docs/changes/CHG-303/change.yaml",
-            "docs/changes/CHG-303/slices/**",
-            "docs/spec/_capabilities.yaml",
-            "docs/spec/core.md"
-          ]
-        },
-        "halt": null,
-        "ready": [
-          {
-            "allowed_read": [
-              "docs/changes/*/request.md",
-              "docs/changes/*/routing.yaml",
-              "docs/changes/*/change.yaml",
-              "docs/changes/*/slices/**",
-              "docs/changes/*/spec-delta.md",
-              "docs/decisions/**",
-              "docs/spec/core.md"
-            ],
-            "allowed_write": [
-              "docs/changes/*/spec-delta.md",
-              "docs/changes/*/change.yaml",
-              "docs/changes/*/slices/**",
-              "docs/spec/_capabilities.yaml",
-              "docs/spec/core.md"
-            ],
-            "analyze_pass": null,
-            "capability": "system.core",
-            "change_id": "CHG-303",
-            "gate": "specified",
-            "halt_kind": null,
-            "intake_pending": null,
-            "kind": "ready",
-            "path": "docs/changes/CHG-303",
-            "reason": "Specify slices/SLICE-01.md (system.core)",
-            "skill": "specify",
-            "skill_path": ".agents/skills/specify/SKILL.md",
-            "slice_id": "SLICE-01",
-            "spec_refs": [
-              "docs/spec/core.md#REQ-01"
-            ],
-            "specify_pass": "slice",
-            "step": "specify",
-            "task": null,
-            "task_path": null
-          }
+        "change": "CHG-303",
+        "do": [
+          "deltafuse artifact write --kind spec-delta --change docs/changes/CHG-303 --input .deltafuse/tmp/<file>.json",
+          "deltafuse done docs/changes/CHG-303"
         ],
-        "schema_version": 1,
-        "selected": {
-          "allowed_read": [
-            "docs/changes/*/request.md",
-            "docs/changes/*/routing.yaml",
-            "docs/changes/*/change.yaml",
-            "docs/changes/*/slices/**",
-            "docs/changes/*/spec-delta.md",
-            "docs/decisions/**",
-            "docs/spec/core.md"
-          ],
-          "allowed_write": [
-            "docs/changes/*/spec-delta.md",
-            "docs/changes/*/change.yaml",
-            "docs/changes/*/slices/**",
-            "docs/spec/_capabilities.yaml",
-            "docs/spec/core.md"
-          ],
-          "analyze_pass": null,
-          "capability": "system.core",
-          "change_id": "CHG-303",
-          "gate": "specified",
-          "halt_kind": null,
-          "intake_pending": null,
-          "kind": "ready",
-          "path": "docs/changes/CHG-303",
-          "reason": "Specify slices/SLICE-01.md (system.core)",
-          "skill": "specify",
-          "skill_path": ".agents/skills/specify/SKILL.md",
-          "slice_id": "SLICE-01",
-          "spec_refs": [
-            "docs/spec/core.md#REQ-01"
-          ],
-          "specify_pass": "slice",
-          "step": "specify",
-          "task": null,
-          "task_path": null
+        "errors": [],
+        "form": {
+          "choices": {
+            "identity": [
+              "system.core"
+            ]
+          },
+          "context": {
+            "difference": [],
+            "spec_files": {
+              "docs/spec/core.md": [
+                "REQ-01"
+              ]
+            }
+          },
+          "fields": {},
+          "input": {
+            "body": "<prose>",
+            "fields": {},
+            "identity": "system.core"
+          },
+          "kind": "spec-delta"
         },
-        "warnings": []
+        "gate": "specified",
+        "halt": null,
+        "instruction": "Specify system.core: write the requirements its claims change into docs/spec/core.md, then its prose in spec-delta.md (identity system.core): what changes and why. If its requirements stand as they are, write nothing and say `done`. The Core computes the difference itself. Its claims: CR-001 (expectation: Description for CR-001)",
+        "path": "docs/changes/CHG-303",
+        "read": [
+          "docs/changes/*/request.md",
+          "docs/changes/*/routing.yaml",
+          "docs/changes/*/change.yaml",
+          "docs/changes/*/slices/**",
+          "docs/changes/*/spec-delta.md",
+          "docs/decisions/**",
+          "docs/spec/core.md"
+        ],
+        "requirement": {
+          "id": "specified.slice",
+          "owner": "worker",
+          "unit": "system.core"
+        },
+        "schema_version": 2,
+        "skill": "specify",
+        "skill_path": ".agents/skills/specify/SKILL.md",
+        "step": "specify",
+        "waiting": [],
+        "warnings": [],
+        "write": [
+          "docs/changes/CHG-303/spec-delta.md",
+          "docs/changes/CHG-303/change.yaml",
+          "docs/changes/CHG-303/slices/**",
+          "docs/spec/_capabilities.yaml",
+          "docs/spec/core.md"
+        ]
       }
     }
   },
   "blocked-task": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-311 (docs/changes/CHG-311)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  human   open.issues (human) [TASK-001]: The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 8)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: recorded (seq 11)",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  ok      specified.verdict (human)",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: recorded (seq 14)",
+        "  ok      decomposed.tasks (worker)",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  ok      decomposed.done (worker)",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: current",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  errors  implemented.green (worker) [TASK-001]: Gate implemented: green evidence 'TASK-001.yaml' did not pass the tests Red froze: ['tests.test_task-001::test_behaviour']. Make the product pass them - they ran on their own, so nothing else in a run helps them; Gate implemented: green evidence 'TASK-001.yaml': Green without a change of the product does not prove the implementation - no file of TASK-001's allowed_paths outside the tests differs from what Red found, so the tests passed because the environment or the test changed (B-5). Implement the behaviour in the task's product files, and record Green again",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-311: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-311 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
     "human": {
       "exit": 1,
-      "out": []
+      "out": [
+        "change: CHG-311 (docs/changes/CHG-311)",
+        "gate: declared   step: declare",
+        "skill: /declare (.agents/skills/declare/SKILL.md)",
+        "requirement: open.issues (human) unit TASK-001",
+        "instruction: The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass",
+        "halt: blocked",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass Show them as buttons in the chat; a click runs the command.",
+        "choice: Return TASK-001 to Declare: deltafuse return docs/changes/CHG-311 --to declare --task TASK-001 --note \"<why>\"",
+        "choice: Return TASK-001 to Implement: deltafuse return docs/changes/CHG-311 --to implement --task TASK-001 --note \"<why>\"",
+        "choice: Return the Change to Decompose: deltafuse return docs/changes/CHG-311 --to decompose --note \"<why>\"",
+        "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-311 --to specify --note \"<why>\"",
+        "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-311 --to analyze --note \"<why>\"",
+        "choice: Cancel TASK-001: deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
+        "choice: Dismiss the issue: deltafuse decide docs/changes/CHG-311 --dismiss 15 --note \"<why>\"",
+        "choice: Close as rejected: deltafuse decide docs/changes/CHG-311 --close --status rejected --note \"<why>\"",
+        "choice: Stop and inspect"
+      ]
     },
     "json": {
       "exit": 1,
       "out": {
-        "blocked": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-311",
-            "gate": null,
-            "halt_kind": "blocked",
-            "intake_pending": null,
-            "kind": "blocked",
-            "path": "docs/changes/CHG-311",
-            "reason": "Task TASK-001 is blocked: it waits for the human (the Worker's reply that blocked it says why - for example a declared oracle it showed no code can pass). The human cancels it with `deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled`, or reopens it for Declare with `deltafuse decide docs/changes/CHG-311 --task TASK-001 --status reopened --note \"<why>\"`",
-            "skill": null,
-            "skill_path": null,
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": null,
-            "task": "TASK-001",
-            "task_path": "docs/changes/CHG-311/tasks/TASK-001.md"
-          }
-        ],
-        "envelope": null,
+        "change": "CHG-311",
+        "do": [],
+        "errors": [],
+        "gate": "declared",
         "halt": {
           "choices": [
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to declare --task TASK-001 --note \"<why>\"",
+              "id": "return-declare:TASK-001",
+              "label": "Return TASK-001 to Declare"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to implement --task TASK-001 --note \"<why>\"",
+              "id": "return-implement:TASK-001",
+              "label": "Return TASK-001 to Implement"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to decompose --note \"<why>\"",
+              "id": "return-decompose",
+              "label": "Return the Change to Decompose"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to specify --note \"<why>\"",
+              "id": "return-specify",
+              "label": "Return the Change to Specify"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-311 --to analyze --note \"<why>\"",
+              "id": "return-analyze",
+              "label": "Return the Change to Analyze"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-311 --task TASK-001 --status cancelled --note \"<why>\"",
+              "id": "cancel:TASK-001",
+              "label": "Cancel TASK-001"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-311 --dismiss 15 --note \"<why>\"",
+              "id": "dismiss:15",
+              "label": "Dismiss the issue"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-311 --close --status rejected --note \"<why>\"",
+              "id": "close-rejected",
+              "label": "Close as rejected"
+            },
             {
               "command": null,
               "id": "inspect",
               "label": "Stop and inspect"
             }
           ],
+          "human_check": "none",
           "kind": "blocked",
-          "prompt": "Work is blocked. Stop and inspect. Do not auto-accept Decisions or merge."
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass Show them as buttons in the chat; a click runs the command."
         },
-        "ready": [],
-        "schema_version": 1,
-        "selected": null,
-        "warnings": []
+        "instruction": "The Worker raised an issue on TASK-001 (Implement): the oracle cannot pass",
+        "path": "docs/changes/CHG-311",
+        "read": [],
+        "requirement": {
+          "id": "open.issues",
+          "owner": "human",
+          "unit": "TASK-001"
+        },
+        "schema_version": 2,
+        "skill": "declare",
+        "skill_path": ".agents/skills/declare/SKILL.md",
+        "step": "declare",
+        "waiting": [],
+        "warnings": [],
+        "write": []
       }
     }
   },
   "decision": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-305 (docs/changes/CHG-305)",
+        "gate intake: current",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  human   open.decisions (human): Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  missing intake.done (worker): When every material statement of the request is a claim, say so: Intake closes",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: ahead",
+        "  missing analyzed.routing (worker): Route every claim of request.md to the capability that owns it (routing.yaml, from the request and docs/spec/_capabilities.yaml)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  errors  analyzed.coverage (core): Gate analyzed: coverage cannot be derived: routing.yaml is missing: coverage is derived from routing and the slices, so write routing first (`deltafuse artifact write --kind routing`), then the slices, and run coverage last",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: ahead",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  human   specified.verdict (human): The specification of CHG-305 waits for the human's verdict: it is unchanged, yet its request expects a new behaviour - claims of kind expectation: CR-001 (Description for CR-001). The human accepts that the requirements do not change, or returns the Change to Specify to write them",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: ahead",
+        "  missing decomposed.tasks (worker): Decompose the slices into tasks, each one result with its tests",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  missing decomposed.done (worker): When every requirement of the accepted specification has a task, say so: Decompose closes",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: ahead",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-305: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-305 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
     "human": {
       "exit": 1,
-      "out": []
+      "out": [
+        "change: CHG-305 (docs/changes/CHG-305)",
+        "gate: intake   step: intake",
+        "skill: /intake (.agents/skills/intake/SKILL.md)",
+        "requirement: open.decisions (human)",
+        "instruction: Change 'CHG-305' waits for the human's answer to a Decision: Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status",
+        "halt: decision",
+        "prompt: A Decision is a Human Gate. Present these choices and wait. Do not pick. Change 'CHG-305' waits for the human's answer to a Decision: Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status Show them as buttons in the chat; a click runs the command.",
+        "choice: Accept DEC-0001: Pick a store: deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status accepted --note \"<the answer>\"",
+        "choice: Reject DEC-0001: Pick a store: deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status rejected --note \"<the answer>\"",
+        "choice: Stop and inspect"
+      ]
     },
     "json": {
       "exit": 1,
       "out": {
-        "blocked": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-305",
-            "gate": null,
-            "halt_kind": "decision",
-            "intake_pending": null,
-            "kind": "blocked",
-            "path": "docs/changes/CHG-305",
-            "reason": "Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status",
-            "skill": null,
-            "skill_path": null,
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": null,
-            "task": null,
-            "task_path": null
-          }
-        ],
-        "envelope": null,
+        "change": "CHG-305",
+        "do": [],
+        "errors": [],
+        "gate": "intake",
         "halt": {
           "choices": [
             {
-              "command": "deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status accepted",
+              "command": "deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status accepted --note \"<the answer>\"",
               "id": "accept:DEC-0001",
               "label": "Accept DEC-0001: Pick a store"
             },
             {
-              "command": "deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status rejected",
+              "command": "deltafuse decide docs/changes/CHG-305 --decision DEC-0001 --status rejected --note \"<the answer>\"",
               "id": "reject:DEC-0001",
               "label": "Reject DEC-0001: Pick a store"
             },
@@ -373,243 +585,307 @@
           ],
           "human_check": "none",
           "kind": "decision",
-          "prompt": "A Decision is a Human Gate. Present these choices and wait. Do not pick. Show them as buttons in the chat; a click runs the command."
+          "prompt": "A Decision is a Human Gate. Present these choices and wait. Do not pick. Change 'CHG-305' waits for the human's answer to a Decision: Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status Show them as buttons in the chat; a click runs the command."
         },
-        "ready": [],
-        "schema_version": 1,
-        "selected": null,
-        "warnings": []
+        "instruction": "Change 'CHG-305' waits for the human's answer to a Decision: Decision 'DEC-0001-test.md' for Change 'CHG-305' is in 'proposed' status",
+        "path": "docs/changes/CHG-305",
+        "read": [],
+        "requirement": {
+          "id": "open.decisions",
+          "owner": "human",
+          "unit": null
+        },
+        "schema_version": 2,
+        "skill": "intake",
+        "skill_path": ".agents/skills/intake/SKILL.md",
+        "step": "intake",
+        "waiting": [],
+        "warnings": [],
+        "write": []
       }
     }
   },
   "declared": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-308 (docs/changes/CHG-308)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 8)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: recorded (seq 11)",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  ok      specified.verdict (human)",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: recorded (seq 14)",
+        "  ok      decomposed.tasks (worker)",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  ok      decomposed.done (worker)",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: current",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  missing implemented.green (worker) [TASK-001]: Implement TASK-001: change the product until the tests Red froze pass, and record Green",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-308: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-308 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
     "human": {
       "exit": 0,
       "out": [
-        "# declare  CHG-308  TASK-001",
-        "",
-        "You are the Worker (human). Fill the same Change files an LLM Worker would. This is not a second process.",
-        "Do not auto-accept Decisions or merge.",
-        "",
-        "skill: /declare",
-        "gate: declaring",
-        "change: CHG-308",
-        "path: docs/changes/CHG-308",
-        "task: TASK-001",
-        "task_path: docs/changes/CHG-308/tasks/TASK-001.md",
-        "skill_path: .agents/skills/declare/SKILL.md",
-        "reason: Every task is declared; close the declaring gate with advance --gate declaring",
-        "",
-        "## Read",
-        "- docs/changes/*/tasks/*",
-        "- docs/spec/**",
-        "- tests/**",
-        "",
-        "## Write",
-        "- tests/**",
-        "- docs/changes/*/evidence/red/**",
-        "- docs/changes/*/coverage.yaml",
-        "- docs/changes/*/change.yaml",
-        "",
-        "## Record proof (kernel, do not hand-write YAML)",
-        "- Red oracle against unchanged production code: `deltafuse evidence docs/changes/CHG-308 --phase red --task TASK-001 --changed-path <rel> -- <command>`",
-        "",
-        "## Close the gate",
-        "Once `deltafuse next` names no other task of this Change: `deltafuse advance docs/changes/CHG-308 --gate declaring`",
-        "",
-        "Then: `deltafuse next`"
+        "change: CHG-308 (docs/changes/CHG-308)",
+        "gate: declared   step: declare",
+        "skill: /declare (.agents/skills/declare/SKILL.md)",
+        "instruction: Every requirement of the gate 'declared' holds: `deltafuse done docs/changes/CHG-308` records it",
+        "read: docs/changes/*/tasks/*",
+        "read: docs/spec/**",
+        "read: tests/**",
+        "write: docs/changes/CHG-308/evidence/red/**",
+        "write: docs/changes/CHG-308/evidence/suite/**",
+        "write: docs/changes/CHG-308/coverage.yaml",
+        "write: docs/changes/CHG-308/change.yaml",
+        "write: tests/**",
+        "write: src/core.py",
+        "do: deltafuse done docs/changes/CHG-308"
       ]
     },
     "json": {
       "exit": 0,
       "out": {
-        "blocked": [],
-        "envelope": {
-          "change": "CHG-308",
-          "read": [
-            "docs/changes/*/tasks/*",
-            "docs/spec/**",
-            "tests/**"
-          ],
-          "step": "declare",
-          "task": "TASK-001",
-          "write": [
-            "docs/changes/CHG-308/evidence/red/**",
-            "docs/changes/CHG-308/coverage.yaml",
-            "docs/changes/CHG-308/change.yaml",
-            "tests/**",
-            "src/core.py"
-          ]
-        },
-        "halt": null,
-        "ready": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-308",
-            "gate": "declaring",
-            "halt_kind": null,
-            "intake_pending": null,
-            "kind": "ready",
-            "path": "docs/changes/CHG-308",
-            "reason": "Every task is declared; close the declaring gate with advance --gate declaring",
-            "skill": "declare",
-            "skill_path": ".agents/skills/declare/SKILL.md",
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": "declare",
-            "task": "TASK-001",
-            "task_path": "docs/changes/CHG-308/tasks/TASK-001.md"
-          }
+        "change": "CHG-308",
+        "do": [
+          "deltafuse done docs/changes/CHG-308"
         ],
-        "schema_version": 1,
-        "selected": {
-          "allowed_read": [],
-          "allowed_write": [],
-          "analyze_pass": null,
-          "capability": null,
-          "change_id": "CHG-308",
-          "gate": "declaring",
-          "halt_kind": null,
-          "intake_pending": null,
-          "kind": "ready",
-          "path": "docs/changes/CHG-308",
-          "reason": "Every task is declared; close the declaring gate with advance --gate declaring",
-          "skill": "declare",
-          "skill_path": ".agents/skills/declare/SKILL.md",
-          "slice_id": null,
-          "spec_refs": [],
-          "specify_pass": null,
-          "step": "declare",
-          "task": "TASK-001",
-          "task_path": "docs/changes/CHG-308/tasks/TASK-001.md"
-        },
-        "warnings": []
+        "errors": [],
+        "gate": "declared",
+        "halt": null,
+        "instruction": "Every requirement of the gate 'declared' holds: `deltafuse done docs/changes/CHG-308` records it",
+        "path": "docs/changes/CHG-308",
+        "read": [
+          "docs/changes/*/tasks/*",
+          "docs/spec/**",
+          "tests/**"
+        ],
+        "requirement": null,
+        "schema_version": 2,
+        "skill": "declare",
+        "skill_path": ".agents/skills/declare/SKILL.md",
+        "step": "declare",
+        "waiting": [],
+        "warnings": [],
+        "write": [
+          "docs/changes/CHG-308/evidence/red/**",
+          "docs/changes/CHG-308/evidence/suite/**",
+          "docs/changes/CHG-308/coverage.yaml",
+          "docs/changes/CHG-308/change.yaml",
+          "tests/**",
+          "src/core.py"
+        ]
       }
     }
   },
   "decomposed": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-307 (docs/changes/CHG-307)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 8)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: recorded (seq 11)",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  ok      specified.verdict (human)",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: recorded (seq 14)",
+        "  ok      decomposed.tasks (worker)",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  ok      decomposed.done (worker)",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: current",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  missing declared.red (worker) [TASK-001]: Declare TASK-001 (Implement TASK-001): write the test that shows the missing behaviour and record Red against the unchanged product",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  missing implemented.green (worker) [TASK-001]: Implement TASK-001: change the product until the tests Red froze pass, and record Green",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-307: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-307 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
     "human": {
       "exit": 0,
       "out": [
-        "# declare  CHG-307  TASK-001",
-        "",
-        "You are the Worker (human). Fill the same Change files an LLM Worker would. This is not a second process.",
-        "Do not auto-accept Decisions or merge.",
-        "",
-        "skill: /declare",
-        "gate: declaring",
-        "change: CHG-307",
-        "path: docs/changes/CHG-307",
-        "task: TASK-001",
-        "task_path: docs/changes/CHG-307/tasks/TASK-001.md",
-        "skill_path: .agents/skills/declare/SKILL.md",
-        "reason: Task TASK-001 status 'pending'",
-        "",
-        "## Read",
-        "- docs/changes/*/tasks/*",
-        "- docs/spec/**",
-        "- tests/**",
-        "",
-        "## Write",
-        "- tests/**",
-        "- docs/changes/*/evidence/red/**",
-        "- docs/changes/*/coverage.yaml",
-        "- docs/changes/*/change.yaml",
-        "",
-        "## Record proof (kernel, do not hand-write YAML)",
-        "- Red oracle against unchanged production code: `deltafuse evidence docs/changes/CHG-307 --phase red --task TASK-001 --changed-path <rel> -- <command>`",
-        "",
-        "## Close the gate",
-        "Once `deltafuse next` names no other task of this Change: `deltafuse advance docs/changes/CHG-307 --gate declaring`",
-        "",
-        "Then: `deltafuse next`"
+        "change: CHG-307 (docs/changes/CHG-307)",
+        "gate: declared   step: declare",
+        "skill: /declare (.agents/skills/declare/SKILL.md)",
+        "requirement: declared.red (worker) unit TASK-001",
+        "instruction: Declare TASK-001 (Implement TASK-001): write the test that shows the missing behaviour and record Red against the unchanged product",
+        "read: docs/changes/*/tasks/*",
+        "read: docs/spec/**",
+        "read: tests/**",
+        "write: docs/changes/CHG-307/evidence/red/**",
+        "write: docs/changes/CHG-307/evidence/suite/**",
+        "write: docs/changes/CHG-307/coverage.yaml",
+        "write: docs/changes/CHG-307/change.yaml",
+        "write: tests/**",
+        "write: src/core.py",
+        "do: deltafuse evidence docs/changes/CHG-307 --phase red --task TASK-001",
+        "do: deltafuse done docs/changes/CHG-307"
       ]
     },
     "json": {
       "exit": 0,
       "out": {
-        "blocked": [],
-        "envelope": {
-          "change": "CHG-307",
-          "read": [
-            "docs/changes/*/tasks/*",
-            "docs/spec/**",
-            "tests/**"
-          ],
-          "step": "declare",
-          "task": "TASK-001",
-          "write": [
-            "docs/changes/CHG-307/evidence/red/**",
-            "docs/changes/CHG-307/coverage.yaml",
-            "docs/changes/CHG-307/change.yaml",
-            "tests/**",
-            "src/core.py"
-          ]
-        },
-        "halt": null,
-        "ready": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-307",
-            "gate": "declaring",
-            "halt_kind": null,
-            "intake_pending": null,
-            "kind": "ready",
-            "path": "docs/changes/CHG-307",
-            "reason": "Task TASK-001 status 'pending'",
-            "skill": "declare",
-            "skill_path": ".agents/skills/declare/SKILL.md",
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": "declare",
-            "task": "TASK-001",
-            "task_path": "docs/changes/CHG-307/tasks/TASK-001.md"
-          }
+        "change": "CHG-307",
+        "do": [
+          "deltafuse evidence docs/changes/CHG-307 --phase red --task TASK-001",
+          "deltafuse done docs/changes/CHG-307"
         ],
-        "schema_version": 1,
-        "selected": {
-          "allowed_read": [],
-          "allowed_write": [],
-          "analyze_pass": null,
-          "capability": null,
-          "change_id": "CHG-307",
-          "gate": "declaring",
-          "halt_kind": null,
-          "intake_pending": null,
-          "kind": "ready",
-          "path": "docs/changes/CHG-307",
-          "reason": "Task TASK-001 status 'pending'",
-          "skill": "declare",
-          "skill_path": ".agents/skills/declare/SKILL.md",
-          "slice_id": null,
-          "spec_refs": [],
-          "specify_pass": null,
-          "step": "declare",
-          "task": "TASK-001",
-          "task_path": "docs/changes/CHG-307/tasks/TASK-001.md"
+        "errors": [],
+        "gate": "declared",
+        "halt": null,
+        "instruction": "Declare TASK-001 (Implement TASK-001): write the test that shows the missing behaviour and record Red against the unchanged product",
+        "path": "docs/changes/CHG-307",
+        "read": [
+          "docs/changes/*/tasks/*",
+          "docs/spec/**",
+          "tests/**"
+        ],
+        "requirement": {
+          "id": "declared.red",
+          "owner": "worker",
+          "unit": "TASK-001"
         },
-        "warnings": []
+        "schema_version": 2,
+        "skill": "declare",
+        "skill_path": ".agents/skills/declare/SKILL.md",
+        "step": "declare",
+        "waiting": [],
+        "warnings": [],
+        "write": [
+          "docs/changes/CHG-307/evidence/red/**",
+          "docs/changes/CHG-307/evidence/suite/**",
+          "docs/changes/CHG-307/coverage.yaml",
+          "docs/changes/CHG-307/change.yaml",
+          "tests/**",
+          "src/core.py"
+        ]
       }
     }
   },
   "empty": {
     "human": {
       "exit": 0,
-      "out": []
+      "out": [
+        "halt: done",
+        "prompt: No Worker step is ready and no new intake file is waiting. Do not start a Change unless the human already stated one in this chat. Merge/push is a Human Gate. Do not git push.",
+        "choice: Stop"
+      ]
     },
     "json": {
       "exit": 0,
       "out": {
-        "blocked": [],
-        "envelope": null,
+        "change": null,
+        "do": [],
+        "errors": [],
+        "gate": null,
         "halt": {
           "choices": [
             {
@@ -619,407 +895,149 @@
             }
           ],
           "kind": "done",
-          "prompt": "No ready work and no new intake file is waiting. Do not start a Change unless the human already stated one in this chat. Merge/push is a Human Gate. Do not git push."
+          "prompt": "No Worker step is ready and no new intake file is waiting. Do not start a Change unless the human already stated one in this chat. Merge/push is a Human Gate. Do not git push."
         },
-        "ready": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": null,
-            "gate": "intake",
-            "halt_kind": null,
-            "intake_pending": false,
-            "kind": "ready",
-            "path": null,
-            "reason": "No active Change; start /intake",
-            "skill": "intake",
-            "skill_path": ".agents/skills/intake/SKILL.md",
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": "intake",
-            "task": null,
-            "task_path": null
-          }
-        ],
-        "schema_version": 1,
-        "selected": null,
-        "warnings": []
+        "instruction": "",
+        "intake_pending": false,
+        "path": null,
+        "read": [],
+        "requirement": null,
+        "schema_version": 2,
+        "skill": null,
+        "skill_path": null,
+        "step": null,
+        "waiting": [],
+        "warnings": [],
+        "write": []
       }
     }
   },
   "gap-without-route": {
-    "human": {
-      "exit": 1,
-      "out": []
-    },
-    "json": {
-      "exit": 1,
-      "out": {
-        "blocked": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-313",
-            "gate": null,
-            "halt_kind": "blocked",
-            "intake_pending": null,
-            "kind": "blocked",
-            "path": "docs/changes/CHG-313",
-            "reason": "Change CHG-313: Verify recorded the gap 'test-gap' in verification.md, so it does not converge and is not repaired silently. The Core has no route back for this gap yet; the human settles it",
-            "skill": null,
-            "skill_path": null,
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": null,
-            "task": null,
-            "task_path": null
-          }
-        ],
-        "envelope": null,
-        "halt": {
-          "choices": [
-            {
-              "command": null,
-              "id": "inspect",
-              "label": "Stop and inspect"
-            }
-          ],
-          "kind": "blocked",
-          "prompt": "Work is blocked. Stop and inspect. Do not auto-accept Decisions or merge."
-        },
-        "ready": [],
-        "schema_version": 1,
-        "selected": null,
-        "warnings": []
-      }
-    }
-  },
-  "implemented": {
-    "human": {
+    "explain": {
       "exit": 0,
       "out": [
-        "# verify  CHG-309",
-        "",
-        "You are the Worker (human). Fill the same Change files an LLM Worker would. This is not a second process.",
-        "Do not auto-accept Decisions or merge.",
-        "",
-        "skill: /verify",
-        "gate: converged",
-        "change: CHG-309",
-        "path: docs/changes/CHG-309",
-        "task: -",
-        "task_path: -",
-        "skill_path: .agents/skills/verify/SKILL.md",
-        "reason: All tasks are terminal; Verify the Change",
-        "",
-        "## Read",
-        "- docs/changes/**",
-        "- docs/spec/**",
-        "- tests/**",
-        "",
-        "## Write",
-        "- docs/changes/*/verification.md",
-        "- docs/changes/*/evidence/verification/**",
-        "- docs/changes/*/coverage.yaml",
-        "- docs/changes/*/change.yaml",
-        "- docs/changes/*/tasks/*",
-        "",
-        "## Close the gate",
-        "`deltafuse advance docs/changes/CHG-309 --gate converged`",
-        "",
-        "Then: `deltafuse next`"
+        "change: CHG-313 (docs/changes/CHG-313)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  human   open.issues (human): The Worker raised an issue on Verify: test-gap: a claim has no test",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 8)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: recorded (seq 11)",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  ok      specified.verdict (human)",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: recorded (seq 14)",
+        "  ok      decomposed.tasks (worker)",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  ok      decomposed.done (worker)",
+        "  ok      decomposed.plan (human)",
+        "  ok      decomposed.baseline (core)",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: recorded (seq 15)",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: recorded (seq 16)",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  ok      implemented.suite (core)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: current",
+        "  missing converged.done (worker): Verify CHG-313: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-313 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  ok      converged.suite (core)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
+    "human": {
+      "exit": 1,
+      "out": [
+        "change: CHG-313 (docs/changes/CHG-313)",
+        "gate: converged   step: verify",
+        "skill: /verify (.agents/skills/verify/SKILL.md)",
+        "requirement: open.issues (human)",
+        "instruction: The Worker raised an issue on Verify: test-gap: a claim has no test",
+        "halt: blocked",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: test-gap: a claim has no test Show them as buttons in the chat; a click runs the command.",
+        "choice: Return the Change to Decompose: deltafuse return docs/changes/CHG-313 --to decompose --note \"<why>\"",
+        "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-313 --to specify --note \"<why>\"",
+        "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-313 --to analyze --note \"<why>\"",
+        "choice: Dismiss the issue: deltafuse decide docs/changes/CHG-313 --dismiss 17 --note \"<why>\"",
+        "choice: Close as rejected: deltafuse decide docs/changes/CHG-313 --close --status rejected --note \"<why>\"",
+        "choice: Stop and inspect"
       ]
     },
     "json": {
-      "exit": 0,
-      "out": {
-        "blocked": [],
-        "envelope": {
-          "change": "CHG-309",
-          "read": [
-            "docs/changes/**",
-            "docs/spec/**",
-            "tests/**"
-          ],
-          "step": "verify",
-          "task": null,
-          "write": [
-            "docs/changes/CHG-309/verification.md",
-            "docs/changes/CHG-309/evidence/verification/**",
-            "docs/changes/CHG-309/coverage.yaml",
-            "docs/changes/CHG-309/change.yaml",
-            "docs/changes/CHG-309/tasks/*"
-          ]
-        },
-        "halt": null,
-        "ready": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-309",
-            "gate": "converged",
-            "halt_kind": null,
-            "intake_pending": null,
-            "kind": "ready",
-            "path": "docs/changes/CHG-309",
-            "reason": "All tasks are terminal; Verify the Change",
-            "skill": "verify",
-            "skill_path": ".agents/skills/verify/SKILL.md",
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": "verify",
-            "task": null,
-            "task_path": null
-          }
-        ],
-        "schema_version": 1,
-        "selected": {
-          "allowed_read": [],
-          "allowed_write": [],
-          "analyze_pass": null,
-          "capability": null,
-          "change_id": "CHG-309",
-          "gate": "converged",
-          "halt_kind": null,
-          "intake_pending": null,
-          "kind": "ready",
-          "path": "docs/changes/CHG-309",
-          "reason": "All tasks are terminal; Verify the Change",
-          "skill": "verify",
-          "skill_path": ".agents/skills/verify/SKILL.md",
-          "slice_id": null,
-          "spec_refs": [],
-          "specify_pass": null,
-          "step": "verify",
-          "task": null,
-          "task_path": null
-        },
-        "warnings": []
-      }
-    }
-  },
-  "intake-done": {
-    "human": {
-      "exit": 0,
-      "out": [
-        "# analyze  CHG-301",
-        "",
-        "You are the Worker (human). Fill the same Change files an LLM Worker would. This is not a second process.",
-        "Do not auto-accept Decisions or merge.",
-        "",
-        "skill: /analyze",
-        "gate: analyzed",
-        "change: CHG-301",
-        "path: docs/changes/CHG-301",
-        "task: -",
-        "task_path: -",
-        "skill_path: .agents/skills/analyze/SKILL.md",
-        "analyze_pass: routing",
-        "reason: Write routing.yaml from request.md and the capability catalog",
-        "",
-        "## Read",
-        "- docs/changes/*/request.md",
-        "- docs/changes/*/change.yaml",
-        "- docs/spec/_capabilities.yaml",
-        "- .deltafuse/**",
-        "",
-        "## Write",
-        "- docs/changes/*/routing.yaml",
-        "- docs/changes/*/change.yaml",
-        "",
-        "## Close the gate",
-        "Do not run `advance --gate analyzed` yet. Write only this pass, then `deltafuse next`.",
-        "",
-        "Then: `deltafuse next`"
-      ]
-    },
-    "json": {
-      "exit": 0,
-      "out": {
-        "blocked": [],
-        "envelope": {
-          "change": "CHG-301",
-          "read": [
-            "docs/changes/*/request.md",
-            "docs/changes/*/change.yaml",
-            "docs/spec/_capabilities.yaml",
-            ".deltafuse/**"
-          ],
-          "step": "analyze",
-          "task": null,
-          "write": [
-            "docs/changes/CHG-301/routing.yaml",
-            "docs/changes/CHG-301/change.yaml"
-          ]
-        },
-        "halt": null,
-        "ready": [
-          {
-            "allowed_read": [
-              "docs/changes/*/request.md",
-              "docs/changes/*/change.yaml",
-              "docs/spec/_capabilities.yaml",
-              ".deltafuse/**"
-            ],
-            "allowed_write": [
-              "docs/changes/*/routing.yaml",
-              "docs/changes/*/change.yaml"
-            ],
-            "analyze_pass": "routing",
-            "capability": null,
-            "change_id": "CHG-301",
-            "gate": "analyzed",
-            "halt_kind": null,
-            "intake_pending": null,
-            "kind": "ready",
-            "path": "docs/changes/CHG-301",
-            "reason": "Write routing.yaml from request.md and the capability catalog",
-            "skill": "analyze",
-            "skill_path": ".agents/skills/analyze/SKILL.md",
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": "analyze",
-            "task": null,
-            "task_path": null
-          }
-        ],
-        "schema_version": 1,
-        "selected": {
-          "allowed_read": [
-            "docs/changes/*/request.md",
-            "docs/changes/*/change.yaml",
-            "docs/spec/_capabilities.yaml",
-            ".deltafuse/**"
-          ],
-          "allowed_write": [
-            "docs/changes/*/routing.yaml",
-            "docs/changes/*/change.yaml"
-          ],
-          "analyze_pass": "routing",
-          "capability": null,
-          "change_id": "CHG-301",
-          "gate": "analyzed",
-          "halt_kind": null,
-          "intake_pending": null,
-          "kind": "ready",
-          "path": "docs/changes/CHG-301",
-          "reason": "Write routing.yaml from request.md and the capability catalog",
-          "skill": "analyze",
-          "skill_path": ".agents/skills/analyze/SKILL.md",
-          "slice_id": null,
-          "spec_refs": [],
-          "specify_pass": null,
-          "step": "analyze",
-          "task": null,
-          "task_path": null
-        },
-        "warnings": []
-      }
-    }
-  },
-  "spec-gap": {
-    "human": {
-      "exit": 1,
-      "out": []
-    },
-    "json": {
       "exit": 1,
       "out": {
-        "blocked": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-312",
-            "gate": null,
-            "halt_kind": "blocked",
-            "intake_pending": null,
-            "kind": "blocked",
-            "path": "docs/changes/CHG-312",
-            "reason": "Change CHG-312: Verify recorded the gap 'spec-gap' in verification.md, so it does not converge and is not repaired silently. The human reopens it for Analyze with `deltafuse decide docs/changes/CHG-312 --gap spec-gap --status reopened --note \"<what the gap names>\"`",
-            "skill": null,
-            "skill_path": null,
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": null,
-            "task": null,
-            "task_path": null
-          }
-        ],
-        "envelope": null,
+        "change": "CHG-313",
+        "do": [],
+        "errors": [],
+        "gate": "converged",
         "halt": {
           "choices": [
             {
-              "command": null,
-              "id": "inspect",
-              "label": "Stop and inspect"
-            }
-          ],
-          "kind": "blocked",
-          "prompt": "Work is blocked. Stop and inspect. Do not auto-accept Decisions or merge."
-        },
-        "ready": [],
-        "schema_version": 1,
-        "selected": null,
-        "warnings": []
-      }
-    }
-  },
-  "spec-proposed": {
-    "human": {
-      "exit": 1,
-      "out": []
-    },
-    "json": {
-      "exit": 1,
-      "out": {
-        "blocked": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-304",
-            "gate": null,
-            "halt_kind": "spec",
-            "intake_pending": null,
-            "kind": "blocked",
-            "path": "docs/changes/CHG-304",
-            "reason": "Human specification gate (status specification-proposed)",
-            "skill": null,
-            "skill_path": null,
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": null,
-            "task": null,
-            "task_path": null
-          }
-        ],
-        "envelope": null,
-        "halt": {
-          "choices": [
-            {
-              "command": "deltafuse decide docs/changes/CHG-304 --spec --status accepted",
-              "id": "accept-spec:CHG-304",
-              "label": "Accept specification for CHG-304"
+              "command": "deltafuse return docs/changes/CHG-313 --to decompose --note \"<why>\"",
+              "id": "return-decompose",
+              "label": "Return the Change to Decompose"
             },
             {
-              "command": "deltafuse decide docs/changes/CHG-304 --spec --status rejected",
-              "id": "reject-spec:CHG-304",
-              "label": "Reject specification for CHG-304"
+              "command": "deltafuse return docs/changes/CHG-313 --to specify --note \"<why>\"",
+              "id": "return-specify",
+              "label": "Return the Change to Specify"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-313 --to analyze --note \"<why>\"",
+              "id": "return-analyze",
+              "label": "Return the Change to Analyze"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-313 --dismiss 17 --note \"<why>\"",
+              "id": "dismiss:17",
+              "label": "Dismiss the issue"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-313 --close --status rejected --note \"<why>\"",
+              "id": "close-rejected",
+              "label": "Close as rejected"
             },
             {
               "command": null,
@@ -1028,146 +1046,884 @@
             }
           ],
           "human_check": "none",
-          "kind": "spec",
-          "prompt": "Specification accept is a Human Gate. Present these choices and wait. Do not pick. Show them as buttons in the chat; a click runs the command."
+          "kind": "blocked",
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: test-gap: a claim has no test Show them as buttons in the chat; a click runs the command."
         },
-        "ready": [],
-        "schema_version": 1,
-        "selected": null,
-        "warnings": []
+        "instruction": "The Worker raised an issue on Verify: test-gap: a claim has no test",
+        "path": "docs/changes/CHG-313",
+        "read": [],
+        "requirement": {
+          "id": "open.issues",
+          "owner": "human",
+          "unit": null
+        },
+        "schema_version": 2,
+        "skill": "verify",
+        "skill_path": ".agents/skills/verify/SKILL.md",
+        "step": "verify",
+        "waiting": [],
+        "warnings": [],
+        "write": []
       }
     }
   },
-  "specified": {
+  "implemented": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-309 (docs/changes/CHG-309)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 8)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: recorded (seq 11)",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  ok      specified.verdict (human)",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: recorded (seq 14)",
+        "  ok      decomposed.tasks (worker)",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  ok      decomposed.done (worker)",
+        "  ok      decomposed.plan (human)",
+        "  ok      decomposed.baseline (core)",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: recorded (seq 15)",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: recorded (seq 16)",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  ok      implemented.suite (core)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: current",
+        "  missing converged.done (worker): Verify CHG-309: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-309 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  ok      converged.suite (core)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
     "human": {
       "exit": 0,
       "out": [
-        "# decompose  CHG-306",
-        "",
-        "You are the Worker (human). Fill the same Change files an LLM Worker would. This is not a second process.",
-        "Do not auto-accept Decisions or merge.",
-        "",
-        "skill: /decompose",
-        "gate: decomposed",
-        "change: CHG-306",
-        "path: docs/changes/CHG-306",
-        "task: -",
-        "task_path: -",
-        "skill_path: .agents/skills/decompose/SKILL.md",
-        "reason: Change is specified; next is Decompose",
-        "",
-        "## Read",
-        "- docs/changes/*/slices/**",
-        "- docs/changes/*/spec-delta.md",
-        "- docs/spec/**",
-        "",
-        "## Write",
-        "- docs/changes/*/tasks/**",
-        "- docs/changes/*/coverage.yaml",
-        "- docs/changes/*/change.yaml",
-        "",
-        "## Close the gate",
-        "`deltafuse advance docs/changes/CHG-306 --gate decomposed`",
-        "",
-        "Then: `deltafuse next`"
+        "change: CHG-309 (docs/changes/CHG-309)",
+        "gate: converged   step: verify",
+        "skill: /verify (.agents/skills/verify/SKILL.md)",
+        "requirement: converged.done (worker)",
+        "instruction: Verify CHG-309: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-309 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "read: docs/changes/*/*.md",
+        "read: docs/changes/*/*.yaml",
+        "read: docs/changes/*/slices/**",
+        "read: docs/changes/*/tasks/**",
+        "read: docs/changes/*/evidence/**",
+        "read: docs/changes/*/reopened/**",
+        "read: docs/spec/**",
+        "read: tests/**",
+        "write: docs/changes/CHG-309/evidence/verification/**",
+        "write: docs/changes/CHG-309/evidence/suite/**",
+        "write: docs/changes/CHG-309/coverage.yaml",
+        "write: docs/changes/CHG-309/change.yaml",
+        "write: docs/changes/CHG-309/tasks/*",
+        "do: deltafuse done docs/changes/CHG-309"
       ]
     },
     "json": {
       "exit": 0,
       "out": {
-        "blocked": [],
-        "envelope": {
-          "change": "CHG-306",
-          "read": [
-            "docs/changes/*/slices/**",
-            "docs/changes/*/spec-delta.md",
-            "docs/spec/**"
-          ],
-          "step": "decompose",
-          "task": null,
-          "write": [
-            "docs/changes/CHG-306/tasks/**",
-            "docs/changes/CHG-306/coverage.yaml",
-            "docs/changes/CHG-306/change.yaml"
-          ]
-        },
-        "halt": null,
-        "ready": [
-          {
-            "allowed_read": [],
-            "allowed_write": [],
-            "analyze_pass": null,
-            "capability": null,
-            "change_id": "CHG-306",
-            "gate": "decomposed",
-            "halt_kind": null,
-            "intake_pending": null,
-            "kind": "ready",
-            "path": "docs/changes/CHG-306",
-            "reason": "Change is specified; next is Decompose",
-            "skill": "decompose",
-            "skill_path": ".agents/skills/decompose/SKILL.md",
-            "slice_id": null,
-            "spec_refs": [],
-            "specify_pass": null,
-            "step": "decompose",
-            "task": null,
-            "task_path": null
-          }
+        "change": "CHG-309",
+        "do": [
+          "deltafuse done docs/changes/CHG-309"
         ],
-        "schema_version": 1,
-        "selected": {
-          "allowed_read": [],
-          "allowed_write": [],
-          "analyze_pass": null,
-          "capability": null,
-          "change_id": "CHG-306",
-          "gate": "decomposed",
-          "halt_kind": null,
-          "intake_pending": null,
-          "kind": "ready",
-          "path": "docs/changes/CHG-306",
-          "reason": "Change is specified; next is Decompose",
-          "skill": "decompose",
-          "skill_path": ".agents/skills/decompose/SKILL.md",
-          "slice_id": null,
-          "spec_refs": [],
-          "specify_pass": null,
-          "step": "decompose",
-          "task": null,
-          "task_path": null
+        "errors": [],
+        "gate": "converged",
+        "halt": null,
+        "instruction": "Verify CHG-309: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-309 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "path": "docs/changes/CHG-309",
+        "read": [
+          "docs/changes/*/*.md",
+          "docs/changes/*/*.yaml",
+          "docs/changes/*/slices/**",
+          "docs/changes/*/tasks/**",
+          "docs/changes/*/evidence/**",
+          "docs/changes/*/reopened/**",
+          "docs/spec/**",
+          "tests/**"
+        ],
+        "requirement": {
+          "id": "converged.done",
+          "owner": "worker",
+          "unit": null
         },
-        "warnings": []
+        "schema_version": 2,
+        "skill": "verify",
+        "skill_path": ".agents/skills/verify/SKILL.md",
+        "step": "verify",
+        "waiting": [],
+        "warnings": [],
+        "write": [
+          "docs/changes/CHG-309/evidence/verification/**",
+          "docs/changes/CHG-309/evidence/suite/**",
+          "docs/changes/CHG-309/coverage.yaml",
+          "docs/changes/CHG-309/change.yaml",
+          "docs/changes/CHG-309/tasks/*"
+        ]
       }
     }
   },
-  "verified": {
+  "intake-done": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-301 (docs/changes/CHG-301)",
+        "gate intake: current",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  missing intake.done (worker): When every material statement of the request is a claim, say so: Intake closes",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: ahead",
+        "  missing analyzed.routing (worker): Route every claim of request.md to the capability that owns it (routing.yaml, from the request and docs/spec/_capabilities.yaml)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  errors  analyzed.coverage (core): Gate analyzed: coverage cannot be derived: routing.yaml is missing: coverage is derived from routing and the slices, so write routing first (`deltafuse artifact write --kind routing`), then the slices, and run coverage last",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: ahead",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  human   specified.verdict (human): The specification of CHG-301 waits for the human's verdict: it is unchanged, yet its request expects a new behaviour - claims of kind expectation: CR-001 (Description for CR-001). The human accepts that the requirements do not change, or returns the Change to Specify to write them",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: ahead",
+        "  missing decomposed.tasks (worker): Decompose the slices into tasks, each one result with its tests",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  missing decomposed.done (worker): When every requirement of the accepted specification has a task, say so: Decompose closes",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: ahead",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-301: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-301 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
+    "human": {
+      "exit": 0,
+      "out": [
+        "change: CHG-301 (docs/changes/CHG-301)",
+        "gate: intake   step: intake",
+        "skill: /intake (.agents/skills/intake/SKILL.md)",
+        "requirement: intake.done (worker)",
+        "instruction: When every material statement of the request is a claim, say so: Intake closes",
+        "read: docs/intake/**",
+        "read: docs/changes/*/*.md",
+        "read: docs/changes/*/*.yaml",
+        "read: docs/changes/*/slices/**",
+        "read: docs/changes/*/tasks/**",
+        "read: docs/changes/*/evidence/**",
+        "read: docs/changes/*/reopened/**",
+        "write: docs/changes/CHG-301/request.md",
+        "write: docs/changes/CHG-301/change.yaml",
+        "do: deltafuse done docs/changes/CHG-301"
+      ]
+    },
+    "json": {
+      "exit": 0,
+      "out": {
+        "change": "CHG-301",
+        "do": [
+          "deltafuse done docs/changes/CHG-301"
+        ],
+        "errors": [],
+        "gate": "intake",
+        "halt": null,
+        "instruction": "When every material statement of the request is a claim, say so: Intake closes",
+        "path": "docs/changes/CHG-301",
+        "read": [
+          "docs/intake/**",
+          "docs/changes/*/*.md",
+          "docs/changes/*/*.yaml",
+          "docs/changes/*/slices/**",
+          "docs/changes/*/tasks/**",
+          "docs/changes/*/evidence/**",
+          "docs/changes/*/reopened/**"
+        ],
+        "requirement": {
+          "id": "intake.done",
+          "owner": "worker",
+          "unit": null
+        },
+        "schema_version": 2,
+        "skill": "intake",
+        "skill_path": ".agents/skills/intake/SKILL.md",
+        "step": "intake",
+        "waiting": [],
+        "warnings": [],
+        "write": [
+          "docs/changes/CHG-301/request.md",
+          "docs/changes/CHG-301/change.yaml"
+        ]
+      }
+    }
+  },
+  "spec-gap": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-312 (docs/changes/CHG-312)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  human   open.issues (human): The Worker raised an issue on Verify: spec-gap: the catalogue row is missing",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 8)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: recorded (seq 11)",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  ok      specified.verdict (human)",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: recorded (seq 14)",
+        "  ok      decomposed.tasks (worker)",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  ok      decomposed.done (worker)",
+        "  ok      decomposed.plan (human)",
+        "  ok      decomposed.baseline (core)",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: recorded (seq 15)",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: recorded (seq 16)",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  ok      implemented.suite (core)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: current",
+        "  missing converged.done (worker): Verify CHG-312: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-312 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  ok      converged.suite (core)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
     "human": {
       "exit": 1,
-      "out": []
+      "out": [
+        "change: CHG-312 (docs/changes/CHG-312)",
+        "gate: converged   step: verify",
+        "skill: /verify (.agents/skills/verify/SKILL.md)",
+        "requirement: open.issues (human)",
+        "instruction: The Worker raised an issue on Verify: spec-gap: the catalogue row is missing",
+        "halt: blocked",
+        "prompt: Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: spec-gap: the catalogue row is missing Show them as buttons in the chat; a click runs the command.",
+        "choice: Return the Change to Decompose: deltafuse return docs/changes/CHG-312 --to decompose --note \"<why>\"",
+        "choice: Return the Change to Specify: deltafuse return docs/changes/CHG-312 --to specify --note \"<why>\"",
+        "choice: Return the Change to Analyze: deltafuse return docs/changes/CHG-312 --to analyze --note \"<why>\"",
+        "choice: Dismiss the issue: deltafuse decide docs/changes/CHG-312 --dismiss 17 --note \"<why>\"",
+        "choice: Close as rejected: deltafuse decide docs/changes/CHG-312 --close --status rejected --note \"<why>\"",
+        "choice: Stop and inspect"
+      ]
     },
     "json": {
       "exit": 1,
       "out": {
-        "blocked": [],
-        "envelope": null,
+        "change": "CHG-312",
+        "do": [],
+        "errors": [],
+        "gate": "converged",
         "halt": {
           "choices": [
             {
+              "command": "deltafuse return docs/changes/CHG-312 --to decompose --note \"<why>\"",
+              "id": "return-decompose",
+              "label": "Return the Change to Decompose"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-312 --to specify --note \"<why>\"",
+              "id": "return-specify",
+              "label": "Return the Change to Specify"
+            },
+            {
+              "command": "deltafuse return docs/changes/CHG-312 --to analyze --note \"<why>\"",
+              "id": "return-analyze",
+              "label": "Return the Change to Analyze"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-312 --dismiss 17 --note \"<why>\"",
+              "id": "dismiss:17",
+              "label": "Dismiss the issue"
+            },
+            {
+              "command": "deltafuse decide docs/changes/CHG-312 --close --status rejected --note \"<why>\"",
+              "id": "close-rejected",
+              "label": "Close as rejected"
+            },
+            {
               "command": null,
               "id": "inspect",
-              "label": "Stop"
+              "label": "Stop and inspect"
             }
           ],
-          "kind": "done",
-          "prompt": "No ready work and no new intake file is waiting. Do not start a Change unless the human already stated one in this chat. Merge/push is a Human Gate. Do not git push."
+          "human_check": "none",
+          "kind": "blocked",
+          "prompt": "Work is blocked and only the human answers it. Present the reason and these choices, and wait. Do not pick, do not auto-accept Decisions or merge. The Worker raised an issue on Verify: spec-gap: the catalogue row is missing Show them as buttons in the chat; a click runs the command."
         },
-        "ready": [],
-        "schema_version": 1,
-        "selected": null,
-        "warnings": [
-          "CHG-310 converged and is not archived: `deltafuse archive docs/changes/CHG-310` (the verify skill's last step)"
+        "instruction": "The Worker raised an issue on Verify: spec-gap: the catalogue row is missing",
+        "path": "docs/changes/CHG-312",
+        "read": [],
+        "requirement": {
+          "id": "open.issues",
+          "owner": "human",
+          "unit": null
+        },
+        "schema_version": 2,
+        "skill": "verify",
+        "skill_path": ".agents/skills/verify/SKILL.md",
+        "step": "verify",
+        "waiting": [],
+        "warnings": [],
+        "write": []
+      }
+    }
+  },
+  "spec-proposed": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-304 (docs/changes/CHG-304)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  errors  open.package (worker): docs/changes/CHG-304/spec-delta.md was written by hand (no record of the Core names it): rewrite it through the Artifact Writer with every field of the kind (`deltafuse artifact write --kind spec-delta --change docs/changes/CHG-304`), or the human allows the edit (`deltafuse decide <product-root> --allow docs/changes/CHG-304/spec-delta.md --note \"<why>\"`)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 7)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: current",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  human   specified.verdict (human): The specification of CHG-304 waits for the human's verdict: it is unchanged, yet its request expects a new behaviour - claims of kind expectation: CR-001 (Description for CR-001). The human accepts that the requirements do not change, or returns the Change to Specify to write them",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: ahead",
+        "  missing decomposed.tasks (worker): Decompose the slices into tasks, each one result with its tests",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  missing decomposed.done (worker): When every requirement of the accepted specification has a task, say so: Decompose closes",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: ahead",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-304: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-304 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
+    "human": {
+      "exit": 0,
+      "out": [
+        "change: CHG-304 (docs/changes/CHG-304)",
+        "gate: specified   step: specify",
+        "skill: /specify (.agents/skills/specify/SKILL.md)",
+        "requirement: open.package (worker)",
+        "instruction: rewrite the Change's artifacts through the Artifact Writer",
+        "error: docs/changes/CHG-304/spec-delta.md was written by hand (no record of the Core names it): rewrite it through the Artifact Writer with every field of the kind (`deltafuse artifact write --kind spec-delta --change docs/changes/CHG-304`), or the human allows the edit (`deltafuse decide <product-root> --allow docs/changes/CHG-304/spec-delta.md --note \"<why>\"`)",
+        "read: docs/changes/*/slices/**",
+        "read: docs/changes/*/routing.yaml",
+        "read: docs/spec/**",
+        "read: docs/decisions/**",
+        "write: docs/changes/CHG-304/change.yaml",
+        "write: docs/changes/CHG-304/routing.yaml",
+        "write: docs/changes/CHG-304/slices/**",
+        "write: docs/changes/CHG-304/spec-delta.md",
+        "write: docs/changes/CHG-304/tasks/**",
+        "do: deltafuse artifact write --kind <kind> --change docs/changes/CHG-304 --input .deltafuse/tmp/<file>.json",
+        "do: deltafuse done docs/changes/CHG-304"
+      ]
+    },
+    "json": {
+      "exit": 0,
+      "out": {
+        "change": "CHG-304",
+        "do": [
+          "deltafuse artifact write --kind <kind> --change docs/changes/CHG-304 --input .deltafuse/tmp/<file>.json",
+          "deltafuse done docs/changes/CHG-304"
+        ],
+        "errors": [
+          "docs/changes/CHG-304/spec-delta.md was written by hand (no record of the Core names it): rewrite it through the Artifact Writer with every field of the kind (`deltafuse artifact write --kind spec-delta --change docs/changes/CHG-304`), or the human allows the edit (`deltafuse decide <product-root> --allow docs/changes/CHG-304/spec-delta.md --note \"<why>\"`)"
+        ],
+        "gate": "specified",
+        "halt": null,
+        "instruction": "rewrite the Change's artifacts through the Artifact Writer",
+        "path": "docs/changes/CHG-304",
+        "read": [
+          "docs/changes/*/slices/**",
+          "docs/changes/*/routing.yaml",
+          "docs/spec/**",
+          "docs/decisions/**"
+        ],
+        "requirement": {
+          "id": "open.package",
+          "owner": "worker",
+          "unit": null
+        },
+        "schema_version": 2,
+        "skill": "specify",
+        "skill_path": ".agents/skills/specify/SKILL.md",
+        "step": "specify",
+        "waiting": [],
+        "warnings": [],
+        "write": [
+          "docs/changes/CHG-304/change.yaml",
+          "docs/changes/CHG-304/routing.yaml",
+          "docs/changes/CHG-304/slices/**",
+          "docs/changes/CHG-304/spec-delta.md",
+          "docs/changes/CHG-304/tasks/**"
         ]
+      }
+    }
+  },
+  "specified": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-306 (docs/changes/CHG-306)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 8)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: recorded (seq 11)",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  ok      specified.verdict (human)",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: current",
+        "  missing decomposed.tasks (worker): Decompose the slices into tasks, each one result with its tests",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  missing decomposed.done (worker): When every requirement of the accepted specification has a task, say so: Decompose closes",
+        "  ok      decomposed.plan (human)",
+        "  missing decomposed.baseline (core): The Core runs the whole suite on the tree before Declare (the baseline); the next `done` runs it - on a large build that takes minutes",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: ahead",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: ahead",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  missing implemented.suite (core): The Core runs the whole suite on the current tree for the gate 'implemented'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: ahead",
+        "  missing converged.done (worker): Verify CHG-306: read coverage.yaml - each claim, its slice and tasks, each task's evidence as the Core judged it, the sections of the difference. If something is wrong, raise it with `deltafuse issue docs/changes/CHG-306 --note \"<what is wrong>\"`; else say `done`: the Core records `converged` and archives the Change",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  missing converged.suite (core): The Core runs the whole suite on the current tree for the gate 'converged'; the next `done` runs it (one run per tree - minutes on a large build)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
+    "human": {
+      "exit": 0,
+      "out": [
+        "change: CHG-306 (docs/changes/CHG-306)",
+        "gate: decomposed   step: decompose",
+        "skill: /decompose (.agents/skills/decompose/SKILL.md)",
+        "requirement: decomposed.tasks (worker)",
+        "instruction: Decompose the slices into tasks, each one result with its tests",
+        "read: docs/changes/*/slices/**",
+        "read: docs/changes/*/spec-delta.md",
+        "read: docs/spec/**",
+        "write: docs/changes/CHG-306/tasks/**",
+        "write: docs/changes/CHG-306/coverage.yaml",
+        "write: docs/changes/CHG-306/change.yaml",
+        "write: docs/changes/CHG-306/evidence/suite/**",
+        "do: deltafuse artifact write --kind task --change docs/changes/CHG-306 --input .deltafuse/tmp/<file>.json",
+        "do: deltafuse done docs/changes/CHG-306",
+        "form: task - deltafuse next --json"
+      ]
+    },
+    "json": {
+      "exit": 0,
+      "out": {
+        "change": "CHG-306",
+        "do": [
+          "deltafuse artifact write --kind task --change docs/changes/CHG-306 --input .deltafuse/tmp/<file>.json",
+          "deltafuse done docs/changes/CHG-306"
+        ],
+        "errors": [],
+        "form": {
+          "choices": {
+            "depends_on": [],
+            "requirement_delta": [
+              "none",
+              "changes",
+              "preserves"
+            ],
+            "slice": [
+              "system.core"
+            ],
+            "spec_refs": [
+              "docs/spec/core.md#REQ-01"
+            ]
+          },
+          "context": {
+            "code_roots": {
+              "system.core": []
+            },
+            "difference": []
+          },
+          "fields": {
+            "allowed_paths": "every file it may write: code and its tests",
+            "depends_on": "tasks that must be implemented first",
+            "requirement_delta": "changes: it delivers a requirement this Change adds or modifies (Red, then Green); none: the requirement stands - its Red fails before the fix, or already passes and guards it; preserves: the behaviour stays, the product changes (a refactoring, a dependency) - no new test, the whole suite before and after",
+            "slice": "the slice (its capability) whose requirements this task delivers",
+            "spec_refs": "the requirements it delivers: <spec file>#<anchor>",
+            "title": "one line of the task's outcome"
+          },
+          "input": {
+            "body": "<prose>",
+            "fields": {
+              "allowed_paths": [
+                "<allowed_paths>"
+              ],
+              "depends_on": [
+                "<depends_on>"
+              ],
+              "requirement_delta": "<requirement_delta>",
+              "slice": "<slice>",
+              "spec_refs": [
+                "<spec_refs>"
+              ],
+              "title": "<title>"
+            },
+            "identity": "TASK-001"
+          },
+          "kind": "task"
+        },
+        "gate": "decomposed",
+        "halt": null,
+        "instruction": "Decompose the slices into tasks, each one result with its tests",
+        "path": "docs/changes/CHG-306",
+        "read": [
+          "docs/changes/*/slices/**",
+          "docs/changes/*/spec-delta.md",
+          "docs/spec/**"
+        ],
+        "requirement": {
+          "id": "decomposed.tasks",
+          "owner": "worker",
+          "unit": null
+        },
+        "schema_version": 2,
+        "skill": "decompose",
+        "skill_path": ".agents/skills/decompose/SKILL.md",
+        "step": "decompose",
+        "waiting": [],
+        "warnings": [],
+        "write": [
+          "docs/changes/CHG-306/tasks/**",
+          "docs/changes/CHG-306/coverage.yaml",
+          "docs/changes/CHG-306/change.yaml",
+          "docs/changes/CHG-306/evidence/suite/**"
+        ]
+      }
+    }
+  },
+  "verified": {
+    "explain": {
+      "exit": 0,
+      "out": [
+        "change: CHG-310 (docs/changes/CHG-310)",
+        "gate intake: recorded (seq 6)",
+        "  ok      open.pin (human)",
+        "  ok      open.legacy (human)",
+        "  ok      open.chain (human)",
+        "  ok      open.change (human)",
+        "  ok      open.tests (human)",
+        "  ok      open.issues (human)",
+        "  ok      open.package (worker)",
+        "  ok      open.decisions (human)",
+        "  ok      open.decisions_recorded (human)",
+        "  ok      intake.request (worker)",
+        "  ok      intake.changed (worker)",
+        "  ok      intake.done (worker)",
+        "  ok      intake.phase (worker)",
+        "  ok      intake.scope (worker)",
+        "gate analyzed: recorded (seq 8)",
+        "  ok      analyzed.routing (worker)",
+        "  ok      analyzed.slices (worker)",
+        "  ok      analyzed.draft_code (worker)",
+        "  ok      analyzed.changed (worker)",
+        "  ok      analyzed.coverage (core)",
+        "  ok      analyzed.phase (worker)",
+        "  ok      analyzed.scope (worker)",
+        "gate specified: recorded (seq 11)",
+        "  ok      specified.slice (worker)",
+        "  ok      specified.delta (worker)",
+        "  ok      specified.changed (worker)",
+        "  ok      specified.verdict (human)",
+        "  ok      specified.drafts (human)",
+        "  ok      specified.phase (worker)",
+        "  ok      specified.scope (worker)",
+        "gate decomposed: recorded (seq 14)",
+        "  ok      decomposed.tasks (worker)",
+        "  ok      decomposed.delta (worker)",
+        "  ok      decomposed.spec (worker)",
+        "  ok      decomposed.bounds (worker)",
+        "  ok      decomposed.ownership (worker)",
+        "  ok      decomposed.changed (worker)",
+        "  ok      decomposed.done (worker)",
+        "  ok      decomposed.plan (human)",
+        "  ok      decomposed.baseline (core)",
+        "  ok      decomposed.phase (worker)",
+        "  ok      decomposed.scope (worker)",
+        "gate declared: recorded (seq 15)",
+        "  ok      declared.live (human)",
+        "  ok      declared.contradiction (human)",
+        "  ok      declared.red (worker)",
+        "  ok      declared.changed (worker)",
+        "  ok      declared.spec (worker)",
+        "  ok      declared.phase (worker)",
+        "  ok      declared.scope (worker)",
+        "gate implemented: recorded (seq 16)",
+        "  ok      implemented.green (worker)",
+        "  ok      implemented.preserves (worker)",
+        "  ok      implemented.changed (worker)",
+        "  ok      implemented.spec (worker)",
+        "  ok      implemented.suite (core)",
+        "  ok      implemented.coverage (core)",
+        "  ok      implemented.phase (worker)",
+        "  ok      implemented.scope (worker)",
+        "gate converged: recorded (seq 18)",
+        "  ok      converged.done (worker)",
+        "  ok      converged.drafts (human)",
+        "  ok      converged.spec (worker)",
+        "  ok      converged.suite (core)",
+        "  ok      converged.trace (core)",
+        "  ok      converged.phase (worker)",
+        "  ok      converged.scope (worker)"
+      ]
+    },
+    "human": {
+      "exit": 0,
+      "out": [
+        "change: CHG-310 (docs/changes/CHG-310)",
+        "gate: -   step: -",
+        "instruction: CHG-310 is closed but still in docs/changes/CHG-310: `deltafuse done docs/changes/CHG-310` moves it to the archive",
+        "do: deltafuse done docs/changes/CHG-310"
+      ]
+    },
+    "json": {
+      "exit": 0,
+      "out": {
+        "change": "CHG-310",
+        "do": [
+          "deltafuse done docs/changes/CHG-310"
+        ],
+        "errors": [],
+        "gate": null,
+        "halt": null,
+        "instruction": "CHG-310 is closed but still in docs/changes/CHG-310: `deltafuse done docs/changes/CHG-310` moves it to the archive",
+        "path": "docs/changes/CHG-310",
+        "read": [],
+        "requirement": null,
+        "schema_version": 2,
+        "skill": null,
+        "skill_path": null,
+        "step": null,
+        "waiting": [],
+        "warnings": [],
+        "write": []
       }
     }
   }

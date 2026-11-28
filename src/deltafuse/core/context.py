@@ -37,9 +37,21 @@ class TokenizerUnavailableError(ContextLinterError):
     pass
 
 
+# What a Worker reads of the Changes: their artifacts and evidence, never the Core's own records
+# (`receipts.jsonl`, `manifests/`, `snapshots/` - small-llm-contract.md: receipts never enter the
+# Worker's context; 3.4 П1 put them in the Change directory).
+CHANGE_READ = (
+    "docs/changes/*/*.md",
+    "docs/changes/*/*.yaml",
+    "docs/changes/*/slices/**",
+    "docs/changes/*/tasks/**",
+    "docs/changes/*/evidence/**",
+    "docs/changes/*/reopened/**",
+)
+
 PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
     "intake": {
-        "allowed_read": ["docs/intake/**", "docs/changes/**"],
+        "allowed_read": ["docs/intake/**", *CHANGE_READ],
         "allowed_write": ["docs/changes/*/request.md", "docs/changes/*/change.yaml"],
     },
     "analyze": {
@@ -81,6 +93,8 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
             "docs/changes/*/tasks/**",
             "docs/changes/*/coverage.yaml",
             "docs/changes/*/change.yaml",
+            # 3.4 П3: the whole suite the Core runs itself in `done` (the baseline at `decomposed`)
+            "docs/changes/*/evidence/suite/**",
         ],
     },
     "declare": {
@@ -92,6 +106,7 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
         "allowed_write": [
             "tests/**",
             "docs/changes/*/evidence/red/**",
+            "docs/changes/*/evidence/suite/**",
             "docs/changes/*/coverage.yaml",
             "docs/changes/*/change.yaml",
         ],
@@ -106,7 +121,7 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
             "src/**",
             "tests/**",
             "docs/changes/*/evidence/green/**",
-            "docs/changes/*/evidence/regression/**",
+            "docs/changes/*/evidence/suite/**",
             "docs/changes/*/coverage.yaml",
             "docs/changes/*/change.yaml",
             "docs/changes/*/tasks/*",
@@ -114,13 +129,13 @@ PHASE_CONTRACTS: dict[str, dict[str, list[str]]] = {
     },
     "verify": {
         "allowed_read": [
-            "docs/changes/**",
+            *CHANGE_READ,
             "docs/spec/**",
             "tests/**",
         ],
         "allowed_write": [
-            "docs/changes/*/verification.md",
             "docs/changes/*/evidence/verification/**",
+            "docs/changes/*/evidence/suite/**",
             "docs/changes/*/coverage.yaml",
             "docs/changes/*/change.yaml",
             "docs/changes/*/tasks/*",
@@ -137,13 +152,14 @@ DEFAULT_CODE_WRITE_GLOBS = DEFAULT_CODE_ROOTS
 _CODE_ROOT_PHASES = frozenset({"declare", "implement", "verify"})
 _ROUTE_TARGET_EVIDENCE = [
     "docs/changes/*/evidence/red/**",
+    # 3.4 П3 (owner's decision 7): a docs/ops task's check file, which the Core runs by `workflow.tests.check`.
+    "docs/changes/*/checks/**",
     "docs/changes/*/coverage.yaml",
     "docs/changes/*/change.yaml",
     "docs/changes/*/tasks/*",
 ]
 _ROUTE_IMPLEMENT_EVIDENCE = [
     "docs/changes/*/evidence/green/**",
-    "docs/changes/*/evidence/regression/**",
     "docs/changes/*/coverage.yaml",
     "docs/changes/*/change.yaml",
     "docs/changes/*/tasks/*",
@@ -170,10 +186,10 @@ def normalize_change_route(value: Any) -> str | None:
 
 
 def load_change_route(change_path: Path | str) -> tuple[str, list[str]]:
-    """SSOT is change.yaml `route`; routing.yaml may echo it. Missing means code."""
+    """change.yaml's `route` (3.4 П10: routing.yaml no longer echoes it). Missing means code."""
     errors: list[str] = []
     routes: dict[str, str | None] = {}
-    for name in ("change.yaml", "routing.yaml"):
+    for name in ("change.yaml",):
         file = Path(change_path) / name
         if not file.is_file():
             continue
@@ -185,12 +201,7 @@ def load_change_route(change_path: Path | str) -> tuple[str, list[str]]:
             routes[name] = normalize_change_route(data.get("route"))
             if routes[name] is None:
                 errors.append(f"{name}: route must be one of {', '.join(sorted(CHANGE_ROUTES))}")
-    change_route, routing_route = routes.get("change.yaml"), routes.get("routing.yaml")
-    if change_route and routing_route and change_route != routing_route:
-        errors.append(
-            f"route mismatch: change.yaml has '{change_route}' but routing.yaml has '{routing_route}'"
-        )
-    return change_route or routing_route or DEFAULT_CHANGE_ROUTE, errors
+    return routes.get("change.yaml") or DEFAULT_CHANGE_ROUTE, errors
 
 
 def product_root_of(path: Path | str) -> Path | None:
@@ -447,45 +458,6 @@ def token_count_receipt(
     if files is not None:
         receipt["files_counted"] = files
     return receipt
-
-
-def validate_context_budget(
-    context_budget: dict[str, Any],
-    files: list[Path],
-    repo_root: Path | None = None,
-) -> list[str]:
-    """Validates that loaded files do not exceed max_tokens and max_files constraints.
-
-    Missing paths and paths outside *repo_root* are errors, not silent skips.
-    Duplicate paths are counted once for budget limits.
-    """
-    errors: list[str] = []
-    max_files = context_budget.get("max_files")
-    max_tokens = context_budget.get("max_tokens")
-    root = repo_root.resolve() if repo_root is not None else None
-    unique_files: list[Path] = []
-    seen: set[Path] = set()
-
-    for f in files:
-        try:
-            resolved = f.resolve()
-        except OSError as ex:
-            errors.append(f"Invalid path '{f}': {ex}")
-            continue
-        if root is not None and not path_is_inside_repo(resolved, root):
-            errors.append(
-                f"Path traversal forbidden: '{f}' is outside repository root"
-            )
-            continue
-        if not resolved.is_file():
-            errors.append(f"Referenced file does not exist: '{f}'")
-            continue
-        if resolved in seen:
-            continue
-        seen.add(resolved)
-        unique_files.append(resolved)
-
-    return errors + _budget_errors(max_files, max_tokens, len(unique_files), unique_files)
 
 
 def _budget_errors(

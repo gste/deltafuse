@@ -36,11 +36,12 @@ def test_a_task_written_through_stdin_is_created_with_a_receipt(tmp_path: Path, 
     assert (builder.change_dir / "tasks" / "TASK-011.md").is_file()
 
 
-def test_a_core_owned_field_is_a_policy_refusal_and_writes_nothing(tmp_path: Path, repo_root: Path):
+def test_a_field_the_kind_lacks_is_refused_with_the_form_and_writes_nothing(tmp_path: Path, repo_root: Path):
     builder = _specified(tmp_path, repo_root, "CHG-702")
     proc = _write(builder.change_dir, json.dumps({"identity": "TASK-012", "fields": {**TASK, "status": "verified"}}))
-    assert proc.returncode == 3, proc.stderr
-    assert json.loads(proc.stdout)["error"]["code"] == "core_owned_field"
+    assert proc.returncode == 1, proc.stderr  # 3.4 П10: a refusal is exit 1, with the kind's form
+    form = json.loads(proc.stdout)["form"]
+    assert form["kind"] == "task" and [e["path"] for e in form["errors"]] == ["/status"]
     assert not (builder.change_dir / "tasks" / "TASK-012.md").exists()
 
 

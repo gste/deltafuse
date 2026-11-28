@@ -24,9 +24,9 @@ SHAPES = ("FAILED tests/test_x.py::test_a - AssertionError: expected 'a{c}b'", "
 
 
 def _payload(**fields) -> dict:
-    base = {"schema_version": 3, "change": "CHG-001", "task": "TASK-001", "phase": "red",
+    base = {"schema_version": 4, "change": "CHG-001", "task": "TASK-001", "phase": "red",
             "timestamp": "2026-11-16T10:00:00Z", "command": "pytest", "exit_code": 1,
-            "result": "expected-failure", "failure_category": "behavioral-mismatch", "summary": "plain"}
+            "result": "expected-failure", "red": "authentic", "summary": "plain"}
     base.update(fields)
     return base
 
@@ -47,7 +47,7 @@ def test_the_same_characters_in_other_fields_and_through_a_plain_dump(tmp_path: 
     another writer after `stamp_evidence`."""
     c = ODD[char]
     payload = _payload(command=f"pytest -k 'a{c}b'", changed_paths=[f"tests/te{c}st.py"],
-                       tests={"source": "junitxml", "failed": [f"tests.test_x::test_a[{c}]"], "passed": [],
+                       tests={"source": "pytest", "failed": [f"tests.test_x::test_a[{c}]"], "passed": [],
                               "not_run": [], "skipped": []})
     stamped = stamp_evidence(payload, tmp_path)
     text = yaml.safe_dump(stamped, sort_keys=False, allow_unicode=True)

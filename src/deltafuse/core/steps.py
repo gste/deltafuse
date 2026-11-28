@@ -7,23 +7,7 @@ STEP_CONTRACTS: dict[str, dict[str, str]] = {
     "analyze": {"skill": "analyze", "gate": "analyzed", "phase": "analyze"},
     "specify": {"skill": "specify", "gate": "specified", "phase": "specify"},
     "decompose": {"skill": "decompose", "gate": "decomposed", "phase": "decompose"},
-    "declare": {"skill": "declare", "gate": "declaring", "phase": "declare"},
+    "declare": {"skill": "declare", "gate": "declared", "phase": "declare"},
     "implement": {"skill": "implement", "gate": "implemented", "phase": "implement"},
     "verify": {"skill": "verify", "gate": "converged", "phase": "verify"},
 }
-
-STEP_ORDER = tuple(STEP_CONTRACTS.keys())
-
-WORKER_LLM_MARKERS = (
-    "binds the Worker to an LLM",
-    "not the Core",
-    "deltafuse next",
-    "Do not auto-accept Decisions",
-    "Do not choose the next slash command yourself",
-    "in this same session",
-)
-
-
-def step_names() -> tuple[str, ...]:
-    return STEP_ORDER
-

@@ -11,7 +11,7 @@ Request -> Analyze -> Delta -> Fuse -> Converge
 ```
 
 - **Change** — full lifecycle container.
-- **Delta** — typed difference set computed during analysis.
+- **Delta** — what a Change changes: each slice says it, `spec-delta.md` and each task's `requirement_delta` carry it (no file of its own).
 - **Fuse** — applying Delta only to affected artifact layers.
 - **Convergence** — proof of consistency across claims, specification, tasks, tests, and code.
 
@@ -74,8 +74,7 @@ product/
     │       ├── analysis.md          # optional
     │       ├── slices/
     │       ├── tasks/
-    │       ├── evidence/
-    │       └── verification.md
+    │       └── evidence/
     ├── spec/
     ├── decisions/
     └── archive/

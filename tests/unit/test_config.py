@@ -71,15 +71,24 @@ def test_validate_config_json_exits_1_on_errors_and_prints_only_json(tmp_path, r
     assert out["ok"] is False and out["errors"]
 
 
-def test_paths_are_fixed_and_another_value_is_refused(tmp_path, repo_root):
-    """Owner decision 2026-10-21: the Core names docs/changes and the other document directories
-    itself, so a product that moves one is refused instead of half-read."""
+
+def test_the_dead_keys_are_unknown_keys(tmp_path, repo_root):
+    """3.4 П11: `paths`, `workflow.auto_accept_decisions`, `integrity_profile`, `call_width`, `schema_version` and
+    `project.capability_catalog` - nothing read them; `init --force` takes them out, and a config that has them
+    is refused as one with a typo."""
     install(target_dir=tmp_path, framework_root=repo_root)
-    assert validate_config(tmp_path) == []  # the template's own paths are the fixed ones
+    assert validate_config(tmp_path) == []
     config = tmp_path / ".deltafuse" / "config.yaml"
-    text = config.read_text(encoding="utf-8")
-    config.write_text(text.replace("changes: docs/changes", "changes: work/changes"), encoding="utf-8")
+    config.write_text(
+        "schema_version: 3\n"
+        "paths:\n  changes: docs/changes\n"
+        "workflow:\n  schema_version: 3\n  auto_accept_decisions: false\n  integrity_profile: local\n"
+        "  call_width: narrow\n"
+        "project:\n  capability_catalog: docs/spec/_capabilities.yaml\n",
+        encoding="utf-8",
+    )
     errors = validate_config(tmp_path)
-    assert any("paths.changes is 'work/changes'" in e and "'docs/changes'" in e for e in errors), errors
-    config.write_text(text.replace("  archive: docs/archive\n", "  archive: docs/archive\n  drafts: x\n"), encoding="utf-8")
-    assert any("unknown paths key 'drafts'" in e for e in validate_config(tmp_path))
+    assert "config.yaml: unknown top-level keys ['paths']" in errors, errors
+    assert ("config.yaml: unknown workflow keys ['auto_accept_decisions', 'call_width', 'integrity_profile', "
+            "'schema_version']") in errors, errors
+    assert "config.yaml: unknown project keys ['capability_catalog']" in errors, errors

@@ -1,4 +1,4 @@
-"""Product installer and framework updater for DeltaFuse 2.0."""
+"""Product installer and framework updater: `deltafuse init` and `init --force`."""
 
 from __future__ import annotations
 import os
@@ -17,8 +17,9 @@ from deltafuse.core.adapters import (
 )
 from deltafuse.core.assets import manifest_identity_digest, resolve_assets, source_assets_root
 from deltafuse.core.hasher import compute_framework_content_hash
-from deltafuse.core.leash import load_leash_mode, repository_layout_error, sync_leash_hook
-from deltafuse.core.lock import format_lock_yaml, workflow_from_mapping
+from deltafuse.core.hook import sync_leash_hook
+from deltafuse.core.leash import load_leash_mode, repository_layout_error
+from deltafuse.core.lock import LEASH_MODES, format_lock_yaml, normalize_leash_mode
 
 
 class InstallResult(NamedTuple):
@@ -29,6 +30,10 @@ class InstallResult(NamedTuple):
     adapter_mode: str
     agents_md_mode: str
     agents_md_target: Path | None
+    # The `init` record in .deltafuse/receipts/ (3.4 П1): what this run wrote and moved.
+    record: Path | None = None
+    # The 3.3 journals moved to docs/archive/legacy-3.3/ by this run (the hard switch).
+    moved_legacy: tuple[str, ...] = ()
 
 
 class InstallationError(Exception):
@@ -37,28 +42,131 @@ class InstallationError(Exception):
 
 
 def _active_change_ids(target_root: Path) -> list[str]:
-    """Change ids whose status is not terminal (fail-closed upgrade, C-02).
+    """Change ids of the packages under docs/changes/ (fail-closed upgrade, C-02).
 
-    A terminal status counts only as the human recorded it (`decide --close`): one written by
-    hand lifted this guard (df-gates #6). `archived` is not a status a package under
-    docs/changes/ holds - archive moves it out.
+    3.4 П9 (section 6): a closed Change is always in the archive - closing moves it - so a Change is
+    active by its place, not by a stored status: any package left in docs/changes/ is one. A status
+    written by hand lifts nothing (df-gates #6), and a 3.3 Change closed but not archived counts too.
     """
-    from deltafuse.core.transitions import CLOSE_STATUSES, terminal_status_errors
-
-    out: list[str] = []
     root = target_root / "docs" / "changes"
     if not root.is_dir():
-        return out
-    for path in sorted(root.glob("*/change.yaml")):
+        return []
+    from deltafuse.core.gates import fold
+
+    return [fold(path.parent).change_id for path in sorted(root.glob("*/change.yaml"))]
+
+
+def _pending_transactions(target_root: Path) -> list[str]:
+    """Writer transactions the 3.3 Core left open in its write-ahead log."""
+    import json
+
+    folder = target_root / ".deltafuse" / "journal"
+    out: list[str] = []
+    for record in sorted(folder.glob("*.json")) if folder.is_dir() else []:
         try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except Exception:
-            data = {}
-        if not isinstance(data, dict):
+            data = json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            out.append(record.name)
             continue
-        if data.get("status") not in CLOSE_STATUSES or terminal_status_errors(target_root, path.parent):
-            out.append(str(data.get("id") or path.parent.name))
+        if not isinstance(data, dict) or data.get("state") not in ("committed", "cancelled", "ambiguous_stopped"):
+            out.append(record.name)
     return out
+
+
+def _legacy_sources(target_root: Path) -> list[str]:
+    """What the hard switch moves to docs/archive/legacy-3.3/: the shared journals, the Writer's
+    receipt files and the declaring snapshots of 3.3, product-relative."""
+    from deltafuse.core import receipts
+
+    out = [rel for rel in receipts.LEGACY_JOURNALS if (target_root / rel).is_file()]
+    for folder in (receipts.PRODUCT_DIR, ".deltafuse/snapshots"):
+        base = target_root / folder
+        if not base.is_dir():
+            continue
+        for path in sorted(p for p in base.rglob("*") if p.is_file()):
+            rel = path.relative_to(target_root).as_posix()
+            if folder == receipts.PRODUCT_DIR and receipts.product_name_ok(path.name):
+                continue  # a 3.4 record stays where it is
+            out.append(rel)
+    return out
+
+
+def _move_legacy(target_root: Path, sources: list[str]) -> dict[str, str]:
+    """Move each 3.3 record byte for byte under docs/archive/legacy-3.3/ (owner's decision 3);
+    return the `paths` of the move (the source `deleted`, the copy by its digest)."""
+    from deltafuse.core import receipts
+
+    moved: dict[str, str] = {}
+    for rel in sources:
+        source = target_root / rel
+        dest = target_root / receipts.LEGACY_HOME / rel.removeprefix(".deltafuse/")
+        if dest.exists():
+            raise InstallationError(
+                f"Cannot move {rel} to {dest.relative_to(target_root).as_posix()}: it already exists; nothing "
+                "older is ever overwritten"
+            )
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(source, dest)
+        moved[rel] = receipts.DELETED
+        moved[dest.relative_to(target_root).as_posix()] = receipts.file_digest(dest)
+    for folder in (".deltafuse/snapshots", receipts.PRODUCT_DIR):
+        base = target_root / folder
+        if base.is_dir() and not any(base.rglob("*")):
+            shutil.rmtree(base)
+    return moved
+
+
+# 3.4 П11: config keys nothing read. `init --force` takes them out of the text (`strip_removed_keys`).
+REMOVED_CONFIG_KEYS: dict[str | None, tuple[str, ...]] = {
+    None: ("paths",),
+    "workflow": ("schema_version", "integrity_profile", "call_width", "auto_accept_decisions"),
+    "project": ("capability_catalog",),
+}
+_KEY_LINE = re.compile(r"^( *)([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:")
+
+
+def strip_removed_keys(text: str) -> tuple[str, list[str]]:
+    """config.yaml's text without the removed keys and what is nested under them; the keys taken out.
+
+    Line by line, so that every other line - comments too - stays as the human wrote it. A key in flow
+    style (`workflow: {call_width: x}`) is not found here: `validate_config` names it as unknown."""
+    out: list[str] = []
+    removed: list[str] = []
+    section: str | None = None
+    child_indent: int | None = None
+    skip: int | None = None  # dropping the lines deeper than this indent: a removed key's value
+    held: list[str] = []  # blank lines met while dropping: kept unless the value goes on after them
+    for line in text.splitlines(keepends=True):
+        body = line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+        if skip is not None:
+            if not body:
+                held.append(line)
+                continue
+            if indent > skip:
+                held = []
+                continue
+            skip = None
+            out.extend(held)
+            held = []
+        match = _KEY_LINE.match(line)
+        if match and not body.startswith("#"):
+            depth, key = len(match.group(1)), match.group(2)
+            if depth == 0:
+                section, child_indent = key, None
+                if key in REMOVED_CONFIG_KEYS[None]:
+                    removed.append(key)
+                    skip = 0
+                    continue
+            elif section is not None:
+                child_indent = depth if child_indent is None else child_indent
+                if depth == child_indent and key in REMOVED_CONFIG_KEYS.get(section, ()):
+                    removed.append(f"{section}.{key}")
+                    skip = depth
+                    continue
+        out.append(line)
+    out.extend(held)
+    return "".join(out), removed
 
 
 TEMPLATE_MAPPINGS = [
@@ -75,6 +183,9 @@ TEMPLATE_MAPPINGS = [
     ("process/templates/docs/archive/changes/README.md", "docs/archive/changes/README.md"),
     ("process/templates/CHANGELOG.md", "CHANGELOG.md"),
     ("process/templates/.github/workflows/deltafuse-leash.yml", ".github/workflows/deltafuse-leash.yml"),
+    # 3.4 П6 (owner's decision 10): its own workflow - `init --force` lays down a file that is missing, and leaves the
+    # product's leash workflow as the product edited it.
+    ("process/templates/.github/workflows/deltafuse-check.yml", ".github/workflows/deltafuse-check.yml"),
 ]
 
 BRIDGE_BEGIN = "<!-- deltafuse:bridge -->"
@@ -83,7 +194,7 @@ BRIDGE = """<!-- deltafuse:bridge -->
 ## DeltaFuse
 
 When work is explicitly run through DeltaFuse, load the installed DeltaFuse
-`run` skill and follow `deltafuse next --json`. DeltaFuse governs lifecycle
+`run` skill and follow `deltafuse next --json` and `deltafuse done`. DeltaFuse governs lifecycle
 artifacts; repository rules continue to govern code, tests, security, and style.
 <!-- /deltafuse:bridge -->
 """
@@ -280,14 +391,67 @@ def install(
             # silently invalidates active Change evidence stamps.
             active = _active_change_ids(target_root)
             if active:
+                from deltafuse.core import receipts as _receipts
+
+                if _receipts.legacy_journals(target_root):
+                    # A 3.3 product: its Changes are finished with the Core it pins, in that Core's words.
+                    how = (
+                        "finish each with the Core the product pins and `deltafuse archive <change-dir>`, or have "
+                        "the human close it - `deltafuse decide <change-dir> --close --status rejected|superseded "
+                        "--note \"<why>\"`, then `deltafuse archive <change-dir>`"
+                    )
+                else:
+                    how = (
+                        "finish each (`deltafuse done <change-dir>` closes a converged Change to the archive), or "
+                        "have the human close it - `deltafuse decide <change-dir> --close --status "
+                        "rejected|superseded --note \"<why>\"` moves it to the archive"
+                    )
                 raise InstallationError(
                     "Fail-closed upgrade: framework pin differs while active Changes "
-                    f"exist ({', '.join(sorted(active))}). Converge and archive each with the "
-                    "Core the product pins, or have the human close it - `deltafuse decide "
-                    "<change-dir> --close --status rejected|superseded --note \"<why>\"` works "
-                    "from any status before `converged` - then upgrade; evidence stamps are "
-                    "never re-signed."
+                    f"exist in docs/changes/ ({', '.join(sorted(active))}): {how}; then upgrade. A Change is "
+                    "not carried across on the fly - evidence stamps are never re-signed."
                 )
+
+    # 3.4 П3 hard switch (section 11): `workflow.test_commands` / `evidence_timeout` become
+    # `workflow.tests`. Judged before anything is moved or written: a refusal leaves the product as it was.
+    from deltafuse.core.migrate_tests import rewrite_config_text
+
+    old_config = target_root / ".deltafuse" / "config.yaml"
+    tests_migration: tuple[str, list[str]] | None = None
+    if old_config.is_file():
+        migrated, notes, migrate_errors = rewrite_config_text(old_config.read_text(encoding="utf-8"), target_root)
+        if migrate_errors:
+            raise InstallationError("; ".join(migrate_errors))
+        if notes:
+            if not force:
+                raise InstallationError(
+                    "workflow.test_commands / workflow.evidence_timeout were removed in 3.4; rerun with --force to "
+                    "write workflow.tests in their place")
+            tests_migration = (migrated, notes)
+
+    # 3.4 П1 hard switch: the 3.3 shared journals, receipt files and snapshots go to the archive
+    # as they are, and the Writer's 3.3 write-ahead log is finished or refused first.
+    from deltafuse.core import receipts
+
+    legacy = _legacy_sources(target_root)
+    if legacy:
+        pending = _pending_transactions(target_root)
+        if pending:
+            raise InstallationError(
+                "The Artifact Writer of the Core this product pins left transactions open in "
+                f".deltafuse/journal/ ({', '.join(pending)}); finish them with that Core (any `deltafuse "
+                "artifact write` does), then upgrade"
+            )
+    watched = sorted({".gitignore", ".deltafuse/config.yaml", ".deltafuse/lock.yaml", "AGENTS.md",
+                      "AGENTS.override.md", *(dst for _, dst in TEMPLATE_MAPPINGS)})
+    before = {rel: receipts.file_digest(target_root / rel) for rel in watched}
+    # What this run sees before it writes: the record vouches for a path only over these bytes (3.4 П11).
+    before.update({rel: receipts.file_digest(target_root / rel) for rel in legacy})
+    moved = _move_legacy(target_root, legacy) if legacy else {}
+    if (target_root / ".deltafuse" / "journal").is_dir():
+        # 3.4 П10: the Writer keeps no transaction journal any more (one file, one `write` record); the
+        # local write-ahead log of earlier Cores goes (not in git since B-12; a 3.3 one is closed, above).
+        shutil.rmtree(target_root / ".deltafuse" / "journal")
 
     # Create target directories
     for d in DIRECTORIES_TO_CREATE:
@@ -297,10 +461,8 @@ def install(
     gitignore_path = target_root / ".gitignore"
     gitignore_entries = [
         ".deltafuse/hooks/",
-        # Per-clone bookkeeping (audit 3, B-12): Writer inputs and runner reports, and the Writer's
-        # crash-recovery journal. Receipts and the journals the leash reads stay tracked.
+        # Per-clone bookkeeping (audit 3, B-12): Writer inputs and runner reports. Receipts stay tracked.
         ".deltafuse/tmp/",
-        ".deltafuse/journal/",
         ".agents/skills/",
         ".cursor/skills/",
         ".gemini/skills/",
@@ -332,6 +494,22 @@ def install(
 
     # Read once: nothing below writes config.yaml before the version/source update.
     config_text = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
+    if config_text is not None and config_existed and tests_migration is not None:
+        # The version markers above touched only `version:` lines; translate the text as it is now.
+        migrated, notes, _ = rewrite_config_text(config_text, target_root)
+        _atomic_write(config_path, migrated)
+        config_text = migrated
+        for note in notes:
+            print(f"deltafuse init: {note}", file=sys.stderr)
+    if config_text is not None and config_existed and force:
+        # 3.4 П11 (owner's decision 1): the keys nothing read leave config.yaml here, and the `init` record
+        # vouches for that; `validate_config` refuses them afterwards as unknown keys.
+        stripped, removed = strip_removed_keys(config_text)
+        if removed:
+            _atomic_write(config_path, stripped)
+            config_text = stripped
+            print(f"deltafuse init: removed from .deltafuse/config.yaml (nothing read them): {', '.join(removed)}",
+                  file=sys.stderr)
     adapter_roots: list[str] = []
     config_dict: dict = {}
     if config_text is not None:
@@ -347,9 +525,15 @@ def install(
         except Exception:
             pass
 
-    auto_accept, workflow_errors = workflow_from_mapping(config_dict)
-    if workflow_errors:
-        raise InstallationError("Invalid .deltafuse/config.yaml workflow: " + "; ".join(workflow_errors))
+    workflow_section = config_dict.get("workflow")
+    if workflow_section is not None and not isinstance(workflow_section, dict):
+        raise InstallationError("Invalid .deltafuse/config.yaml workflow: workflow must be a mapping")
+    raw_leash = (workflow_section or {}).get("leash")
+    if raw_leash is not None and normalize_leash_mode(raw_leash) is None:
+        raise InstallationError(
+            f"Invalid .deltafuse/config.yaml workflow: leash must be one of {', '.join(sorted(LEASH_MODES))}; "
+            f"got {raw_leash!r}"
+        )
 
     requested_adapter_mode, adapter_mode_errors = adapter_mode_from_mapping(config_dict)
     if adapter_mode_errors:
@@ -394,13 +578,21 @@ def install(
             if updated != config_content:
                 config_content = updated
                 dirty = True
+        if not config_existed:
+            # 3.4 П3: the Core builds every test run from the human's templates; a new product gets the
+            # templates of the build it has (`pom.xml` - Maven, a Gradle build - Gradle, else pytest).
+            from deltafuse.core.test_runs import default_templates_yaml
+
+            block = "workflow:\n" + default_templates_yaml(target_root).rstrip("\n")
+            updated = re.sub(r"(?m)^workflow:[ \t]*$", lambda _m: block, config_content, count=1)
+            if updated != config_content:
+                config_content = updated
+                dirty = True
         if dirty:
             config_path.write_text(config_content, encoding="utf-8")
 
     def write_lock(source: str) -> None:
-        lock_yaml = format_lock_yaml(
-            version=version, source=source, content_hash=content_hash, auto_accept_decisions=auto_accept
-        )
+        lock_yaml = format_lock_yaml(version=version, source=source, content_hash=content_hash)
         lock_path.write_text(lock_yaml, encoding="utf-8")
 
     write_lock(effective_source)
@@ -440,7 +632,32 @@ def install(
         # The lock written above named the link source; the fallback copies, so re-pin it.
         write_lock(effective_source)
 
-    sync_leash_hook(target_root, load_leash_mode(target_root))
+    # The hook follows the stricter of the mode on the disk and the committed one (3.4 П11): a mode relaxed and
+    # not yet committed does not take the hook away from the commit that relaxes it.
+    from deltafuse.core.leash import verdict_leash_mode
+
+    try:
+        hook_mode = verdict_leash_mode(target_root, base="HEAD", head=None)
+    except Exception:  # noqa: BLE001 - no git: the file on disk is all there is
+        hook_mode = load_leash_mode(target_root)
+    sync_leash_hook(target_root, hook_mode)
+
+    # The `init` record: what this run wrote and moved, so the commit of an upgrade passes the
+    # leash by it - no `--no-verify` (3.4 П1; .gitignore lines 3.3.14 added were refused by its
+    # own hook). `was`: each path as this run found it - the record vouches for its bytes only where
+    # the base of the diff holds those (3.4 П11, П6's `over`).
+    written = dict(moved)
+    for rel in watched:
+        now = receipts.file_digest(target_root / rel)
+        if now != before[rel]:
+            written[rel] = now
+    record_path = None
+    if written:
+        was = {rel: before.get(rel, receipts.DELETED) for rel in written}
+        record_path, _ = receipts.write_product_record(
+            target_root, kind="init", act={"version": version, "content_hash": content_hash, "was": was},
+            paths=written, by="human",
+        )
 
     return InstallResult(
         target_dir=target_root,
@@ -450,4 +667,6 @@ def install(
         adapter_mode=actual_mode,
         agents_md_mode=agents_md_mode,
         agents_md_target=agents_md_target,
+        record=record_path,
+        moved_legacy=tuple(legacy),
     )

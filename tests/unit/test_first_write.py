@@ -59,13 +59,13 @@ def _analyze_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Pa
     shutil.copy(templates_dir / "change" / "routing.yaml", dest / "routing.yaml")
     slices = dest / "slices"
     slices.mkdir()
-    shutil.copy(templates_dir / "change" / "slices" / "SLICE-01.md", slices / "SLICE-01.md")
+    shutil.copy(templates_dir / "change" / "slices" / "system.core.md", slices / "system.core.md")
     shutil.copy(templates_dir / "change" / "coverage.yaml", dest / "coverage.yaml")
     data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
     data["analysis"] = {"routing": "routing.yaml", "summary": None}
-    data["slices"] = [{"id": "SLICE-01", "status": "draft", "file": "slices/SLICE-01.md"}]
-    # These packages go from analyzed straight to Decompose, which only a bugfix does: every
-    # gate from `decomposed` on asks any other intent for its accepted specification (FL-1).
+    data["slices"] = [{"id": "system.core", "file": "slices/system.core.md"}]
+    # These packages go from analyzed to Decompose with no verdict: with the specification unchanged that
+    # holds for any intent (3.4 П4).
     data["intent"] = "bugfix"
     _write_yaml(dest / "change.yaml", data)
     _rewrite_ids(dest)
@@ -75,38 +75,15 @@ def _analyze_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Pa
 
 
 def _core_advance(root: Path, dest: Path, gate: str) -> None:
-    """V3-FIX-009: record a Core transition like `deltafuse advance` does."""
-    import json as _json
-    from datetime import datetime, timezone
-
-    from deltafuse.core.transitions import (
-        GATE_TARGETS,
-        _receipt,
-        transitions_path,
-    )
+    """Record a gate as `deltafuse done` does (3.4 П9): a `gate` record with the manifest tree; `specified`
+    on the way to `decomposed`."""
+    from deltafuse.core import gates, manifest
+    from deltafuse.core.receipts import append
 
     data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
-    entry = {
-        "kind": "transition",
-        "change": data.get("id"),
-        "gate": gate,
-        "from": data.get("status"),
-        "to": GATE_TARGETS[gate],
-        "recorded": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-    if data.get("status") == "normalized":
-        # What `advance` records when a Change leaves `normalized` (audit 2026-11, FL-1).
-        from deltafuse.core.spec_acceptance import spec_tree
-
-        entry["intent"] = data.get("intent")
-        entry["spec_tree"] = spec_tree(root)
-    entry["receipt"] = _receipt(entry)
-    path = transitions_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline=chr(10)) as handle:
-        handle.write(_json.dumps(entry, ensure_ascii=False) + chr(10))
-    data["status"] = GATE_TARGETS[gate]
-    _write_yaml(dest / "change.yaml", data)
+    for name in (["specified"] if gate == "decomposed" and gates.fold(dest).held.get("specified") is None else []) + [gate]:
+        act = {"gate": name, "held": [r.id for r in gates.TABLE[name]]}
+        append(dest, change=str(data["id"]), kind="gate", act=act, tree=manifest.record_tree(root, dest))
 
 
 def _decompose_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> Path:
@@ -125,33 +102,6 @@ def _decompose_package(tmp_path: Path, repo_root: Path, templates_dir: Path) -> 
     return dest
 
 
-def test_template_intake_passes_check_gate(tmp_path: Path, repo_root: Path, templates_dir: Path):
-    dest = _intake_package(tmp_path, repo_root, templates_dir)
-    assert check_gate(dest, "intake") == []
-
-
-def test_template_analyze_passes_check_gate(tmp_path: Path, repo_root: Path, templates_dir: Path):
-    dest = _analyze_package(tmp_path, repo_root, templates_dir)
-    assert check_gate(dest, "analyzed") == []
-
-
-def test_template_decompose_passes_check_gate(tmp_path: Path, repo_root: Path, templates_dir: Path):
-    dest = _decompose_package(tmp_path, repo_root, templates_dir)
-    assert check_gate(dest, "decomposed") == []
-
-
-def test_intake_provenance_synonym_names_source(tmp_path: Path, repo_root: Path, templates_dir: Path):
-    dest = _intake_package(tmp_path, repo_root, templates_dir)
-    data = yaml.safe_load((dest / "change.yaml").read_text(encoding="utf-8"))
-    data["provenance"] = {"path": "docs/intake/note.md"}
-    del data["source"]
-    _write_yaml(dest / "change.yaml", data)
-    errors = check_gate(dest, "intake")
-    blob = "\n".join(errors)
-    assert "provenance" in blob
-    assert "source" in blob
-
-
 def test_routing_capability_synonym_names_primary(registry: SchemaRegistry):
     errors = registry.validate(
         "routing",
@@ -165,57 +115,35 @@ def test_routing_capability_synonym_names_primary(registry: SchemaRegistry):
     assert "primary_capability" in blob
 
 
-def test_short_claim_id_names_cr001(registry: SchemaRegistry):
-    errors = registry.validate(
-        "routing",
-        {
-            "change": "CHG-001",
-            "claims": {"CR-01": {"primary_capability": "system.core"}},
-        },
-    )
-    blob = "\n".join(errors)
+def _refusal(tmp_path: Path, repo_root: Path, kind: str, **envelope) -> str:
+    """3.4 П10 step 10: the synonym hints went from the schemas; the Writer's refusal is the kind's form -
+    its keys and the claims the request has - with the errors by field."""
+    import json
+
+    import pytest
+
+    from deltafuse.core.writer import Refused, write_artifact
+    from tests.fixtures.change_builder import MockChangeBuilder
+
+    install(target_dir=tmp_path, framework_root=repo_root)
+    builder = MockChangeBuilder(tmp_path, change_id="CHG-001", title="First write").step_intake()
+    builder._core_advance("intake")
+    if kind == "slice":
+        write_artifact(builder.change_dir, "routing", fields={"claims": {
+            "CR-001": {"primary_capability": "system.core"}}})
+    with pytest.raises(Refused) as refused:
+        write_artifact(builder.change_dir, kind, **envelope)
+    return str(refused.value) + "\n" + json.dumps(refused.value.form)
+
+
+def test_short_claim_id_names_cr001(tmp_path: Path, repo_root: Path):
+    blob = _refusal(tmp_path, repo_root, "routing",
+                    fields={"claims": {"CR-01": {"primary_capability": "system.core"}}})
     assert "CR-01" in blob
-    assert "CR-001" in blob
+    assert "CR-001" in blob  # the form keys the routing by the request's claims
 
 
-def test_slice_short_claim_names_cr001(registry: SchemaRegistry):
-    errors = registry.validate(
-        "slice",
-        {
-            "id": "SLICE-01",
-            "change": "CHG-001",
-            "title": "T",
-            "status": "draft",
-            "primary_capability": "system.core",
-            "claims": ["CR-01"],
-        },
-    )
-    blob = "\n".join(errors)
-    assert "CR-01" in blob
-    assert "CR-001" in blob
-
-
-def test_task_slug_id_and_add_synonyms(registry: SchemaRegistry):
-    errors = registry.validate(
-        "task",
-        {
-            "id": "TASK-001-usage-stats",
-            "change": "CHG-001",
-            "slice": "SLICE-01",
-            "kind": "feature",
-            "status": "proposed",
-            "dependencies": [],
-            "requirement_delta": "add",
-            "spec_refs": ["docs/spec/context.md"],
-            "allowed_paths": [],
-            "forbidden_paths": [],
-            "context_budget": {"max_tokens": 1, "max_files": 1},
-            "title": "Usage",
-        },
-    )
-    blob = "\n".join(errors)
-    assert "TASK-001" in blob
-    assert "pending" in blob
-    assert "depends_on" in blob
-    assert "added" in blob
-    assert "title" in blob
+def test_slice_short_claim_names_cr001(tmp_path: Path, repo_root: Path):
+    blob = _refusal(tmp_path, repo_root, "slice", identity="system.core", fields={"claims": ["CR-01"]})
+    assert "/claims" in blob and "the Core's" in blob  # a slice's claims are the routing's
+    assert "CR-001" in blob  # the form names the claims the routing gives the slice

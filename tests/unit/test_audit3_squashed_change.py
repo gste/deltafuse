@@ -28,9 +28,8 @@ def _commit_of(root, label: str) -> str:
 
 
 def _archived(product_at):
-    root, change = product_at("converged")
-    cli("archive", change)
-    commit(root, "archive")
+    """The walk's "converged" commit holds the archive: `done` closes the Change (3.4 П9)."""
+    root, _ = product_at("converged")
     return root
 
 
@@ -66,8 +65,7 @@ def test_a_squash_does_not_open_what_the_change_could_not_write(product_at):
     """The other side: a stray product file squashed in with the Change is still refused."""
     root, change = product_at("converged")
     put(root, "lib/extra.py", "X = 'outside TASK-001'\n")
-    cli("archive", change)
-    commit(root, "archive")
+    commit(root, "stray")
     init = _commit_of(root, "init")
     _squash(root, init, "the whole Change and a stray file")
     code, data = leash(root, "--base", init, "--head", _sha(root, "HEAD"))

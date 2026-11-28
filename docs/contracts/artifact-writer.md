@@ -1,128 +1,103 @@
-# Artifact Writer Contract v1
+# Artifact Writer Contract v2
 
-**Contract Version:** 1  
-**Target Storage Schemas:** v3  
-**Framework Version:** 3.3.9 (this document describes it)  
-**Schema URI:** `https://deltafuse.dev/contracts/artifact-writer/v1`  
-**Receipt Schema URI:** `https://deltafuse.dev/contracts/artifact-writer/receipt/v1`  
+**Contract Version:** 2 (DeltaFuse 3.4, project П10)
+**Target Storage Schemas:** v3, generated from `src/deltafuse/core/model.py`
 
 ## 1. Overview
 
-The Artifact Writer contract defines the typed operation transport envelope, operation descriptors, receipt structure, patch protocol, and error diagnostics for the DeltaFuse Core serialization service.
+The Artifact Writer is the Worker's one way to write a structural artifact of a Change: one file, then
+one `write` record in the Change's journal `docs/changes/<dir>/receipts.jsonl`. Every kind the Worker
+writes is defined once, in `src/deltafuse/core/model.py`: the place of its file, who gives its id, the
+gate until which it is written, and its fields (type, owner, instruction). The kind's schema in
+`process/schemas/`, the Writer's checks, its refusal and the form `deltafuse next --json` hands out are
+built from that definition.
 
-It acts as a serialization and persistence protocol between callers (Workers, host wrappers, CLI) and DeltaFuse Core storage. It does **not** grant authorization to mutate Core-owned fields or execute lifecycle transitions.
-
-The Worker's command is `deltafuse artifact write --kind <kind> --change <change-dir> --input <json|->`: it names the artifact (`identity` or `target`), and the Core decides whether that is a `create` or an `update` and keeps the `change.yaml` child index itself. The `describe`, `validate` and `update-index` operations and the `artifact create|update|describe|validate|update-index` subcommands were removed in 3.3.9; the service keeps `create` and `update`.
-
----
-
-## 2. Operation Envelopes
-
-All operation requests pass a closed JSON/YAML request envelope validating against `docs/contracts/artifact-writer.schema.yaml`:
-
-```yaml
-request_id: "req-001"
-operation: "create" # create | update
-kind: "task"        # task | slice | spec-delta | routing | change | ...
-change: "CHG-001"
-identity: "TASK-001"
-semantic_payload:
-  title: "Add authentication handler"
-  kind: "feature"
-  allowed_paths: ["src/auth.py"]
+```
+deltafuse artifact write --kind <kind> --change <change-dir> --input <file.json | -> [--json]
 ```
 
-### Fields:
-- `request_id`: Required string identifier for transaction tracking and idempotency.
-- `operation`: Required enum (`create`, `update`). `deltafuse artifact write` sets it; the Worker does not.
-- `kind`: Required enum corresponding to one of the 10 storage schemas.
-- `change`: Owning Change ID or relative directory path.
-- `identity`: Specific artifact identifier (e.g. `TASK-001`); required for `create`.
-- `target`: Relative file path (e.g. `tasks/TASK-001.md`) for `update`.
-- `expected_sha256`: Optional SHA256 digest of target file before update (concurrency control).
-- `semantic_payload`: Object containing initial semantic fields on `create`.
-- `patch`: Object containing JSON Pointer edits on `update`.
-- `body`: Optional opaque markdown body content.
+The Writer does not authorise lifecycle moves: `deltafuse done` records gates, `deltafuse decide` the
+human's verdicts. The Core's own kinds (evidence, coverage, the capability catalogue, the lock) are
+written by Core commands, never through the Writer.
 
----
+## 2. The input
 
-## 3. Patch Semantics
-
-Updates use an explicit JSON Pointer patch language (`patch` property):
-
-```yaml
-patch:
-  set:
-    - path: "/title"
-      value: "Updated Auth Title"
-  remove:
-    - "/design_ref"
-  canonicalize_metadata: false
+```json
+{"identity": "TASK-002", "fields": {"title": "Charge the fee", "allowed_paths": ["src/fee.py"]}, "body": "Prose."}
 ```
 
-### Rules:
-- `set`: List of `{path, value}` objects. `path` MUST be a valid JSON Pointer starting with `/`.
-- `remove`: List of JSON Pointer strings starting with `/`. Cannot remove schema-required fields.
-- `canonicalize_metadata`: Boolean opt-in authorizing frontmatter re-ordering/re-formatting if raw frontmatter differs from canonical codec output.
-- Pointer targets MUST match updatable semantic fields defined in the target kind's descriptor. Core-owned fields (e.g. `/status`) are rejected.
+- `identity` - only where the Worker names the artifact: a task (`TASK-NNN`; left out, the Core gives
+  the next number), a slice (its capability, `billing.fees`), a section of `spec-delta.md` (the slice's
+  capability: the write replaces that section of prose alone), a Decision to edit (`DEC-NNNN`; left out,
+  the next number). Another kind that is one file (`change`, `request`, `routing`) takes none.
+- `fields` - the kind's fields the Worker writes. A field sent replaces the one on disk; a field left
+  out stays as it is.
+- `body` - the prose of a kind with a body; left out, the prose on disk stays.
 
----
+The Worker never names a path: `target` is refused, and so is `request_id` (there is none).
 
-## 4. Per-Kind Operation Descriptors
+## 3. What one write does
 
-Operation descriptors reside in `process/artifact-operations/*.descriptor.yaml` and are indexed by `process/artifact-operations/manifest.json`.
+1. Takes the product's mutation lock and folds the Change's journal: a damaged journal, or a closed or
+   archived Change, stops the write (exit 2).
+2. Finds the kind and the place of its file in the model.
+3. Reads the file as it is. Its bytes must be the ones the last record naming the path vouches for;
+   otherwise the file was edited by hand and only a whole write (every field of the kind) is taken.
+4. Lays the fields sent over the file, and checks the Change with the new content in place: the step
+   that owns the kind is still open (its `until` gate is not recorded, or a verdict voided it), the
+   kind's schema, and every reference into the rest of the Change - claims of the request, capabilities
+   of the catalogue, slices, tasks (no dependency cycle), specification files.
+5. Serialises the kind in the model's order and replaces the file atomically. Bytes equal to the file's,
+   with a record vouching for them, are a no-op: nothing is written and no record appended.
+6. Appends one record to `receipts.jsonl`:
 
-| Kind | Allowed Operations | Public Semantic Fields | Core-Owned Fields |
-|---|---|---|---|
-| `task` | `create`, `update` | `title`, `kind`, `depends_on`, `requirement_delta`, `spec_refs`, `design_ref`, `allowed_paths`, `forbidden_paths`, `context_budget` | `id`, `change`, `slice`, `status` |
-| `slice` | `create`, `update` | `title`, `primary_capability`, `related_capabilities`, `policies`, `spec_refs`, `claims`, `depends_on`, `context_budget` | `id`, `change`, `status` |
-| `spec-delta` | `create`, `update` | `slices`, `added`, `modified`, `removed` | `change`, `status` |
-| `routing` | `create`, `update` | `route`, `claims` | `change` |
-| `change` | `update` | `title`, `intent`, `risk`, `source/request`, `source/intake_refs`, `analysis/summary`, `route` | `schema_version`, `id`, `status`, `framework`, `analysis/routing`, `deltas`, `slices`, `decisions`, `tasks`, `verification` |
-| `decision` | `create`, `update` (only while `proposed`) | `title`, `kind`, `owner`, `date`, `affects`, `supersedes`, `superseded_by` | `id`, `change`, `status` |
-| `evidence` | None (`deltafuse evidence` writes it) | None | All fields (kernel stamped) |
-| `coverage` | None (`deltafuse coverage` writes it) | None | `change`, `claims` |
-| `capability` | None | None | `schema_version`, `domains`, `policies` |
-| `lock` | None | None | `schema_version`, `framework` |
+```json
+{"kind": "write", "by": "worker", "act": {"artifact": "task", "id": "TASK-002", "operation": "create",
+ "fields": ["allowed_paths", "title"]}, "paths": {"docs/changes/CHG-001/tasks/TASK-002.md": "<sha256>"}}
+```
 
-Rules that hold for every operation:
+`deltafuse next --json` hands out the input of the kind a requirement writes as its `form`: what the Core
+knows filled in, the rest a placeholder, the valid values in `choices`, the field instructions in
+`fields`, and for Decompose and Specify the Change's computed difference to the specification. A refusal
+(exit 1) prints the same form with `errors` by field path.
 
-- **A kind writes its own file.** `task`: `tasks/TASK-*.md`; `slice`: `slices/SLICE-*.md`; `spec-delta`: `spec-delta.md`; `routing`: `routing.yaml`; `change`: `change.yaml` (all inside the Change); `decision`: `docs/decisions/DEC-*.md`. Any other `target` is refused (`kind_target_mismatch`): `--kind routing` cannot write `coverage.yaml`.
-- **An identity has one file.** Creating an identity that already has a file (the target, or `<ID>-<slug>.md` beside it) is refused with `already_exists` before a transaction is opened.
-- **A task's title** is the heading of its body (`# TASK-001: <title>`); `set /title` rewrites that heading.
-- **A task's paths.** `allowed_paths` and `forbidden_paths` are plain product paths: relative to the product root, `/`, no `..`, `.` or empty segment. They, and the set of tasks, are fixed when Decompose closes: once the Change's receipts are past the `decomposed` gate the Writer refuses a new task and any change of these two fields, also for a task still `pending`.
+The gates no longer read a Worker kind's schema: `open.package` asks only that each file's bytes are the
+ones its last record vouches for (or a human's allowance names); a hand-written file is named as such.
 
----
+A write cut between the file and its record is finished by running the same write again: the bytes are
+already there, so only the record is appended. There is no transaction journal, no request id and no
+recovery (the local `.deltafuse/journal/` of earlier versions is removed by `deltafuse init --force`).
 
-## 5. Durable Receipts
+## 4. Kinds and fields
 
-Every mutating operation returns a receipt conforming to `process/artifact-operations/receipt.schema.yaml`:
+The kinds, their places and the fields the Worker writes are the model's; the table is generated from it
+(tests/unit/test_model_schemas.py, `DELTAFUSE_UPDATE_DOCS=1`).
 
-- `request_id`, `transaction_id`, `timestamp`
-- `operation`, `kind`, `target`
-- `operation_schema` (version and hash)
-- `storage_schema` (kind, version=3, id, hash)
-- `serializer_revision` (integer)
-- `request_sha256`, `payload_sha256`, `previous_sha256`, `result_sha256`
-- `changed` (boolean flag)
-- `outcome` (`prepared`, `published`, `committed`, `recovered`, `failed`)
-- `authority` (`actor`, `work_item`, `product_root`)
-- `validation_scopes` (schema, policy, reference validation statuses)
-- `receipt_sha256` (digest of receipt excluding self)
+<!-- generated: kinds -->
+| kind | file | written until | Worker fields | Core fields |
+|---|---|---|---|---|
+| `change` | `change.yaml` | `analyzed` | `title`, `intent`, `route` | `schema_version`, `id` |
+| `request` | `request.md` | `intake` | `sources`, `claims`, `claims.kind`, `claims.text`, body | `change` |
+| `routing` | `routing.yaml` | `analyzed` | `claims`, `claims.primary_capability`, `claims.related_capabilities` | `change` |
+| `slice` | `slices/{id}.md` | `analyzed` | `spec_refs`, body | `id`, `change`, `claims` |
+| `spec-delta` | `spec-delta.md` | `specified` | body | `change` |
+| `task` | `tasks/{id}.md` | `decomposed` | `slice`, `title`, `depends_on`, `requirement_delta`, `spec_refs`, `allowed_paths`, body | `id`, `change` |
+| `decision` | `docs/decisions/{id}.md` | while proposed | `title`, body | `id`, `status`, `answer`, `change` |
+<!-- /generated -->
 
----
+## 5. The refusal
 
-## 6. Exit Codes and Diagnostic Errors
+A refused write changes nothing and exits 1. With `--json` it prints `{"ok": false, "form": {...}}`: the
+kind's form - the input with what the Core knows filled in, the valid values (`choices`), each field's
+instruction - and `errors`, one per field path:
 
-Proposed CLI exit codes:
-- `0`: Success.
-- `2`: Invalid input, envelope, or schema validation failure.
-- `3`: Authorization or Core-owned field write denied.
-- `4`: Target SHA256 mismatch or concurrency lock failure.
-- `5`: Persistence error or indeterminate transaction state.
+```json
+{"path": "/claims/CR-009", "message": "'CR-009' is not a claim of request.md; valid: CR-001, CR-002"}
+```
 
-An unavailable or corrupt installed Writer contract returns exit `5` with
-`asset_resolution_failed` (stage `schema`, path `/`, message at most 512
-characters). It performs no mutation and never falls back to a contract in the
-caller's working directory. Reinstall a verified bundle, or regenerate the
-bundle with `scripts/sync_assets.py` when developing from source.
+## 6. Exit codes
+
+- `0` - written, or a no-op.
+- `1` - refused: the form with the errors.
+- `2` - the write cannot run: no product or Change, the product's pin does not hold, the input is not
+  JSON, the journal is damaged, the Change is closed.

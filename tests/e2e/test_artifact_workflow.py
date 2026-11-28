@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 
 from deltafuse.cli import main
-from deltafuse.core.archiver import archive_change
+from deltafuse.core.protocol import done
 from deltafuse.core.fsm import check_gate, validate_change_package
 from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
@@ -25,7 +25,7 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
     assert check_gate(change_dir, "intake") == []
 
     # Gate 2: Analyze & Coverage
-    builder.step_analyze(slices=["SLICE-01"])
+    builder.step_analyze(slices=["system.core"])
     assert check_gate(change_dir, "analyzed") == []
 
     # Gate 3: Specify
@@ -35,14 +35,12 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
     # Gate 4: Decompose via the Artifact Writer (`artifact write` also updates change.yaml's index)
     task_payload = {
         "identity": "TASK-001",
-        "slice": "SLICE-01",
+        "slice": "system.core",
         "title": "Implement feature task",
-        "kind": "feature",
         "depends_on": [],
         "requirement_delta": "none",
         "spec_refs": ["docs/spec/core.md#REQ-01"],
         "allowed_paths": ["src/app.py"],
-        "forbidden_paths": [],
         # No context_budget: the Core writes the product's, and refuses one from the Worker.
     }
     input_file = tmp_path / "task_input.json"
@@ -56,7 +54,7 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
 
     # Gate 5: Declare (TDD Red evidence)
     builder.step_declare("TASK-001")
-    assert check_gate(change_dir, "declaring") == []
+    assert check_gate(change_dir, "declared") == []
 
     # Gate 6: Implement (TDD Green evidence)
     builder.step_implement("TASK-001")
@@ -67,24 +65,25 @@ def test_e2e_artifact_writer_workflow_feature(tmp_path: Path, repo_root: Path):
     assert check_gate(change_dir, "converged") == []
     assert validate_change_package(change_dir) == []
 
-    # Archival
-    archived_path = archive_change(change_dir, repo_root=tmp_path)
-    assert archived_path.is_dir()
+    # Archival: `done` closes a converged Change (3.4 П9, decision 1)
+    data, code = done(change_dir)
+    assert code == 0 and data['recorded'][0].startswith('archive '), data
     assert not change_dir.exists()
+    assert list((tmp_path / 'docs' / 'archive' / 'changes').glob('CHG-165'))
 
 
-def test_e2e_artifact_writer_workflow_docs_route(tmp_path: Path, repo_root: Path):
+def test_e2e_artifact_writer_workflow_docs_route(tmp_path: Path, repo_root: Path, capsys):
     install(target_dir=tmp_path, framework_root=repo_root)
 
     # Scaffold docs route Change package
-    res = main(["new", str(tmp_path), "CHG-166", "--route", "docs", "--title", "Docs Update", "--json"])
+    res = main(["new", str(tmp_path), "--route", "docs", "--title", "Docs Update", "--json"])
     assert res == 0
-    change_dir = tmp_path / "docs" / "changes" / "CHG-166"
+    change_dir = Path(json.loads(capsys.readouterr().out)["path"])
 
     data = yaml.safe_load((change_dir / "change.yaml").read_text(encoding="utf-8"))
     assert data["route"] == "docs"
     assert check_gate(change_dir, "intake"), "the scaffold has no claims; Intake does not close on it"
-    request = change_dir / "request.md"
-    claims = "\n## Claims\n\n- CR-001 (expectation): the guide names the flag\n"
-    request.write_text(request.read_text(encoding="utf-8") + claims, encoding="utf-8")
+    from deltafuse.core.writer import write_artifact
+
+    write_artifact(change_dir, "request", fields={"claims": [{"kind": "expectation", "text": "The guide names the flag."}]})
     assert check_gate(change_dir, "intake") == []

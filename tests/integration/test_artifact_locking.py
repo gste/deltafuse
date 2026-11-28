@@ -45,7 +45,7 @@ def test_product_mutation_lock_reentry_or_sequential(tmp_path: Path):
 def test_stale_lock_recovery_dead_pid(tmp_path: Path):
     """Stale lock owned by dead PID on local machine is safely recovered."""
     root = tmp_path / "repo"
-    lock_dir = root / ".deltafuse" / "locks"
+    lock_dir = root / ".deltafuse" / "tmp" / "locks"
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock_file = lock_dir / "mutation.lock"
 
@@ -65,7 +65,7 @@ def test_stale_lock_recovery_dead_pid(tmp_path: Path):
 def test_active_pid_lock_refused(tmp_path: Path):
     """Lock owned by active PID (current process) blocks secondary non-reentrant acquisition."""
     root = tmp_path / "repo"
-    lock_dir = root / ".deltafuse" / "locks"
+    lock_dir = root / ".deltafuse" / "tmp" / "locks"
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock_file = lock_dir / "mutation.lock"
 
@@ -90,18 +90,16 @@ def test_evidence_contends_on_product_mutation_lock(tmp_path: Path):
     dest = root / "docs" / "changes" / "CHG-01" / "evidence" / "verification" / "run.yaml"
 
     payload = {
-        "schema_version": 3,
+        "schema_version": 4,
         "change": "CHG-001",
         "task": None,
-        "phase": "verification",
+        "phase": "suite",
         "timestamp": "2026-09-19T00:00:00Z",
         "command": "pytest",
         "exit_code": 0,
         "result": "passed",
-        "failure_category": None,
         "summary": "OK",
         "changed_paths": [],
-        "spec_status": "unchanged",
         "base_revision": "sha256:" + ("0" * 64),
     }
 

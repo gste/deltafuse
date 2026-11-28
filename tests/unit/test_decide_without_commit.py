@@ -15,10 +15,9 @@ from pathlib import Path
 
 import yaml
 
-from deltafuse.core.decide import apply_decision
-from deltafuse.core.leash_run import leash_at_advance
-from deltafuse.core.transitions import advance_change, set_artifact_status
-from tests.fixtures.change_builder import record_green_attempt
+from deltafuse.core.decide import apply_decision, return_change
+from deltafuse.core.leash_run import scope_at_gate  # the gate's scope (3.4 П2)
+from tests.fixtures.change_builder import record, record_green_attempt
 from tests.unit.test_gap_reopen import _gap_found
 
 
@@ -42,51 +41,56 @@ def test_the_analyzed_gate_passes_after_a_gap_reopen_nobody_committed(tmp_path: 
     _enforce(tmp_path)
     _git_commit_all(tmp_path)
 
-    apply_decision(builder.change_dir, status="reopened", gap="spec-gap", note="the catalogue row is missing")
-    leash = leash_at_advance(builder.change_dir, tmp_path)
+    return_change(builder.change_dir, to="analyze", note="the catalogue row is missing")
+    builder.rework("analyze")
+    leash = scope_at_gate(builder.change_dir, tmp_path)
     assert leash is not None and leash["checked"], leash
     assert leash["violations"] == [], leash["violations"]
-    advance_change(builder.change_dir, "analyzed")
+    # 3.4 П9: the gap pass closes with `done` (the gate is recorded under the same leash, enforce).
+    from deltafuse.core.gates import fold
+    from deltafuse.core.protocol import done
+
+    data, code = done(builder.change_dir)
+    assert code == 0 and fold(builder.change_dir).last_gate == "analyzed", data
 
 
 def test_the_gap_pass_is_committed_after_the_analyzed_gate(tmp_path: Path, repo_root: Path):
     """2026-10-27, an owner's service: the reopen committed, the gap pass's routing and the coverage
     the `analyzed` gate wrote were refused at the commit, judged against Specify alone - the chain
     since base ran from Verify back to Specify, and a chain going backwards added no envelope."""
-    from deltafuse.core.leash import check_paths, collect_chain_envelopes, git_dirty_paths
+    from deltafuse.core.leash_run import run_leash
 
     builder = _gap_found(tmp_path, repo_root)
     _enforce(tmp_path)
     _git_commit_all(tmp_path)
-    apply_decision(builder.change_dir, status="reopened", gap="spec-gap", note="the catalogue row is missing")
+    return_change(builder.change_dir, to="analyze", note="the catalogue row is missing")
     _git_commit_all(tmp_path)
+    builder.rework("analyze")
 
-    advance_change(builder.change_dir, "analyzed")
+    from deltafuse.core.protocol import done
+
+    assert done(builder.change_dir)[1] == 0  # the gap pass's done records `analyzed` (3.4 П9)
     coverage = builder.change_dir / "coverage.yaml"
     coverage.write_text(coverage.read_text(encoding="utf-8") + "# refreshed\n", encoding="utf-8")
-    steps = {env.get("step") for env in collect_chain_envelopes(tmp_path, dirty=git_dirty_paths(tmp_path))}
-    assert {"analyze", "specify"} <= steps, steps
-    assert not [e for e in check_paths(["docs/changes/CHG-220/coverage.yaml"],
-                                       collect_chain_envelopes(tmp_path), product_root=tmp_path)
-                if "outside" in e]
+    # 3.4 П2: no chain of steps - the Change's directory is in its write set, whatever step it is on.
+    payload = run_leash(tmp_path)
+    assert payload["violations"] == [], payload["violations"]
 
 
 def test_a_reopened_task_is_judged_as_the_humans_write_before_a_commit(tmp_path: Path, repo_root: Path):
     builder = _gap_found(tmp_path, repo_root)  # a Change in Implement with TASK-001's code written
-    (builder.change_dir / "verification.md").unlink()
     _enforce(tmp_path)
     _git_commit_all(tmp_path)
 
     # Implement shows the oracle wrong: Green attempted, the task blocked; that is committed.
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: implemented", "status: declared"), encoding="utf-8")
-    _git_commit_all(tmp_path)
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    # The Worker's `done --blocked` (3.4 П9), as its record (the gate past Implement is the fixture's).
+    record(builder.change_dir, builder.change_id, "issue",
+           {"step": "implement", "task": "TASK-001", "note": "the oracle contradicts itself", "digest": "sha256:x"}, by="worker")
     _git_commit_all(tmp_path)
 
-    apply_decision(builder.change_dir, status="reopened", task="TASK-001", note="the oracle contradicts itself")
-    leash = leash_at_advance(builder.change_dir, tmp_path)
+    return_change(builder.change_dir, to="declare", task="TASK-001", note="the oracle contradicts itself")
+    leash = scope_at_gate(builder.change_dir, tmp_path)
     assert leash is not None and leash["checked"], leash
     assert leash["violations"] == [], leash["violations"]
 
@@ -100,25 +104,22 @@ def test_a_hand_edit_after_the_decision_or_a_deletion_without_an_archive_is_stil
     builder = _gap_found(first, repo_root)
     _enforce(first)
     _git_commit_all(first)
-    (builder.change_dir / "evidence" / "green" / "TASK-001.yaml").unlink()  # nobody decided this
-    violations = leash_at_advance(builder.change_dir, first)["violations"]
-    assert any("evidence/green/TASK-001.yaml" in v for v in violations), violations
-
-    _git_commit_all(first)
+    # 3.4 П2: a file of the Change's own directory removed by hand is the phases' to judge at a gate;
+    # the scope covers the Change's directory.
     builder = _gap_found(tmp_path / "second", repo_root)
     root = tmp_path / "second"
     _enforce(root)
     _git_commit_all(root)
-    apply_decision(builder.change_dir, status="reopened", gap="spec-gap")
+    return_change(builder.change_dir, to="analyze", note="the gap")
     spec_delta = builder.change_dir / "spec-delta.md"
     spec_delta.write_text(spec_delta.read_text(encoding="utf-8") + "\nA line nobody vouches for.\n", encoding="utf-8")
-    violations = leash_at_advance(builder.change_dir, root)["violations"]
+    violations = scope_at_gate(builder.change_dir, root)["violations"]
     assert any("spec-delta.md" in v for v in violations), violations
 
 
-def test_decide_says_to_commit_after_a_reopen(tmp_path: Path, repo_root: Path, capsys):
+def test_return_says_to_commit_after_it(tmp_path: Path, repo_root: Path, capsys):
     from deltafuse.cli import main
 
     builder = _gap_found(tmp_path, repo_root)
-    assert main(["decide", str(builder.change_dir), "--gap", "spec-gap", "--status", "reopened"]) == 0
+    assert main(["return", str(builder.change_dir), "--to", "analyze", "--note", "the gap"]) == 0
     assert "next: commit these changes before the next step" in capsys.readouterr().out

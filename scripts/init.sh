@@ -360,7 +360,6 @@ GITIGNORE="$TARGET_ROOT/.gitignore"
 GITIGNORE_ENTRIES=(
     ".deltafuse/hooks/"
     ".deltafuse/tmp/"
-    ".deltafuse/journal/"
     ".agents/skills/"
     ".cursor/skills/"
     ".gemini/skills/"
@@ -504,28 +503,8 @@ if [ -f "$config_file" ] && { [ "$update_ver" -eq 1 ] || [ "$update_src" -eq 1 ]
   mv "$temporary" "$config_file"
 fi
 
-auto_accept="false"
 leash_mode="enforce"  # a missing key is enforce for every reader (FW-6)
 if [ -f "$config_file" ]; then
-  extracted_auto="$(awk '
-    /^workflow:[[:space:]]*$/ { in_wf=1; next }
-    in_wf && /^[^[:space:]]/ { in_wf=0 }
-    in_wf && /^[[:space:]]+auto_accept_decisions:[[:space:]]+/ {
-      sub(/^[[:space:]]+auto_accept_decisions:[[:space:]]+/, "")
-      sub(/[[:space:]]+$/, "")
-      print
-      exit
-    }
-  ' "$config_file")"
-  if [ -n "$extracted_auto" ]; then
-    case "$extracted_auto" in
-      true|false) auto_accept="$extracted_auto" ;;
-      *)
-        printf 'Invalid .deltafuse/config.yaml workflow.auto_accept_decisions: %s\n' "$extracted_auto" >&2
-        exit 1
-        ;;
-    esac
-  fi
   extracted_leash="$(awk '
     /^workflow:[[:space:]]*$/ { in_wf=1; next }
     in_wf && /^[^[:space:]]/ { in_wf=0 }
@@ -557,8 +536,6 @@ framework:
   version: $FRAMEWORK_VERSION
   source: $effective_source
   content_hash: sha256:$FRAMEWORK_HASH
-workflow:
-  auto_accept_decisions: $auto_accept
 EOF
 
 adapter_roots=()
@@ -611,8 +588,6 @@ framework:
   version: $FRAMEWORK_VERSION
   source: $effective_source
   content_hash: sha256:$FRAMEWORK_HASH
-workflow:
-  auto_accept_decisions: $auto_accept
 EOF
 fi
 

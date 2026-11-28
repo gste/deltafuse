@@ -1,0 +1,57 @@
+# Copied once by the DeltaFuse installer. Product-owned: edit freely.
+# Runs `deltafuse check`: what the closed Changes pinned - accepted sections of the specification, frozen tests
+# and the requirements they guard, one directory per Change id - still stands, and the whole suite passes by the
+# human's `workflow.tests`. On a pull request the checkout is the merge ref: the result of the future merge.
+name: DeltaFuse check
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # v5 runs on Node 24; v4 is force-migrated from deprecated Node 20.
+      - uses: actions/checkout@v5
+        with:
+          # `--base` names the Changes the range brought; the runner needs history to resolve it.
+          fetch-depth: 0
+          submodules: recursive
+      # v6 runs on Node 24; the product Python version remains pinned below.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # The product's build tools: `workflow.tests` runs the suite with them (a JVM product needs a JDK and Maven).
+      # - uses: actions/setup-java@v4
+      #   with:
+      #     distribution: temurin
+      #     java-version: "21"
+      #     cache: maven
+      - name: Install pinned DeltaFuse
+        run: |
+          set -e
+          # Canonical nested path is vendor/deltafuse; a top-level deltafuse/ checkout also works.
+          if [ -d vendor/deltafuse ]; then
+            python -m pip install -e ./vendor/deltafuse
+          elif [ -d deltafuse ]; then
+            python -m pip install -e ./deltafuse
+          else
+            echo "Checkout the framework version pinned in .deltafuse/lock.yaml (submodule or vendor path), then re-run." >&2
+            exit 1
+          fi
+      - name: Check
+        run: |
+          # Exit 0: green; 1: findings (a line each); 2: cannot judge (no product, the pin, no `workflow.tests`
+          # while tests are frozen, a blocked run). `--ci` writes nothing.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+          if [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python -m deltafuse check . --ci --base "$BASE"
+          else
+            python -m deltafuse check . --ci
+          fi

@@ -11,10 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from deltafuse.core.artifact_write import write_artifact
-from deltafuse.core.artifacts import ArtifactServiceError
+from deltafuse.core.writer import Refused, write_artifact
 from deltafuse.core.context import validate_task_context_budget
-from deltafuse.core.fsm import validate_change_package
 from deltafuse.core.installer import install
 from tests.fixtures.change_builder import MockChangeBuilder
 
@@ -35,20 +33,21 @@ def test_a_glob_counts_the_files_it_covers(tmp_path: Path):
     assert validate_task_context_budget(budget, [], ["src/big/m0*.py"], tmp_path) == []
 
 
-def test_the_gate_uses_the_products_ceiling(tmp_path: Path, repo_root: Path):
+def test_the_writer_measures_a_task_against_the_products_ceiling(tmp_path: Path, repo_root: Path):
+    """3.4 П10: a task holds no budget; the Writer measures it against the product's when it writes it
+    (section 2.9: no longer at every gate)."""
+    import pytest
+
+    from deltafuse.core.writer import Refused, write_artifact
+
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-250", title="Budget").step_intake().step_analyze()
-    builder.step_specify().step_decompose([{"id": "TASK-001", "slice": "SLICE-01", "depends_on": [],
-                                             "allowed_paths": BIG}])
+    builder.step_specify()
     _big_tree(tmp_path)
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    text = task.read_text(encoding="utf-8")
-    assert "max_files: 24" in text
-    before = [e for e in validate_change_package(builder.change_dir) if "budget" in e]
-    assert before
-    task.write_text(text.replace("max_files: 24", "max_files: 1000"), encoding="utf-8")
-    after = [e for e in validate_change_package(builder.change_dir) if "budget" in e]
-    assert after == before
+    with pytest.raises(Refused, match="budget"):
+        write_artifact(builder.change_dir, "task", identity="TASK-001", fields={
+            "slice": "system.core", "title": "Big", "depends_on": [], "requirement_delta": "none",
+            "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": BIG}, body="Big.")
 
 
 def test_the_writer_refuses_a_budget_from_the_worker(tmp_path: Path, repo_root: Path):
@@ -56,18 +55,10 @@ def test_the_writer_refuses_a_budget_from_the_worker(tmp_path: Path, repo_root: 
     builder = MockChangeBuilder(tmp_path, change_id="CHG-251", title="Budget").step_intake().step_analyze()
     builder.step_specify()
     (tmp_path / "docs" / "spec").mkdir(parents=True, exist_ok=True)
-    fields = {"title": "T", "kind": "feature", "slice": "SLICE-01", "depends_on": [], "requirement_delta": "added",
-              "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": ["src/core.py"], "forbidden_paths": []}
-    with pytest.raises(ArtifactServiceError, match="context_budget is the Core's"):
+    fields = {"title": "T", "slice": "system.core", "depends_on": [], "requirement_delta": "none",
+              "spec_refs": ["docs/spec/core.md#REQ-01"], "allowed_paths": ["src/core.py"]}
+    with pytest.raises(Refused, match="context_budget is the Core's"):
         write_artifact(builder.change_dir, "task", identity="TASK-009",
                        fields={**fields, "context_budget": {"max_tokens": 10_000_000, "max_files": 1000}})
     write_artifact(builder.change_dir, "task", identity="TASK-009", fields=fields)
-    created = (builder.change_dir / "tasks" / "TASK-009.md").read_text(encoding="utf-8")
-    assert "max_tokens: 64000" in created
-    with pytest.raises(ArtifactServiceError, match="context_budget is the Core's"):
-        write_artifact(builder.change_dir, "task", identity="TASK-009",
-                       fields={"context_budget": {"max_tokens": 10_000_000, "max_files": 24}})
-    # Restating the value the task has is not a change.
-    write_artifact(builder.change_dir, "task", identity="TASK-009",
-                   fields={"forbidden_paths": ["src/secret.py"], "context_budget": {"max_tokens": 64000, "max_files": 24}})
-    assert "src/secret.py" in (builder.change_dir / "tasks" / "TASK-009.md").read_text(encoding="utf-8")
+    assert "context_budget" not in (builder.change_dir / "tasks" / "TASK-009.md").read_text(encoding="utf-8")

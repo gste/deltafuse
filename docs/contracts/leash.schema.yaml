@@ -4,8 +4,10 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://deltafuse.dev/contracts/leash/v1
 title: DeltaFuse next write envelope
 description: >
-  The `envelope` property of `deltafuse next --json` when a ready Worker
-  step is selected. JSON null envelope (Human Gate / empty queue / no
+  The write envelope of `deltafuse next --json` when a ready Worker step is
+  selected: since 3.4 (answer schema_version 2) the answer's own `step`,
+  `change`, `read` and `write` fields (the task is `requirement.unit`), not a
+  nested `envelope` object. An empty `write` (Human Gate / nothing left / no
   ready step) is not this schema. Unknown properties are allowed; hosts
   MUST ignore them.
 type: object
@@ -43,21 +45,27 @@ $defs:
       envelope the diff was judged against rides in it. Unknown properties are allowed.
     type: object
     additionalProperties: true
-    required: [ok, skipped, mode, envelope, paths, violations, warnings]
+    required: [ok, skipped, mode, base, changes, paths, violations, warnings]
     properties:
       ok:
         type: boolean
-        description: No path is outside the write envelope.
+        description: Every changed path is in the write set of a Change of the diff, or vouched for by a record.
       skipped:
         type: boolean
-        description: Nothing was judged (no ready Worker step and no violation, or see `note`).
+        description: Nothing was judged (see `note`).
       mode:
         enum: ['off', advisory, enforce]
         description: The `workflow.leash` mode this verdict was made in.
-      envelope:
-        oneOf:
-          - type: 'null'
-          - $ref: '#'
+      base:
+        type: ['string', 'null']
+        description: >
+          The commit the diff was taken from (3.4 П2): the merge-base with the main branch for the
+          hook, `done` and `deltafuse leash <root>`, the merge-base of `--base` and `--head` in CI.
+      changes:
+        type: array
+        items:
+          type: string
+        description: The Changes whose write sets the diff was judged against (they acted in it).
       paths:
         type: array
         items:
@@ -79,6 +87,6 @@ $defs:
       note:
         type: string
         description: >
-          Present only when the diff was not judged at all, and says why: the first commit of the
-          repository, or a base without DeltaFuse (the commit that installs it). The text mode
-          prints `leash: not judged: <note>`.
+          When the diff was not judged at all (`skipped`), why: the first commit of the repository,
+          or a base without DeltaFuse (the commit that installs it); the text mode prints `leash: not
+          judged: <note>`. When it was judged, how its base was chosen if no main branch is known.

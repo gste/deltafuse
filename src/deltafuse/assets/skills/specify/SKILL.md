@@ -1,57 +1,38 @@
 ---
 name: specify
-description: Apply one analyzed DeltaFuse slice to the normative product specification, or prove the accepted specification is unchanged. Use after analysis and Decision convergence, before task decomposition.
+description: Apply one analyzed DeltaFuse slice to the normative product specification, or leave it as it is when the slice's requirements stand. Use after analysis and Decision convergence, before task decomposition.
 ---
 
 # Specify
 
 Establish the normative state from which tasks may be derived.
 
-## Worker (LLM)
+This file binds the Worker to an LLM for one step; it is not the Core. The protocol that selects this step and records it is `/run`. Do not auto-accept Decisions or merge.
 
-This file binds the Worker to an LLM. It is not the Core. The Core owns `next`, `evidence`, `coverage`, `advance`, and `decide`.
+## The step's requirement
 
-1. If no Change was named, run `deltafuse next --step specify` at the product root and use `path` plus `specify_pass`. Halt if it exits non-zero.
-2. Write only the named pass.
-   - `slice`: live `docs/spec/**` files listed in `spec_refs` (and `_capabilities.yaml` only for an accepted catalog delta). Append that slice to `spec-delta.md`. Record the Core-owned slice state: `deltafuse state <change-dir> --slice <slice-id> --status specified`. Do not load other spec modules.
-   - `close`: propose the specification - record the Core-owned Change in-flight status `deltafuse state <change-dir> --change --status specification-proposed`. If the Core refuses, fix the listed errors and run it again - except a refusal only a human can clear: `blocked-on-decision` on this call. Stop on that and return the Change upstream. Never set `specified` or any other status by hand. Do not invent new requirements.
-3. Do not run `advance` in Specify, for either pass. The `specified` gate is the human's: their verdict on the proposed specification applies it.
-4. Then run `deltafuse next`. Do not choose the next slash command yourself. If it names a ready step, load that skill and execute it in this same session. If it exits non-zero with halt.kind `decision` or `spec`, present `halt.choices` in the host multiple-choice UI, wait, run only `choice.command`, and continue. If a command failed or they chose inspect, stop.
-5. Do not auto-accept Decisions or merge.
+Specify is written one slice at a time - the slice the Core names (`requirement` `specified.slice`, `unit`): its live `docs/spec/**` files (and `_capabilities.yaml` only for an accepted catalog delta), and that slice's entries in `spec-delta.md`. Do not load other spec modules, and do not invent new requirements. Specify is a step of every Change: a slice whose requirements stand as they are (a refactoring, a dependency update, a fix of what the specification already requires) writes nothing, and the step ends. When every slice is specified, the Core checks the delta itself (`specified.delta`: fix what it names) and puts the specification in front of the human when it changed - or when it did not and a claim of kind `expectation` expects a new behaviour (the human then accepts that the requirements stand, or returns the Change to Specify); the `specified` gate is the human's verdict. With no difference and no such claim the gate needs no human - unless the human returned the Change to Specify. A returned specification is specified again, slice by slice, with the human's reason in the instruction; the same difference and prose as the human returned are refused (`specified.changed`) - change them, or raise `deltafuse issue` when there is nothing to change.
 
 ## Context
 
-Read the named slice, its typed delta, `spec_refs` from `next`, accepted related Decisions/catalog delta, and only those specification files. Do not read the whole spec, codebase, or unrelated Changes.
+Read the named slice, the spec files the step lists, accepted related Decisions/catalog delta, and only those specification files. Do not read the whole spec, codebase, or unrelated Changes.
 
 ## Procedure
 
-1. If `requirement_delta` changes requirements, record this slice in `spec-delta.md` with `deltafuse artifact write --kind spec-delta --change <change-dir> --input <file.json>` (or the host's `artifact_write` tool with the same fields); put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). The Core writes `id`, `change`, `status` and the file itself. Never write this file by hand: the leash refuses it. A refused field comes back with its reason - fix that field and call again. Name only this slice's entries - every list present even when empty, each entry a spec path with the requirement anchor - the id a heading of that spec file starts with (`## REQ-01 Title` is cited as `#REQ-01`; any uppercase prefix works, `## US-001 ...` as `#US-001`, never a slug of the heading text); the Core merges them with earlier slices and appends your prose:
+1. Write the slice's requirements into its spec files, each under a heading that starts with a stable id (`## REQ-01 Title`; any uppercase prefix works, `## US-001 ...`). The Core computes what the Change adds, modifies and removes from those sections itself - nothing is listed by hand - and shows the difference to the human. Stay inside this slice's `spec_refs` files: a section changed elsewhere is refused at `specified.delta`.
 
-   ```json
-   {
-     "identity": "spec-delta",
-     "fields": {
-       "slices": ["SLICE-01"],
-       "added": ["docs/spec/<domain>/<capability>.md#REQ-ID"],
-       "modified": [],
-       "removed": []
-     },
-     "body": "## SLICE-01\n\nWhat changes for the human reviewer, in prose."
-   }
-   ```
-
-   Use stable requirement/scenario IDs. Added/modified paths must stay inside this slice's `spec_refs`.
+   Then write this slice's prose in `spec-delta.md` - what the changed requirements now say and why - with `deltafuse artifact write --kind spec-delta --change <change-dir> --input <file.json>` (or the host's `artifact_write` tool), the slice's capability as `identity`; put the JSON file under `.deltafuse/tmp/` at the product root (not inside the Change directory). Each slice has its own section; writing it again replaces only that section. Never write this file by hand: the leash refuses it. The input, the difference so far and the slice's anchors are the `form` the Core hands out with the requirement; a refusal comes back as the same form with its errors.
 2. Edit only declared specification files and requirements. Keep the live spec imperative and free of change-log prose.
 3. Apply an accepted capability catalog delta when required.
 4. Mirror every accepted Decision that affects observable behavior, a contract, policy, or required invariant into the named spec files.
-5. If `requirement_delta: none`, do not edit spec; record exact accepted `spec_refs` proving sufficiency.
-6. Present normative edits for the human specification gate after all slices are specified. `deltafuse decide --spec` records the click; do not write `accepted` on `spec-delta.md`.
+5. If the slice's requirements stand, do not edit the specification and write no prose: the step ends with nothing written. Each task names the requirement it keeps in its own `spec_refs`.
+6. The human reviews the normative edits once all slices are specified; their verdict is recorded by the Core, never in `spec-delta.md`.
 
 Do not implement code. A newly discovered material question: stop; do not continue Specify.
 
 ## Gate
 
-The specification change is accepted via `deltafuse decide --spec`, or unchanged status is proven by exact references. No normative behavior remains only in a request, Decision, design, or task.
+The human accepted the specification change; or the specification is unchanged - the Core's difference is empty - and either no claim expects a new behaviour or the human accepted that the requirements stand. No normative behavior remains only in a request, Decision, design, or task.
 
 Do not write deploy YAML or `docs/ops/**`; those belong to `route: ops` Implement.
 

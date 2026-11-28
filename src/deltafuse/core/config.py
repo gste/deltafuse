@@ -1,8 +1,8 @@
 """Single config validator for DeltaFuse product contracts (DF3-009 item 5).
 
 Validates `.deltafuse/config.yaml` as one unit: schema version, lifecycle
-baseline, leash mode, integrity profile, runner allowlist and capability
-roots. Unknown workflow keys are rejected so typos fail loudly instead of
+baseline, leash mode, test templates, Human Gates and capability roots;
+only keys something reads (3.4 П11). Unknown workflow keys are rejected so typos fail loudly instead of
 silently disabling a contract.
 """
 
@@ -16,32 +16,22 @@ from typing import Any, Iterator
 
 import yaml
 
-from deltafuse.core.gate_receipts import PROFILES, REMOVED_PROFILES
-
-KNOWN_TOP_KEYS = {"schema_version", "framework", "paths", "context", "workflow", "project", "adapters"}
-# Where the Core reads and writes the product's documents. Fixed in this version: the Core names
-# these directories itself (`docs/changes` alone ~100 times), so another value would leave a
-# product half-read - the queue followed `paths.changes`, the leash and the gates did not
-# (codebase audit 2026-10-21, owner decision: refuse rather than half-support).
-FIXED_PATHS = {
-    "intake": "docs/intake",
-    "changes": "docs/changes",
-    "specification": "docs/spec",
-    "decisions": "docs/decisions",
-    "archive": "docs/archive",
-}
+KNOWN_TOP_KEYS = {"schema_version", "framework", "context", "workflow", "project", "adapters"}
+# `test_commands` and `evidence_timeout` are known only to be refused with the block that replaces them (3.4 П3).
 KNOWN_WORKFLOW_KEYS = {
-    "schema_version",
     "leash",
-    "integrity_profile",
     "test_commands",
     "code_roots",
-    "call_width",
-    "auto_accept_decisions",
     "trace_claims",
     "evidence_timeout",
+    "tests",
+    "base_branch",
+    "human_gates",
 }
-DEFAULT_EVIDENCE_TIMEOUT = 90
+# `workflow.human_gates` (М7): the Human Gates a Change stops at besides the Decisions. `spec` always;
+# `plan` puts the write set in front of the human before Decompose closes (3.4 П2).
+HUMAN_GATES = ("spec", "plan")
+DEFAULT_HUMAN_GATES = ("spec",)
 LEASH_MODES = {"off", "advisory", "enforce"}
 # P12 (experiment): `warn` has `converged` name Expectation/Constraint claims coverage.yaml
 # has no test for, as an advisory line - never a gate error. `off` (default) costs nothing:
@@ -50,7 +40,7 @@ LEASH_MODES = {"off", "advisory", "enforce"}
 # on enough models to show a low false-positive rate.
 TRACE_CLAIMS_MODES = {"off", "warn"}
 BASELINES = {"draft", "accepted"}
-KNOWN_PROJECT_KEYS = {"baseline", "capability_catalog"}
+KNOWN_PROJECT_KEYS = {"baseline"}
 
 
 def validate_active_code_roots(product_root: Path | str) -> list[str]:
@@ -116,21 +106,6 @@ def validate_config(product_root: Path | str) -> list[str]:
     if unknown_top:
         errors.append(f"config.yaml: unknown top-level keys {sorted(unknown_top)}")
 
-    paths = data.get("paths")
-    if paths is not None:
-        if not isinstance(paths, dict):
-            errors.append("config.yaml: paths must be a mapping")
-        else:
-            for key, value in sorted(paths.items()):
-                fixed = FIXED_PATHS.get(key)
-                if fixed is None:
-                    errors.append(f"config.yaml: unknown paths key {key!r}; known: {sorted(FIXED_PATHS)}")
-                elif str(value).strip("/").replace("\\", "/") != fixed:
-                    errors.append(
-                        f"config.yaml: paths.{key} is {value!r}, but this version of the Core reads and "
-                        f"writes {fixed!r} only; set it to {fixed!r} or remove it"
-                    )
-
     project = data.get("project")
     if project is not None:
         if not isinstance(project, dict):
@@ -167,24 +142,28 @@ def validate_config(product_root: Path | str) -> list[str]:
                     f"config.yaml: workflow.trace_claims {trace_mode!r} must be one of "
                     f"{sorted(TRACE_CLAIMS_MODES)}"
                 )
-            profile = workflow.get("integrity_profile")
-            if profile in REMOVED_PROFILES:
-                errors.append(f"config.yaml: {REMOVED_PROFILES[profile]}")
-            elif profile is not None and profile not in PROFILES:
+            if "test_commands" in workflow or "evidence_timeout" in workflow:
+                # 3.4 П3 hard switch (section 11): removed keys, refused with this product's block.
+                from deltafuse.core.migrate_tests import removed_keys_message
+
+                errors.append(removed_keys_message(workflow, root))
+            if "tests" in workflow:
+                # The human's test templates (3.4 П3): the Core builds every test command from them.
+                from deltafuse.core.test_runs import config_errors as tests_config_errors
+
+                errors.extend(tests_config_errors(workflow.get("tests")))
+            human_gates = workflow.get("human_gates")
+            if human_gates is not None and (
+                not isinstance(human_gates, list) or not all(g in HUMAN_GATES for g in human_gates)
+                or "spec" not in human_gates
+            ):
                 errors.append(
-                    f"config.yaml: workflow.integrity_profile {profile!r} must be one of {sorted(PROFILES)}"
+                    f"config.yaml: workflow.human_gates must be a list of {list(HUMAN_GATES)} that keeps 'spec' "
+                    f"(got {human_gates!r})"
                 )
-            timeout = workflow.get("evidence_timeout")
-            if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0):
-                errors.append(
-                    f"config.yaml: workflow.evidence_timeout {timeout!r} must be a positive number of seconds"
-                )
-            commands = workflow.get("test_commands")
-            if commands is not None:
-                if not isinstance(commands, list) or not all(
-                    isinstance(c, str) and c.strip() for c in commands
-                ):
-                    errors.append("config.yaml: workflow.test_commands must be a list of non-empty strings")
+            branch = workflow.get("base_branch")
+            if branch is not None and (not isinstance(branch, str) or not branch.strip()):
+                errors.append("config.yaml: workflow.base_branch must be a branch name (the leash judges from its merge-base)")
             code_roots = workflow.get("code_roots")
             if code_roots is not None:
                 # A file at the product root is a code root too (`pom.xml`): the leash judges every
@@ -224,19 +203,6 @@ def _catalog_schema_errors(product_root: Path) -> list[str]:
     return [f"catalog: docs/spec/_capabilities.yaml: {e}" for e in SchemaRegistry().validate("capability", catalog)]
 
 
-def load_evidence_timeout(product_root: Path | str) -> int:
-    """Seconds `deltafuse evidence` lets the test command run: `workflow.evidence_timeout`, else 90.
-
-    A Maven or Gradle build compiles the whole module before one test runs; on a service of a
-    few hundred classes that alone outlasts 90 seconds, and the Worker passing `--timeout` on
-    every call is a rule no skill states.
-    """
-    value = config_section(product_root, "workflow").get("evidence_timeout")
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return value
-    return DEFAULT_EVIDENCE_TIMEOUT
-
-
 _CONFIG_OVERRIDE: contextvars.ContextVar[tuple[str, Any] | None] = contextvars.ContextVar(
     "deltafuse_config_override", default=None
 )
@@ -264,7 +230,7 @@ def config_as_of(product_root: Path | str, data: Any) -> Iterator[None]:
 # what is product code, what the whole test suite is and how long it may run, and the task budget.
 # `.deltafuse/**` is outside every Worker envelope as a whole, so these are read from the committed
 # config, and the leash refuses a diff that changes them (leash.config_guard_errors).
-HUMAN_WORKFLOW_KEYS = ("leash", "code_roots", "test_commands", "evidence_timeout")
+HUMAN_WORKFLOW_KEYS = ("leash", "code_roots", "tests", "base_branch", "human_gates")
 HUMAN_TOP_KEYS = ("context",)
 
 
@@ -340,6 +306,13 @@ def config_section(
             return {}
     section = data.get(key) if isinstance(data, dict) else None
     return section if isinstance(section, dict) else {}
+
+
+def load_human_gates(product_root: Path | str) -> tuple[str, ...]:
+    """`workflow.human_gates` as the Core reads it: the known gates it names, `spec` always."""
+    raw = config_section(product_root, "workflow").get("human_gates")
+    named = [g for g in raw if g in HUMAN_GATES] if isinstance(raw, list) else []
+    return tuple(dict.fromkeys(["spec", *named])) if named else DEFAULT_HUMAN_GATES
 
 
 def load_trace_claims_mode(product_root: Path | str, *, missing: str = "off") -> str:

@@ -1,7 +1,7 @@
 # Canonical halt object on `deltafuse next --json` (producer).
 # Hosts (Cursor, IDE, orchestrator) pin this schema. Not a product artifact schema.
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: https://deltafuse.dev/contracts/halt/v1
+$id: https://deltafuse.dev/contracts/halt/v2
 title: DeltaFuse next halt (host button contract)
 description: >
   The `halt` property of `deltafuse next --json` when a Human Gate or empty
@@ -12,7 +12,7 @@ additionalProperties: true
 required: [kind, prompt, choices]
 properties:
   kind:
-    enum: [decision, spec, blocked, done]
+    enum: [decision, spec, plan, blocked, done]
     description: Why through-mode stopped. Hosts MUST NOT invent extra kinds.
   prompt:
     type: string
@@ -30,6 +30,12 @@ properties:
       Optional. On a decision or spec halt: `password` when the product guards the
       Human Gate with a password (`decide` then answers only in an interactive
       terminal), `none` when a click in the chat is enough.
+  covers:
+    type: object
+    description: >
+      Optional (3.4), on a spec halt: what the human accepts - `difference`, each section of the
+      Change's difference to the specification with `added`, `modified` or `removed`, and `cited`, each
+      section the delta and the slices cite with its digest. The acceptance records the same data.
   terminal_required:
     type: boolean
     description: >
@@ -56,7 +62,8 @@ $defs:
       command:
         description: >
           Shell to run from the product root after a human click.
-          null means stop (inspect). A string MUST be a deltafuse decide invocation.
+          null means stop (inspect). A string MUST be a `deltafuse decide` or (3.4) `deltafuse return`
+          invocation - the human's verdict or the human's return of the Change to a step.
         type: [string, 'null']
     allOf:
       - if:
@@ -74,4 +81,4 @@ $defs:
           properties:
             command:
               type: string
-              pattern: '^deltafuse decide '
+              pattern: '^deltafuse (decide|return) '

@@ -3,7 +3,8 @@
 Codebase audit 2026-10-21: many reasons and halt texts in core/queue.py had no test ("Every task
 is declared", "predates later", every halt prompt), so simplifying the queue could change what
 the model reads without any test noticing. This test records `next --json` and `next --human` for
-the usual states of a Change and compares them with tests/golden/next_texts.json.
+the usual states of a Change - and, 3.4 П9, `next <change> --explain`, every requirement of the gate
+table with its answer - and compares them with tests/golden/next_texts.json.
 
 A deliberate change of wording: run with DELTAFUSE_UPDATE_GOLDEN=1, then review the diff of the
 golden file - that diff is the change in what the Worker reads.
@@ -18,8 +19,7 @@ from typing import Callable
 
 from deltafuse.cli import main
 from deltafuse.core.installer import install
-from deltafuse.core.transitions import set_artifact_status
-from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
+from tests.fixtures.change_builder import MockChangeBuilder, record, record_green_attempt
 from tests.unit.test_queue import _write_proposed_dec
 
 GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "next_texts.json"
@@ -48,12 +48,17 @@ def _analyzed(root: Path) -> None:
 def _spec_proposed(root: Path) -> None:
     builder = _builder(root, "CHG-304").step_intake().step_analyze()
     builder._core_advance("analyzed")
-    builder._update_change_yaml({"status": "specification-proposed"})
+    # Every slice's Specify `done` and a spec delta: the human's verdict is what is left (3.4 П9).
+    (builder.change_dir / "spec-delta.md").write_text(
+        "---\nchange: CHG-304\n"
+        "---\n\n## system.core\n\nDelta.\n",
+        encoding="utf-8",
+    )
+    record(builder.change_dir, "CHG-304", "done", {"step": "specify", "unit": "system.core"})
 
 
 def _decision(root: Path) -> None:
-    builder = _builder(root, "CHG-305").step_intake()
-    builder._update_change_yaml({"status": "blocked-on-decision"})
+    _builder(root, "CHG-305").step_intake()
     _write_proposed_dec(root, "CHG-305", title="Pick a store")
 
 
@@ -86,7 +91,8 @@ def _verified(root: Path) -> None:
 def _blocked(root: Path) -> None:
     builder = _builder(root, "CHG-311").step_through_decompose()
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    record(builder.change_dir, "CHG-311", "issue",
+           {"step": "implement", "task": "TASK-001", "note": "the oracle cannot pass", "digest": "sha256:x"}, by="worker")
 
 
 def _gap(root: Path) -> None:
@@ -94,9 +100,9 @@ def _gap(root: Path) -> None:
         _builder(root, "CHG-312").step_through_decompose()
         .step_declare().step_implement()
     )
-    (builder.change_dir / "verification.md").write_text(
-        "# Verification\n\n- Outcome: spec-gap\n\nThe catalogue row is missing.\n", encoding="utf-8"
-    )
+    # 3.4 П5: a gap Verify finds is the Worker's issue
+    record(builder.change_dir, "CHG-312", "issue",
+           {"step": "verify", "note": "spec-gap: the catalogue row is missing", "digest": "sha256:x"}, by="worker")
 
 
 def _no_route_gap(root: Path) -> None:
@@ -104,9 +110,8 @@ def _no_route_gap(root: Path) -> None:
         _builder(root, "CHG-313").step_through_decompose()
         .step_declare().step_implement()
     )
-    (builder.change_dir / "verification.md").write_text(
-        "# Verification\n\n- Outcome: test-gap\n\nA claim has no test.\n", encoding="utf-8"
-    )
+    record(builder.change_dir, "CHG-313", "issue",
+           {"step": "verify", "note": "test-gap: a claim has no test", "digest": "sha256:x"}, by="worker")
 
 
 SCENARIOS: dict[str, Callable[[Path], None]] = {
@@ -147,6 +152,11 @@ def _texts(root: Path, capsys) -> dict[str, object]:
         text, _ = capsys.readouterr()
         body = json.loads(text) if mode == "--json" else text.splitlines()
         out[mode.lstrip("-")] = {"exit": ret, "out": _normalize(body, root)}
+    changes = sorted(p.parent for p in (root / "docs" / "changes").glob("*/change.yaml"))
+    if len(changes) == 1:
+        ret = main(["next", str(changes[0]), "--explain"])
+        text, _ = capsys.readouterr()
+        out["explain"] = {"exit": ret, "out": _normalize(text.splitlines(), root)}
     return out
 
 

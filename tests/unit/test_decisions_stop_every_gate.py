@@ -10,11 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from deltafuse.core.archiver import ArchivalError, archive_change
 from deltafuse.core.decide import apply_decision
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.queue import build_work_queue
 from tests.fixtures.change_builder import MockChangeBuilder
 
 DEC = """---
@@ -36,6 +34,21 @@ superseded_by: null
 """
 
 
+def build_work_queue(root):
+    """Each active Change's step as the leash reads it (protocol.Selection.item): the Worker's in
+    `ready` (the one `next` picks first), the human's in `blocked` - the queue view 3.4 П9 removed."""
+    from types import SimpleNamespace
+
+    from deltafuse.core.protocol import pick, selections
+
+    found = selections(root)
+    first = pick(found)
+    items = [s.item() for s in sorted(found, key=lambda s: (s is not first, s.ctx.change_id))]
+    return SimpleNamespace(ready=[i for i in items if i.kind == "ready"],
+                           blocked=[i for i in items if i.kind != "ready"])
+
+
+
 def _verified(tmp_path: Path, repo_root: Path, cid: str) -> MockChangeBuilder:
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id=cid, title="Dec").step_through_decompose()
@@ -49,13 +62,14 @@ def _decision(tmp_path: Path, status: str, cid: str) -> Path:
     return path
 
 
-@pytest.mark.parametrize("gate", ["decomposed", "declaring", "implemented", "converged"])
+@pytest.mark.parametrize("gate", ["decomposed", "declared", "implemented", "converged"])
 def test_a_proposed_decision_stops_the_gates_after_specify(tmp_path: Path, repo_root: Path, gate: str):
     builder = _verified(tmp_path, repo_root, "CHG-740")
     assert check_gate(builder.change_dir, gate) == []
     _decision(tmp_path, "proposed", "CHG-740")
     errors = check_gate(builder.change_dir, gate)
-    assert any("blocked-on-decision" in e and "DEC-0001-delete.md" in e for e in errors), errors
+    # 3.4 П9: `open.decisions` stands before every gate's own requirements.
+    assert any("DEC-0001-delete.md" in e and "'proposed'" in e for e in errors), errors
 
 
 def test_a_decision_accepted_by_hand_stops_converged_archive_and_the_queue(tmp_path: Path, repo_root: Path):
@@ -64,8 +78,15 @@ def test_a_decision_accepted_by_hand_stops_converged_archive_and_the_queue(tmp_p
     _decision(tmp_path, "accepted", "CHG-741")
     errors = check_gate(builder.change_dir, "converged")
     assert any("accepted without deltafuse decide" in e for e in errors), errors
-    with pytest.raises(ArchivalError, match="without deltafuse decide"):
-        archive_change(builder.change_dir, repo_root=tmp_path)
+
+
+def test_a_decision_accepted_by_hand_stops_the_archive(tmp_path: Path, repo_root: Path):
+    from deltafuse.core.protocol import done
+
+    builder = _verified(tmp_path, repo_root, "CHG-743")
+    _decision(tmp_path, "accepted", "CHG-743")
+    _, code = done(builder.change_dir)
+    assert code == 1 and builder.change_dir.is_dir()
 
 
 def test_the_queue_halts_on_a_hand_accepted_decision_and_names_the_way_out(tmp_path: Path, repo_root: Path):
@@ -83,6 +104,6 @@ def test_the_queue_halts_on_a_hand_accepted_decision_and_names_the_way_out(tmp_p
     # The way out it names: the record goes back to `proposed`, and the human answers it.
     decision.write_text(DEC.format(status="proposed", change="CHG-742"), encoding="utf-8")
     assert build_work_queue(tmp_path).blocked[0].halt_kind == "decision"
-    apply_decision(tmp_path, status="accepted", decision="DEC-0001")
+    apply_decision(tmp_path, status="accepted", decision="DEC-0001", note="the answer")
     assert build_work_queue(tmp_path).ready
     assert check_gate(builder.change_dir, "implemented") == []

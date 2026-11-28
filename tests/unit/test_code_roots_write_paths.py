@@ -18,12 +18,13 @@ from deltafuse.cli import main
 from deltafuse.core.context import code_write_globs, phase_allowed_paths, phase_write_globs
 from deltafuse.core.fsm import check_gate
 from deltafuse.core.installer import install
-from deltafuse.core.leash import is_product_path, task_envelope_errors, unreachable_green_errors
+from deltafuse.core.product_layout import product_layout
+from deltafuse.core.writeset import task_envelope_errors, unreachable_green_errors
 from tests.fixtures.change_builder import MockChangeBuilder
 
 MODULE_TASK = {
     "id": "TASK-001",
-    "slice": "SLICE-01",
+    "slice": "system.core",
     "depends_on": [],
     "allowed_paths": ["svc/src/main/java/A.java", "svc/src/test/java/ATest.java"],
 }
@@ -59,12 +60,12 @@ def _write_task(builder: MockChangeBuilder) -> None:
     tasks = builder.change_dir / "tasks"
     tasks.mkdir(parents=True, exist_ok=True)
     (tasks / "TASK-001.md").write_text(
-        "---\nid: TASK-001\nchange: CHG-190\nslice: SLICE-01\nkind: feature\nstatus: pending\n"
-        "depends_on: []\nrequirement_delta: modified\nspec_refs: [docs/spec/core.md#REQ-01]\n"
-        f"design_ref: null\nallowed_paths: {MODULE_TASK['allowed_paths']}\nforbidden_paths: []\n"
-        "context_budget: {max_tokens: 16000, max_files: 24}\n---\n\n# TASK-001\n",
+        "---\nid: TASK-001\nchange: CHG-190\nslice: system.core\ntitle: Module task\n"
+        "depends_on: []\nrequirement_delta: changes\nspec_refs: [docs/spec/core.md#REQ-01]\n"
+        f"allowed_paths: {MODULE_TASK['allowed_paths']}\n---\n\n# TASK-001\n",
         encoding="utf-8",
     )
+    builder.vouch_written()  # as the Writer records it (3.4 П10)
 
 
 def test_task_envelope_takes_the_configured_roots(tmp_path: Path, repo_root: Path):
@@ -99,23 +100,21 @@ def test_a_module_file_is_a_product_file(tmp_path: Path, repo_root: Path):
     builder = _module_product(tmp_path, repo_root, ["svc/src/**"])
     _write_task(builder)
     assert unreachable_green_errors(builder.change_dir) == []
-    assert is_product_path("svc/src/main/java/A.java", product_root=tmp_path)
-    assert not is_product_path("svc/src/main/java/A.java")  # without the product: as before
-    assert is_product_path("src/x.py") and not is_product_path("src/x.py", product_root=tmp_path)
+    assert product_layout(tmp_path).is_guarded("svc/src/main/java/A.java")
+    assert not product_layout(None).is_guarded("svc/src/main/java/A.java")  # without the product: as before
+    assert product_layout(None).is_guarded("src/x.py") and not product_layout(tmp_path).is_guarded("src/x.py")
 
 
 def test_next_json_implement_envelope_names_the_module(tmp_path: Path, repo_root: Path, capsys):
     builder = _module_product(tmp_path, repo_root, ["svc/src/**"])
     builder.step_decompose(tasks=[MODULE_TASK]).step_declare()
-    builder._core_advance("declaring")
-    task = builder.change_dir / "tasks" / "TASK-001.md"
-    task.write_text(task.read_text(encoding="utf-8").replace("status: declared", "status: implementing"), encoding="utf-8")
+    builder._core_advance("declared")
     assert main(["next", str(tmp_path), "--json"]) == 0
     data = json.loads(capsys.readouterr()[0])
-    envelope = data["envelope"]
-    assert envelope["step"] == "implement"
-    assert "svc/src/**" in envelope["read"] and "src/**" not in envelope["read"]
-    assert "svc/src/main/java/A.java" in envelope["write"]
+    # 3.4 П9: `read`/`write` of the answer are the step's envelope.
+    assert data["step"] == "implement" and data["requirement"]["unit"] == "TASK-001"
+    assert "svc/src/**" in data["read"] and "src/**" not in data["read"]
+    assert "svc/src/main/java/A.java" in data["write"]
 
 
 def test_the_module_change_passes_decomposed(tmp_path: Path, repo_root: Path):
@@ -123,7 +122,8 @@ def test_the_module_change_passes_decomposed(tmp_path: Path, repo_root: Path):
     builder = _module_product(tmp_path, repo_root, None)
     _write_task(builder)
     without = check_gate(builder.change_dir, "decomposed")
-    assert all(any(r in e for e in without) for r in REFUSALS), without
+    # 3.4 П10: the phase contract of a task's paths is the Writer's check (at write); the gate keeps the bounds.
+    assert all(any(r in e for e in without) for r in REFUSALS[1:]), without
 
     _set_code_roots(tmp_path, ["svc/src/**"])
     with_roots = check_gate(builder.change_dir, "decomposed")

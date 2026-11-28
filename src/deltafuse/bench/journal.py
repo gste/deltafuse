@@ -11,8 +11,9 @@ import yaml
 
 from deltafuse.core.fsm import find_repo_root
 
-JOURNAL_JSONL = ".deltafuse/bench-journal.jsonl"
-JOURNAL_YAML = ".deltafuse/bench-journal.yaml"
+# The clone's state, git-ignored with the rest of `.deltafuse/tmp/` (3.4 П11).
+JOURNAL_JSONL = ".deltafuse/tmp/bench-journal.jsonl"
+JOURNAL_YAML = ".deltafuse/tmp/bench-journal.yaml"
 EVENT_VERSION = 1
 MAX_ERRORS = 12
 MAX_ERROR_CHARS = 240
@@ -22,23 +23,19 @@ GATE_STAGE = {
     "analyzed": "analyze",
     "specified": "specify",
     "decomposed": "decompose",
-    "declaring": "declare",
+    "declared": "declare",
     "implemented": "implement",
     "converged": "verify",
 }
 
-# The commands that close or preview a gate. Workers close gates with `advance` (one call,
-# check and stamp); until 3.3.9 only `check-gate` was read here, so gate retries (bench T3)
-# read 0 for every Worker that followed the skills.
-GATE_CMDS = frozenset({"check-gate", "advance"})
+# The command that records a gate (3.4 П9): `done`. Its refusals are the Worker's gate retries
+# unless the requirement it stopped at is the human's.
+GATE_CMDS = frozenset({"done"})
 
 WORKER_CMDS = (
     "next",
-    "advance",
-    "check-gate",
+    "done",
     "evidence",
-    "coverage",
-    "archive",
     "validate-layout",
     "board",
     "leash",
@@ -78,11 +75,17 @@ def _change_fields(start: Path) -> dict[str, str]:
         return {}
     row: dict[str, str] = {}
     cid = data.get("id")
-    status = data.get("status")
     if isinstance(cid, str) and cid:
         row["change"] = cid
-    if isinstance(status, str) and status:
-        row["status"] = status
+    # 3.4 П9: where the Change stands is its last recorded gate, folded from its records.
+    try:
+        from deltafuse.core.gates import fold
+
+        last = fold(path.parent).last_gate
+    except Exception:  # noqa: BLE001 - the journal is best effort
+        last = None
+    if last:
+        row["last_gate"] = last
     return row
 
 
@@ -187,25 +190,10 @@ def _cycle_key(event: dict[str, Any]) -> tuple[str, str]:
     return cmd, ""
 
 
-# A gate that is only waiting for the human's verdict. The Worker cannot act
-# on it: counting the refusal as a retry blamed the model for the queue's own
-# halt (M01 on qwen/qwen3.8-27b, 2026-09-22 - two of its three retries).
-HUMAN_WAIT_MARKERS = (
-    "it waits for the human (Human Gate)",  # 3.3.14: the specified gate names no decide command
-    "accepted via deltafuse decide",  # journals written before 3.3.14
-    "without deltafuse decide",
-    "is blocked-on-decision",
-)
-
-
 def waits_for_human(event: dict[str, Any]) -> bool:
-    """True when every error of a refused gate is the human's verdict."""
-    if str(event.get("cmd") or "") not in GATE_CMDS or event.get("ok"):
-        return False
-    errors = [str(e) for e in (event.get("errors") or [])]
-    if not errors or len(errors) != int(event.get("n_errors") or len(errors)):
-        return False  # clipped list: some error may be the Worker's
-    return all(any(marker in error for marker in HUMAN_WAIT_MARKERS) for error in errors)
+    """True when a refused `done` stopped at the human's requirement: a wait, not the model's retry
+    (M01 on qwen/qwen3.8-27b, 2026-09-22 - the queue's own halt was counted against the model)."""
+    return str(event.get("cmd") or "") == "done" and not event.get("ok") and event.get("owner") == "human"
 
 
 def collect_attempts(events: list[dict[str, Any]]) -> dict[str, Any]:
@@ -224,9 +212,15 @@ def collect_attempts(events: list[dict[str, Any]]) -> dict[str, Any]:
             current = None
 
     human_waits = 0
+    # 3.4 П3: a refused Red by what the Core read in the runner's report (`test-code`, `outside`, `not-run`,
+    # `absent`, ...) - the bench's measure of how often a Worker's test fails on its own code.
+    red_refusals: dict[str, int] = {}
     for event in events:
         cmd = str(event.get("cmd") or "unknown")
         ok = bool(event.get("ok"))
+        if cmd == "evidence" and not ok and event.get("red"):
+            word = str(event.get("red"))
+            red_refusals[word] = red_refusals.get(word, 0) + 1
         if waits_for_human(event):
             # Not an attempt and not a retry: the Worker asked a gate that only
             # the human can close, and the skills tell it to stop there.
@@ -288,6 +282,7 @@ def collect_attempts(events: list[dict[str, Any]]) -> dict[str, Any]:
         "gates": gates,
         "cycles": cycles,
         "human_waits": human_waits,
+        "red_refusals": dict(sorted(red_refusals.items())),
         "retries": {
             "check_gate": gate_fail,
             "evidence": evidence_fail,
@@ -320,6 +315,7 @@ def summarize_journal(events: list[dict[str, Any]]) -> dict[str, Any]:
         "evidence": {
             "attempts": int((collected.get("commands") or {}).get("evidence", {}).get("n") or 0),
             "failures": int(retries.get("evidence") or 0),
+            "red_refusals": dict(collected.get("red_refusals") or {}),
         },
         "coverage": {
             "attempts": int((collected.get("commands") or {}).get("coverage", {}).get("n") or 0),

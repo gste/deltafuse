@@ -4,7 +4,8 @@ No command wrote `rejected`, `duplicate`, `superseded` or `not-reproduced`: they
 in change.yaml, `archive` moved such a package with no check, and the `init --force` guard counted
 it as closed. docs/state-machine.md asks a rationale, the other Change, or the proof of
 not-reproduced; `deltafuse decide <change-dir> --close --status <status> --note "<why>"` records
-them, and `archive`, the upgrade guard and `next` take nothing else.
+them, and the archive, the upgrade guard and `next` take nothing else (3.4 П9: they read the
+records, never a status).
 """
 
 from __future__ import annotations
@@ -19,13 +20,27 @@ from deltafuse.core import gate_password
 from deltafuse.core.archiver import ArchivalError, archive_change
 from deltafuse.core.decide import DecideError, apply_decision
 from deltafuse.core.installer import _active_change_ids, install
-from deltafuse.core.queue import build_work_queue
-from deltafuse.core.transitions import receipt_chain_errors
+from deltafuse.core.gates import fold
+from deltafuse.core.protocol import selections
 from tests.fixtures.change_builder import MockChangeBuilder
 
 
-def _status(change: Path) -> str:
-    return str(yaml.safe_load((change / "change.yaml").read_text(encoding="utf-8"))["status"])
+def _closed_as(root: Path, change_id: str) -> str | None:
+    """The status the human closed the Change with, read from its archived journal (3.4 П9:
+    closing moves it to docs/archive/changes/); None while it is open."""
+    from deltafuse.core.gates import fold
+
+    found = list((root / "docs" / "archive" / "changes").glob(f"{change_id}"))
+    if not found:
+        return None
+    state = fold(found[0])
+    assert state.archived is not None and not state.chain_errors
+    return ((state.closed or {}).get("act") or {}).get("reason")
+
+
+def _queue(root: Path) -> tuple[list, list]:
+    found = selections(root)
+    return [s for s in found if s.owner == "worker"], [s for s in found if s.owner == "human"]
 
 
 def _set_status(change: Path, status: str) -> None:
@@ -44,13 +59,16 @@ def test_a_hand_set_terminal_status_neither_archives_nor_lifts_the_upgrade_guard
     change = _analyzing(tmp_path, repo_root)
     _set_status(change, "not-reproduced")
 
-    assert any("hand-set terminal status" in e for e in receipt_chain_errors(tmp_path, change))
-    with pytest.raises(ArchivalError, match="not-reproduced"):
-        archive_change(change, repo_root=tmp_path)
+    assert fold(change).closed is None  # the status is no record
+    # 3.4 П9: the archive reads the records, not the status - no `converged` gate, no close verdict.
+    with pytest.raises(ArchivalError, match="converged` gate is not recorded"):
+        archive_change(change)
     assert change.is_dir()
     assert _active_change_ids(tmp_path) == ["CHG-401"]
-    blocked = build_work_queue(tmp_path).blocked
-    assert blocked and "decide <change-dir> --close" in blocked[0].reason
+    # 3.4 П9: `next` reads the Change from its records - a hand-set status closes nothing, and the
+    # Change goes on where its last gate left it.
+    ready, blocked = _queue(tmp_path)
+    assert not blocked and ready[0].ctx.change_id == "CHG-401" and ready[0].gate == "analyzed"
 
 
 def test_the_human_closes_a_change_and_it_archives(tmp_path: Path, repo_root: Path):
@@ -58,19 +76,12 @@ def test_the_human_closes_a_change_and_it_archives(tmp_path: Path, repo_root: Pa
 
     result = apply_decision(change, status="rejected", close=True, note="Out of scope for the deposit service")
     assert result["ok"] and result["change_status"] == "rejected" and result["human_check"] == "none"
-    assert _status(change) == "rejected"
-    assert receipt_chain_errors(tmp_path, change) == []
+    # 3.4 П9 (decision 1): the verdict closes and archives the Change in one act; no status is
+    # written, so there is no change.yaml status left to edit after the verdict.
+    assert not change.exists() and _closed_as(tmp_path, "CHG-401") == "rejected"
     assert _active_change_ids(tmp_path) == []
-    assert not build_work_queue(tmp_path).blocked
-
-    # change.yaml edited after the verdict: no longer the human's.
-    _set_status(change, "duplicate")
-    assert receipt_chain_errors(tmp_path, change)
-    _set_status(change, "rejected")
-    assert receipt_chain_errors(tmp_path, change) == []
-
-    dest = archive_change(change, repo_root=tmp_path)
-    assert dest.is_dir() and not change.exists()
+    ready, blocked = _queue(tmp_path)
+    assert not blocked and not any(sel.ctx.change_id == "CHG-401" for sel in ready)
 
 
 def test_closing_needs_what_the_state_machine_asks(tmp_path: Path, repo_root: Path):
@@ -83,10 +94,10 @@ def test_closing_needs_what_the_state_machine_asks(tmp_path: Path, repo_root: Pa
         apply_decision(change, status="superseded", close=True, note="CHG-401 itself")
     with pytest.raises(DecideError, match="--close takes"):
         apply_decision(change, status="accepted", close=True, note="x")
-    assert _status(change) == "analyzing"
+    assert change.is_dir() and _closed_as(tmp_path, "CHG-401") is None
 
     assert apply_decision(change, status="duplicate", close=True, note="Duplicate of CHG-007")["ok"]
-    assert receipt_chain_errors(tmp_path, change) == []
+    assert _closed_as(tmp_path, "CHG-401") == "duplicate"
 
 
 def test_the_human_closes_an_analyzed_change(tmp_path: Path, repo_root: Path):
@@ -103,11 +114,10 @@ def test_the_human_closes_an_analyzed_change(tmp_path: Path, repo_root: Path):
         install(target_dir=root, framework_root=repo_root)
         change = builder.step_intake().step_analyze().change_dir
         builder._core_advance("analyzed")
-        assert _status(change) == "analyzed"
+        assert fold(change).last_gate == "analyzed"
         assert apply_decision(change, status=status, close=True, note=note)["ok"]
-        assert _status(change) == status
-        assert receipt_chain_errors(root, change) == []
-    with pytest.raises(DecideError, match="cannot become 'not-reproduced'"):
+        assert _closed_as(root, "CHG-404") == status
+    with pytest.raises(DecideError, match="cannot be closed as 'not-reproduced'"):
         root = tmp_path / "nr"
         root.mkdir()
         install(target_dir=root, framework_root=repo_root)
@@ -129,19 +139,18 @@ def test_not_reproduced_from_declare_needs_a_red_that_did_not_fail(tmp_path: Pat
     data["result"] = "already-green"
     red.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     assert apply_decision(change, status="not-reproduced", close=True, note="Red passes on unchanged code")["ok"]
-    assert _status(change) == "not-reproduced"
+    assert _closed_as(tmp_path, "CHG-402") == "not-reproduced"
 
 
-def test_a_verify_verdict_not_reproduced_halts_for_the_human(tmp_path: Path, repo_root: Path):
+def test_not_reproduced_after_implement_is_proved_by_red_not_by_prose(tmp_path: Path, repo_root: Path):
+    """3.4 П5 (section 2.5): once `implemented` is recorded `not-reproduced` is proved as from Declare - by a Red that
+    did not fail - never by the Worker's verification.md."""
     install(target_dir=tmp_path, framework_root=repo_root)
     builder = MockChangeBuilder(tmp_path, change_id="CHG-403").step_through_decompose().step_declare().step_implement()
     change = builder.change_dir
-    with pytest.raises(DecideError, match="Outcome: not-reproduced"):
-        apply_decision(change, status="not-reproduced", close=True, note="no-op")
     (change / "verification.md").write_text("# V\n\n- Outcome: not-reproduced\n", encoding="utf-8")
-    queue = build_work_queue(tmp_path)
-    assert not queue.ready and "--close --status not-reproduced" in queue.blocked[0].reason
-    assert apply_decision(change, status="not-reproduced", close=True, note="no-op")["ok"]
+    with pytest.raises(DecideError, match="no Red record shows the defect did not reproduce"):
+        apply_decision(change, status="not-reproduced", close=True, note="no-op")
 
 
 def test_close_is_behind_the_gate_password_and_on_the_cli(tmp_path: Path, repo_root: Path, monkeypatch, capsys):
@@ -151,9 +160,9 @@ def test_close_is_behind_the_gate_password_and_on_the_cli(tmp_path: Path, repo_r
     monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
     code = main(["decide", str(change), "--close", "--status", "rejected", "--note", "out of scope"])
     assert code == 1 and "interactive terminal" in capsys.readouterr().err
-    assert _status(change) == "analyzing"
+    assert change.is_dir() and _closed_as(tmp_path, "CHG-401") is None
 
     gate_password.clear_password(tmp_path, "correct horse")
     code = main(["decide", str(change), "--close", "--status", "rejected", "--note", "out of scope"])
     assert code == 0, capsys.readouterr().err
-    assert _status(change) == "rejected"
+    assert _closed_as(tmp_path, "CHG-401") == "rejected"

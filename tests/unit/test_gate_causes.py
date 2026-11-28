@@ -12,10 +12,12 @@ def test_schema_errors_of_a_hand_written_file_start_with_the_cause(tmp_path: Pat
     builder = MockChangeBuilder(tmp_path, "CHG-601").step_intake().step_analyze()
     (builder.change_dir / "routing.yaml").write_text("claims: nonsense\n", encoding="utf-8")
 
+    # 3.4 П10 (section 2.9): the gate no longer reads the file's schema - its bytes are not the ones its last
+    # write recorded, and that is the whole finding: rewrite it through the Writer.
     errors = check_gate(builder.change_dir, "analyzed")
-    assert any("routing.yaml" in err for err in errors[1:]), errors  # the file's own errors follow
-    assert "routing.yaml was written by hand" in errors[0]
+    assert "routing.yaml was written by hand" in errors[0], errors
     assert "deltafuse artifact write --kind routing --change docs/changes/CHG-601" in errors[0]
+    assert not any("nonsense" in err for err in errors), errors
 
 
 def test_a_gate_without_errors_adds_nothing(tmp_path: Path):

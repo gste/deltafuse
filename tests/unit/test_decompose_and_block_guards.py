@@ -17,9 +17,9 @@ import pytest
 
 from deltafuse.core.evidence import run_evidence
 from deltafuse.core.installer import install
-from deltafuse.core.leash import unreachable_green_errors
-from deltafuse.core.transitions import TransitionError, set_artifact_status
-from tests.fixtures.change_builder import MockChangeBuilder, record_green_attempt
+from deltafuse.core.writeset import unreachable_green_errors
+from deltafuse.core.protocol import done
+from tests.fixtures.change_builder import MockChangeBuilder, raise_issue, record_green_attempt
 
 
 def _task(change: Path, tid: str, delta: str, paths: list[str], deps: list[str] | None = None) -> None:
@@ -58,16 +58,17 @@ def test_blocked_is_refused_while_the_frozen_oracle_is_changed(tmp_path: Path, r
     test_file.write_text("def test_feature():\n    assert 1 == 2\n", encoding="utf-8")
     red = run_evidence(
         builder.change_dir, phase="red", task="TASK-001",
-        argv=[sys.executable, "-m", "pytest", "tests/test_task-001.py"],
-        changed_paths=["tests/test_task-001.py"],
     )
     assert red.payload["result"] == "expected-failure"
 
+    builder._core_advance("declared")  # Implement: the oracle is frozen and consumed
     test_file.write_text("def test_feature():\n    assert 1 == 1\n", encoding="utf-8")
-    with pytest.raises(TransitionError, match="restore the tests as Red froze them"):
-        record_green_attempt(builder.change_dir, "TASK-001")
-        set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    record_green_attempt(builder.change_dir, "TASK-001")
+    data, code = raise_issue(builder.change_dir, "the oracle cannot pass")
+    assert code == 1 and data["recorded"] == []
+    assert any("restore the tests as Red froze them" in e for e in data["errors"]), data["errors"]
 
     test_file.write_text("def test_feature():\n    assert 1 == 2\n", encoding="utf-8")
     record_green_attempt(builder.change_dir, "TASK-001")
-    set_artifact_status(builder.change_dir, status="blocked", task_id="TASK-001")
+    data, code = raise_issue(builder.change_dir, "the oracle cannot pass")
+    assert code == 0 and data["recorded"] == ["issue TASK-001"]

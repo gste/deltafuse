@@ -15,7 +15,7 @@ def test_artifact_writer_contract_docs_exist(repo_root: Path):
     en_text = en_contract.read_text(encoding="utf-8")
     ru_text = ru_contract.read_text(encoding="utf-8")
 
-    for term in ("Artifact Writer", "describe", "create", "update", "validate", "update-index"):
+    for term in ("Artifact Writer", "artifact write", "receipts.jsonl", "form"):
         assert term in en_text, f"Missing term '{term}' in artifact-writer.md"
         assert term in ru_text, f"Missing term '{term}' in artifact-writer.ru.md"
 

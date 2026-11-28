@@ -14,46 +14,41 @@ from pathlib import Path
 
 import pytest
 
-from deltafuse.core import evidence
-from deltafuse.core.installer import install
-from tests.fixtures.change_builder import MockChangeBuilder
+from deltafuse.core import evidence, test_runs
+
+MAVEN = test_runs.templates_of({"kind": "maven", "suite": "mvn -B test", "select": "mvn -B test -Dtest={tests}"})
 
 
-def _decomposed(tmp_path: Path, repo_root: Path) -> MockChangeBuilder:
-    install(target_dir=tmp_path, framework_root=repo_root)
-    return MockChangeBuilder(tmp_path, change_id="CHG-200", title="JVM runner").step_through_decompose()
+def _run(tmp_path: Path, argv: list[str]) -> test_runs.Run:
+    """A run the Core makes from the templates (3.4 П3): the same launcher `deltafuse evidence` uses."""
+    return test_runs.run(tmp_path, argv, MAVEN, timeout=60, label="x")
 
 
 def _capture_runs(monkeypatch) -> list[list[str]]:
-    """Test commands are captured (`evidence._launch`); the Core's own git calls run for real."""
     launched: list[list[str]] = []
 
     def fake_launch(argv, **kwargs):
         launched.append(list(argv))
-        return 1, b"Tests run: 1, Failures: 1\nAssertionError", b"", False
+        return 1, b"Tests run: 1, Failures: 1", b"", False
 
     monkeypatch.setattr(evidence, "_launch", fake_launch)
     return launched
 
 
-def test_windows_runs_the_resolved_runner_and_records_the_workers_command(
-    tmp_path: Path, repo_root: Path, monkeypatch
-):
-    builder = _decomposed(tmp_path, repo_root)
+def test_windows_runs_the_resolved_runner_and_records_the_command_as_built(tmp_path: Path, monkeypatch):
     launched = _capture_runs(monkeypatch)
     monkeypatch.setattr(evidence, "_on_windows", lambda: True)
     monkeypatch.setattr(
         evidence.shutil, "which", lambda name, path=None: r"C:\tools\maven\bin\mvn.cmd" if name == "mvn" else None
     )
-    outcome = evidence.run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=["mvn", "-B", "test"])
-    assert launched == [[r"C:\tools\maven\bin\mvn.cmd", "-B", "test"]]
-    assert outcome.payload["command"] == "mvn -B test"
+    run = _run(tmp_path, ["mvn", "-B", "test"])
+    assert launched == [[r"C:\tools\maven\bin\mvn.cmd", "-B", "test", "-DtrimStackTrace=false"]]
+    assert run.command == ["mvn", "-B", "test", "-DtrimStackTrace=false"]
 
 
-def test_a_runner_found_nowhere_is_named_not_winerror(tmp_path: Path, repo_root: Path, monkeypatch):
+def test_a_runner_found_nowhere_is_named_not_winerror(tmp_path: Path, monkeypatch):
     """Not found by `which`, the argv still runs as given (CreateProcess may know more, e.g. the
-    venv's own directory); when that fails too, the record names the runner."""
-    builder = _decomposed(tmp_path, repo_root)
+    venv's own directory); when that fails too, the run names the runner."""
     launched: list[list[str]] = []
 
     def missing(argv, **kwargs):
@@ -63,10 +58,9 @@ def test_a_runner_found_nowhere_is_named_not_winerror(tmp_path: Path, repo_root:
     monkeypatch.setattr(evidence, "_launch", missing)
     monkeypatch.setattr(evidence, "_on_windows", lambda: True)
     monkeypatch.setattr(evidence.shutil, "which", lambda name, path=None: None)
-    outcome = evidence.run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=["mvn", "-B", "test"])
-    assert launched == [["mvn", "-B", "test"]]
-    assert outcome.payload["exit_code"] == 127
-    assert "runner `mvn` not found on PATH" in outcome.payload["summary"]
+    run = _run(tmp_path, ["mvn", "-B", "test"])
+    assert launched == [["mvn", "-B", "test", "-DtrimStackTrace=false"]]
+    assert run.exit_code == 127 and "runner `mvn` not found on PATH" in run.log
 
 
 def test_an_executable_runner_is_left_to_createprocess(tmp_path: Path, monkeypatch):
@@ -76,24 +70,22 @@ def test_an_executable_runner_is_left_to_createprocess(tmp_path: Path, monkeypat
     assert evidence.resolve_runner(["python", "-m", "pytest"], tmp_path) == ["python", "-m", "pytest"]
 
 
-def test_off_windows_the_argv_is_run_as_given(tmp_path: Path, repo_root: Path, monkeypatch):
-    builder = _decomposed(tmp_path, repo_root)
+def test_off_windows_the_argv_is_run_as_given(tmp_path: Path, monkeypatch):
     launched = _capture_runs(monkeypatch)
     monkeypatch.setattr(evidence, "_on_windows", lambda: False)
     monkeypatch.setattr(evidence.shutil, "which", lambda name, path=None: "/usr/bin/mvn")
-    evidence.run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=["mvn", "-B", "test"])
-    assert launched == [["mvn", "-B", "test"]]
+    _run(tmp_path, ["mvn", "-B", "test"])
+    assert launched == [["mvn", "-B", "test", "-DtrimStackTrace=false"]]
 
 
 @pytest.mark.parametrize("argument", ["test&calc", "a|b", "x>out", "^x", "%PATH%"])
-def test_a_batch_runner_refuses_arguments_cmd_would_read(tmp_path: Path, repo_root: Path, monkeypatch, argument):
+def test_a_batch_runner_refuses_arguments_cmd_would_read(tmp_path: Path, monkeypatch, argument):
     """`mvn.cmd` runs through cmd.exe, which reads & | < > ^ % in its arguments as its own."""
-    builder = _decomposed(tmp_path, repo_root)
     launched = _capture_runs(monkeypatch)
     monkeypatch.setattr(evidence, "_on_windows", lambda: True)
     monkeypatch.setattr(evidence.shutil, "which", lambda name, path=None: r"C:\tools\mvn.cmd")
-    with pytest.raises(evidence.EvidenceRunError, match="cmd.exe"):
-        evidence.run_evidence(builder.change_dir, phase="red", task="TASK-001", argv=["mvn", argument])
+    with pytest.raises(test_runs.TestRunError, match="cmd.exe"):
+        _run(tmp_path, ["mvn", argument])
     assert launched == []
 
 

@@ -7,12 +7,11 @@ and pre-commit authority fingerprint recheck.
 
 from __future__ import annotations
 
-import hashlib
 import os
 from pathlib import Path
 import threading
 import time
-from typing import Any, Callable
+from typing import Any
 
 
 class ArtifactLockError(Exception):
@@ -77,7 +76,9 @@ class ProductMutationLock:
     def __init__(self, product_root: Path, timeout: float = 5.0):
         self.product_root = resolve_product_root(product_root)
         self.timeout = timeout
-        self.lock_dir = self.product_root / ".deltafuse" / "locks"
+        # 3.4 П11: the clone's own state lives in `.deltafuse/tmp/` (git-ignored since B-12): a commit made while a
+        # command holds the lock does not take the lock file with it.
+        self.lock_dir = self.product_root / ".deltafuse" / "tmp" / "locks"
         self.lock_file = self.lock_dir / "mutation.lock"
         self._file_obj: Any = None
         self._acquired_mutex = False
@@ -202,69 +203,3 @@ class ProductMutationLock:
         self.release()
 
 
-def validate_expected_hash(target_path: Path, expected_sha256: str) -> None:
-    """Validate target file existence and whole-file expected SHA256 digest."""
-    target_path = Path(target_path)
-    if not target_path.is_file():
-        raise ArtifactLockError(
-            f"Target file '{target_path}' does not exist for validation",
-            code="target_not_found",
-            path=str(target_path),
-        )
-
-    actual_bytes = target_path.read_bytes()
-    actual_hash = hashlib.sha256(actual_bytes).hexdigest()
-    if actual_hash != expected_sha256:
-        raise ArtifactLockError(
-            f"Target file hash mismatch for '{target_path}': expected {expected_sha256}, got {actual_hash}",
-            code="stale_target",
-            path=str(target_path),
-        )
-
-
-def revalidate_authority(auth_context: Any, current_context_fn: Callable[[], Any]) -> None:
-    """Re-verify authority context fingerprint and attributes prior to commit under lock."""
-    if auth_context is None:
-        raise ArtifactLockError("Null authorization context", code="null_authorization_context")
-    fresh_ctx = current_context_fn()
-    inactive_stages = {
-        "halted",
-        "accepted",
-        "converged",
-        "archived",
-        "rejected",
-        "duplicate",
-        "superseded",
-        "not-reproduced",
-        "missing_change_authority",
-        "invalid_change_stage",
-    }
-    stage_val = (getattr(fresh_ctx, "stage", "") or "").lower()
-    if stage_val in inactive_stages:
-        raise ArtifactLockError(f"Authority context stage '{stage_val}' is invalid, revoked or inactive", code="authority_revoked")
-
-    actor1 = (getattr(auth_context, "actor", "") or "").lower()
-    actor2 = (getattr(fresh_ctx, "actor", "") or "").lower()
-    work1 = str(getattr(auth_context, "work_item", "") or "").lower()
-    work2 = str(getattr(fresh_ctx, "work_item", "") or "").lower()
-    stage1 = (getattr(auth_context, "stage", "") or "").lower()
-    stage2 = (getattr(fresh_ctx, "stage", "") or "").lower()
-
-    if actor1 != actor2 or work1 != work2 or stage1 != stage2:
-        raise ArtifactLockError(
-            "Authority context was revoked or invalidated prior to commit",
-            code="authority_revoked",
-        )
-
-    fp1 = str(getattr(auth_context, "fingerprint", ""))
-    fp2 = str(getattr(fresh_ctx, "fingerprint", ""))
-    if fp1 != fp2:
-        raise ArtifactLockError(
-            "Authority context was revoked or invalidated prior to commit",
-            code="authority_revoked",
-        )
-
-
-def check_noop_mutation(current_bytes: bytes, candidate_bytes: bytes) -> bool:
-    """Return True if candidate bytes match current bytes byte-for-byte (no-op mutation)."""
-    return current_bytes == candidate_bytes

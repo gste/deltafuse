@@ -5,113 +5,8 @@ import re
 from pathlib import Path
 from typing import Any
 import yaml
-from deltafuse.core.gate_receipts import TERMINAL_STATUSES, has_valid_receipt
+from deltafuse.core.receipts import TERMINAL_STATUSES, decision_rows, verdict_stands
 from deltafuse.core.frontmatter import iter_frontmatter, parse_frontmatter
-
-
-# `x._name` and a name-mangled `x.__name` are private; a dunder (`type(x).__name__`, `__module__`,
-# `__qualname__`) is public, as the import rule below already reads it (3.3.14, Fuseback round).
-_PRIVATE_ATTR = re.compile(r"\._(?!_[A-Za-z0-9_]*__\b)[A-Za-z_]")
-
-
-def test_source_uses_private_symbols(source: str) -> bool:
-    """True if test source pokes product internals (._attr or _-prefixed imports)."""
-    if _PRIVATE_ATTR.search(source):
-        return True
-    for raw in source.splitlines():
-        line = raw.strip()
-        if line.startswith("from ") and " import " in line:
-            imported = line.split(" import ", 1)[1].strip("() ")
-            names = imported.split(",")
-        elif line.startswith("import "):
-            names = line[len("import "):].split(",")
-        else:
-            continue
-        for part in names:
-            name = part.strip().split(" as ")[0].strip()
-            last = name.split(".")[-1]
-            if last.startswith("_") and not last.startswith("__"):
-                return True
-    return False
-
-
-def scan_changed_paths_for_private_test_access(
-    repo_root: Path,
-    changed_paths: list[str],
-) -> list[str]:
-    """Return errors for test files in *changed_paths* that access private symbols."""
-    errors: list[str] = []
-    for rel in changed_paths:
-        if not isinstance(rel, str):
-            continue
-        normalized = rel.replace("\\", "/")
-        name = Path(normalized).name
-        if not (
-            normalized.startswith("tests/")
-            or name.startswith("test_")
-            or name.endswith("_test.py")
-        ):
-            continue
-        if not name.endswith(".py"):
-            continue
-        path = (repo_root / rel).resolve()
-        if not path_is_inside_repo(path, repo_root) or not path.is_file():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
-            continue
-        if test_source_uses_private_symbols(text):
-            errors.append(
-                f"Red test '{rel}' accesses private symbols; "
-                "use the public oracle or record already-green"
-            )
-    return errors
-
-
-_CR_CLAIM = re.compile(r"\b(CR-[0-9]{3,})\b")
-_BULLET_CLAIM = re.compile(
-    r"(?m)^[ \t]*[-*][ \t]+(CR-[0-9]{3,}|[A-Z]{1,3}[0-9]{1,3})\b"
-)
-
-
-def extract_claims_from_request(request_md_content: str) -> list[str]:
-    """Extract stable claim IDs from request.md (CR-* and S02-style O1/E1 bullets)."""
-    found: list[str] = []
-    seen: set[str] = set()
-
-    def add(cid: str) -> None:
-        if cid not in seen:
-            seen.add(cid)
-            found.append(cid)
-
-    for match in _BULLET_CLAIM.finditer(request_md_content):
-        add(match.group(1))
-    for match in _CR_CLAIM.finditer(request_md_content):
-        add(match.group(1))
-    return found
-
-
-# A claim's kind, wherever it is written next to the id: "- CR-001 (Expectation): ..." or
-# "### CR-001 - constraint". P12 (workflow.trace_claims: warn) only asks a test of
-# Expectation/Constraint claims - Observation and Hypothesis describe what is or might be
-# true, not what the change must make true, so a missing test is not itself a gap.
-_CLAIM_KIND = re.compile(
-    r"^[ \t]*(?:[-*][ \t]+|#{2,4}[ \t]+)\**(CR-[0-9]{3,})\**[ \t]*"
-    r"(?:\(([A-Za-z][A-Za-z ]*)\)|[-—–][ \t]*([A-Za-z][A-Za-z ]*))",
-    re.MULTILINE,
-)
-
-
-def extract_claim_kinds_from_request(request_md_content: str) -> dict[str, str]:
-    """{claim id: lowercase kind} for every claim that states one next to its id."""
-    kinds: dict[str, str] = {}
-    for match in _CLAIM_KIND.finditer(request_md_content):
-        cid = match.group(1)
-        label = (match.group(2) or match.group(3) or "").strip().split()[:1]
-        if label and cid not in kinds:
-            kinds[cid] = label[0].lower()
-    return kinds
 
 
 def path_is_inside_repo(path: Path, repo_root: Path) -> bool:
@@ -137,7 +32,11 @@ def find_spec_anchors(spec_file_path: Path) -> set[str]:
     """
     if not spec_file_path.is_file():
         return set()
-    text = spec_file_path.read_text(encoding="utf-8")
+    return spec_anchors_in(spec_file_path.read_text(encoding="utf-8"))
+
+
+def spec_anchors_in(text: str) -> set[str]:
+    """The anchors of a specification file's text (`find_spec_anchors`)."""
     html_anchors = re.findall(r"<(?:a|span)[^>]*(?:id|name)=['\"]([^'\"]+)['\"]", text, re.IGNORECASE)
     header_anchors = re.findall(r"\b((?:REQ|SC|POL)-[A-Z0-9_-]+)\b", text)
     return set(html_anchors) | set(header_anchors) | set(_HEADING_ID.findall(text))
@@ -200,43 +99,6 @@ def validate_spec_ref(
             return f"Anchor '#{anchor}' not found in specification file '{file_part}'; anchors in this file: {have}"
 
     return None
-
-
-def validate_decision_ref(design_ref: str | None, repo_root: Path) -> list[str]:
-    """Validates that a design_ref points to an existing accepted DEC-* decision file."""
-    if not design_ref:
-        return []
-
-    errors: list[str] = []
-    dec_path = (repo_root / design_ref).resolve()
-    if not path_is_inside_repo(dec_path, repo_root):
-        return [f"Path traversal forbidden: '{design_ref}' is outside repository root"]
-    if not dec_path.is_file():
-        return [f"Referenced decision record does not exist: '{design_ref}'"]
-
-    try:
-        meta, _ = parse_frontmatter(dec_path.read_text(encoding="utf-8"))
-        status = meta.get("status")
-        if status != "accepted":
-            errors.append(
-                f"Referenced decision '{dec_path.name}' has status '{status}', "
-                f"must be 'accepted' (Change is blocked-on-decision)"
-            )
-        elif not has_valid_receipt(
-            repo_root,
-            kind="decision",
-            status="accepted",
-            artifact_id=str(meta.get("id") or "") or None,
-            rel_path=dec_path.resolve().relative_to(repo_root.resolve()).as_posix(),
-            artifact=dec_path,
-        ):
-            errors.append(
-                f"Referenced decision '{dec_path.name}' is accepted without deltafuse decide"
-            )
-    except Exception as ex:
-        errors.append(f"Failed to parse decision record '{dec_path.name}': {ex}")
-
-    return errors
 
 
 def spec_ref_is_under_docs_spec(spec_ref: str, repo_root: Path) -> bool:
@@ -347,28 +209,18 @@ def validate_catalog_capability_specs(
     return errors
 
 
-_COMMITTED_CHANGE_LINE = re.compile(r"^\+change:\s*['\"]?(CHG-[0-9A-Za-z-]+)['\"]?\s*$")
+def _writer_bindings(repo_root: Path, rel: str) -> set[str]:
+    """Every Change whose journal holds a `write` record of this decision file: the Change the Writer
+    wrote it for (df-gates #7; 3.4 П2 - the records, not `git log -p`, which saw only what was committed)."""
+    from deltafuse.core import receipts
 
-
-def _committed_change_bindings(repo_root: Path, rel: str) -> set[str]:
-    """Every Change id a committed revision of this decision file named in `change:`.
-
-    A proposed Decision blocks its Change until the human answers it; editing `change:` away
-    unblocked the gate with no answer (df-gates #7). Only what git recorded can say where the
-    Decision was bound before: a binding never committed leaves no trace here.
-    """
-    import subprocess
-
-    try:
-        proc = subprocess.run(
-            ["git", "log", "-p", "--format=", "--no-color", "--no-ext-diff", "--no-renames", "--", rel],
-            cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-        )
-    except OSError:
-        return set()
-    if proc.returncode != 0:
-        return set()
-    return {m.group(1) for line in proc.stdout.splitlines() if (m := _COMMITTED_CHANGE_LINE.match(line))}
+    out: set[str] = set()
+    for change_id, change_dir in receipts.change_dirs(repo_root):
+        for row in receipts.records(change_dir):
+            if row.get("kind") == "write" and rel in (row.get("paths") or {}):
+                out.add(change_id)
+                break
+    return out
 
 
 def list_proposed_decisions_for_change(change_id: str, repo_root: Path) -> list[dict[str, str]]:
@@ -384,7 +236,7 @@ def list_proposed_decisions_for_change(change_id: str, repo_root: Path) -> list[
         rel = dec_file.relative_to(repo_root).as_posix()
         row: dict[str, str] = {}
         if meta.get("change") != change_id:
-            if change_id not in _committed_change_bindings(repo_root, rel):
+            if change_id not in _writer_bindings(repo_root, rel):
                 continue
             row["detached_to"] = str(meta.get("change"))
         dec_id = meta.get("id")
@@ -428,12 +280,11 @@ def find_unrecorded_terminal_decisions_for_change(change_id: str, repo_root: Pat
         dec_id = meta.get("id") if isinstance(meta.get("id"), str) else dec_file.stem
         # The receipt must name this file and id and still match its bytes: a matching id or
         # path alone let a rewritten or id-reusing record pass as answered (df-gates #7).
-        if has_valid_receipt(
-            repo_root,
-            kind="decision",
-            status=str(status),
-            artifact_id=dec_id,
-            rel_path=rel,
+        if verdict_stands(
+            decision_rows(repo_root, change_id),
+            subject=f"decision:{dec_id}",
+            decision=str(status),
+            rel=rel,
             artifact=dec_file,
         ):
             continue
@@ -441,30 +292,6 @@ def find_unrecorded_terminal_decisions_for_change(change_id: str, repo_root: Pat
             f"Decision '{dec_file.name}' is {status} without deltafuse decide, or was edited "
             "after the human answered it; a verdict is the human's - set the record back to "
             f"`status: proposed` and the human answers it with `deltafuse decide . --decision {dec_id} "
-            "--status accepted|rejected`"
+            "--status accepted|rejected --note \"<the answer>\"`"
         )
     return found
-
-
-def validate_coverage_completeness(
-    request_claims: list[str],
-    coverage_data: dict[str, Any]
-) -> list[str]:
-    """Verifies that all normalized claims in request.md are mapped in coverage.yaml and no orphan claims exist."""
-    errors: list[str] = []
-    covered_claims = coverage_data.get("claims", {})
-    if not isinstance(covered_claims, dict):
-        return ["coverage.yaml has invalid or missing 'claims' mapping"]
-
-    for claim in request_claims:
-        if claim not in covered_claims:
-            errors.append(f"Claim '{claim}' from request.md is not mapped in coverage.yaml")
-
-    for claim, details in covered_claims.items():
-        if claim not in request_claims:
-            errors.append(f"Claim '{claim}' in coverage.yaml is an orphan (not found in request.md)")
-        if isinstance(details, dict):
-            if not details.get("slice"):
-                errors.append(f"Claim '{claim}' has no primary slice assigned")
-
-    return errors

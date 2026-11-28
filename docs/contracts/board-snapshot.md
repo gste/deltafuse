@@ -2,7 +2,7 @@
 
 [**English**](board-snapshot.md) | [Русский](board-snapshot.ru.md)
 
-Machine schema: [board-snapshot.schema.yaml](board-snapshot.schema.yaml) (`schema_version: 1`).
+Machine schema: [board-snapshot.schema.yaml](board-snapshot.schema.yaml) (`schema_version: 2`, DeltaFuse 3.4).
 
 This is the **producer-canonical** contract. The fuse-map repository pins the same `schema_version` under `docs/contracts/`. Artifact SSOT remains the product git tree. This snapshot is a read-only projection.
 
@@ -27,14 +27,14 @@ The consumer is a projector. Per invocation it receives product root path(s) as 
 | Need | Source | Not a source |
 |---|---|---|
 | Column list and order | `layout.columns` | `docs/state-machine.md`, fuse-map source, user config |
-| Which statuses sit in a column | `layout.columns[].statuses` | Hardcoded folding tables |
+| Which column a card sits in | `card.column` (a `layout.columns[].id`) | Hardcoded folding tables, a card status |
 | Step list and which columns they join | `layout.steps` | Skill folder names in the UI repo |
 | Cards | `changes` (and `archive` only if requested) | `docs/changes/**` parsed by the UI |
 | Where to open a Change | `card.path` + the invocation's product root | Guessed `docs/changes/<id>` |
 
 ### Placement rule
 
-For each card in `changes`, find the unique column where `card.status` is listed in `column.statuses`. Put the card there. If no column lists that status, omit the card from the default board (terminals such as `rejected` / `archived` MUST NOT appear in any happy-path column). If two columns list the same status, the snapshot is invalid; the producer MUST NOT emit it.
+For each card in `changes`, put it in the column whose `id` is `card.column`: the last gate its Change's records hold (`opened` before any; no status is stored, schema 2). If no column has that id, omit the card from the default board (terminals such as `rejected` / `archived` MUST NOT appear in any happy-path column). Column ids are unique; a snapshot with two columns of one id is invalid and the producer MUST NOT emit it.
 
 Display title for a column or step: `label` if present, otherwise `id`.
 
@@ -55,7 +55,7 @@ deltafuse board <product-root> --json --archive
 | `--archive` | Include `archive` array; omit the key when the flag is absent. |
 | Paths | Change roots are `docs/changes` and `docs/archive/changes`; the `paths.*` keys of `.deltafuse/config.yaml` are fixed in this version (`validate-config` refuses other values) and the snapshot reports them. |
 | Side effects | Zero file creates/updates/deletes under `<product-root>`. |
-| Gate fan-out | Must not run `check-gate` on every Change by default. Optional later flag, not v1. |
+| Gate fan-out | Must not evaluate every gate of every Change by default (`next <change> --explain` does that for one). Optional later flag. |
 | Layout | `layout` is framework geometry for the pinned DeltaFuse version. It MUST NOT depend on which Changes exist. Empty `changes` still includes the full `layout`. |
 
 The same object is the return value of a Python function (name left to FM-001). fuse-map SHOULD call the library when it shares a Python env; CLI is the language-neutral pin.
@@ -66,18 +66,18 @@ The same object is the return value of a Python function (name left to FM-001). 
 
 | Change | What to do |
 |---|---|
-| Add optional property | Keep `schema_version: 1`. Producer MAY add. Consumer MUST ignore unknown keys. |
-| Rename, remove, change type, or change meaning of a required field | Producer MUST bump `schema_version` to `2`. |
+| Add optional property | Keep `schema_version: 2`. Producer MAY add. Consumer MUST ignore unknown keys. |
+| Rename, remove, change type, or change meaning of a required field | Producer MUST bump `schema_version` (3.4 bumped it to `2`: columns are gates, a card names its `column` and `gate`, `status` is gone). |
 | Consumer sees unknown `schema_version` | MUST fail that repo visibly. MUST NOT guess layout by scanning YAML. |
 | Consumer sees v1 | MUST accept; MUST NOT require fields that v1 marks optional. MUST require `layout`. |
-| `card.status` | Opaque string. Consumer MUST NOT keep a private enum of statuses. |
+| `card.column`, `card.gate` | Column id and last recorded gate (or `null`). Consumer MUST NOT keep a private table of gates. `card.closed` (archive cards): `converged` or the close status. |
 
 Both repos keep a copy of `board-snapshot.schema.yaml` for v1. After a bump, DeltaFuse updates canonical schema first; fuse-map updates its pin in the same compatibility change (or explicitly documents a lag and refuses newer versions).
 
 ## Consumer MUST NOT
 
 - Parse `docs/changes/*/change.yaml` as the compatibility contract once `board` exists.
-- Hardcode column ids, step ids, or status-to-column maps.
+- Hardcode column ids, step ids, or gate-to-column maps.
 - Persist product roots, cards, or layout in fuse-map user config or a database.
 - Write `change.yaml`, archive a Change, accept a Decision, or invoke lifecycle skills.
 - Hide producer `warnings` or CLI errors to keep columns green.
@@ -93,13 +93,13 @@ Product roots are invocation inputs only.
 - Serve the snapshot as an HTTP daemon in v1 (stdout/library is enough).
 - Omit `layout` or emit a layout that disagrees with the pinned framework lifecycle.
 
-## Example (`schema_version: 1`)
+## Example (`schema_version: 2`)
 
 Values under `layout` are producer-owned. The consumer treats them as data.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "generated_at": "2026-09-10T06:00:00Z",
   "product": {
     "baseline": "accepted",
@@ -110,17 +110,18 @@ Values under `layout` are producer-owned. The consumer treats them as data.
   },
   "layout": {
     "columns": [
-      { "id": "normalized", "statuses": ["normalized"] },
-      { "id": "analyzed", "statuses": ["analyzing", "blocked-on-decision", "analyzed"] },
-      { "id": "specified", "statuses": ["specification-proposed", "specified"] },
-      { "id": "decomposed", "statuses": ["decomposed"] },
-      { "id": "declared", "statuses": ["declaring", "declared"] },
-      { "id": "implemented", "statuses": ["implementing", "implemented"] },
-      { "id": "converged", "statuses": ["verifying", "converged"] }
+      { "id": "opened", "gate": null },
+      { "id": "intake", "gate": "intake" },
+      { "id": "analyzed", "gate": "analyzed" },
+      { "id": "specified", "gate": "specified" },
+      { "id": "decomposed", "gate": "decomposed" },
+      { "id": "declared", "gate": "declared" },
+      { "id": "implemented", "gate": "implemented" },
+      { "id": "converged", "gate": "converged" }
     ],
     "steps": [
-      { "id": "intake", "to": "normalized" },
-      { "id": "analyze", "from": "normalized", "to": "analyzed" },
+      { "id": "intake", "from": "opened", "to": "intake" },
+      { "id": "analyze", "from": "intake", "to": "analyzed" },
       { "id": "specify", "from": "analyzed", "to": "specified" },
       { "id": "decompose", "from": "specified", "to": "decomposed" },
       { "id": "declare", "from": "decomposed", "to": "declared" },
@@ -133,8 +134,10 @@ Values under `layout` are producer-owned. The consumer treats them as data.
     {
       "id": "CHG-001-example",
       "title": "Example",
-      "status": "analyzing",
+      "column": "intake",
+      "gate": "intake",
       "route": "code",
+      "intent": "feature",
       "path": "docs/changes/CHG-001-example",
       "blocked_decisions": [],
       "slice_count": 1,
@@ -147,4 +150,4 @@ Values under `layout` are producer-owned. The consumer treats them as data.
 }
 ```
 
-In this example the card sits in column `analyzed` because `analyzing` is listed there. Fuse-map does not contain that folding table.
+In this example the card sits in column `intake`: its Change's records hold the `intake` gate, and it is in Analyze. Fuse-map does not fold anything.

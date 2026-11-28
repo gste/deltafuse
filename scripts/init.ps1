@@ -398,7 +398,6 @@ $gitignorePath = Join-Path $TargetRoot ".gitignore"
 $gitignoreEntries = @(
     ".deltafuse/hooks/",
     ".deltafuse/tmp/",
-    ".deltafuse/journal/",
     ".agents/skills/",
     ".cursor/skills/",
     ".gemini/skills/"
@@ -518,13 +517,9 @@ if (Test-Path -LiteralPath $configPath) {
     }
 }
 
-$autoAccept = "false"
 $leashMode = "enforce"  # a missing key is enforce for every reader (FW-6)
 if (Test-Path -LiteralPath $configPath) {
     $cfgText = Get-Content -LiteralPath $configPath -Raw
-    if ($cfgText -match '(?m)^\s+auto_accept_decisions:\s+(true|false)\s*$') {
-        $autoAccept = $Matches[1]
-    }
     if ($cfgText -match '(?m)^\s+leash:\s+(\S+)\s*$') {
         $extractedLeash = $Matches[1].Trim().Trim('"').Trim("'")
         if ($extractedLeash -notin @("off", "advisory", "enforce")) {
@@ -540,8 +535,6 @@ framework:
   version: $FrameworkVersion
   source: $effectiveSource
   content_hash: sha256:$FrameworkHash
-workflow:
-  auto_accept_decisions: $autoAccept
 "@ | Set-Content -LiteralPath $lockPath -Encoding utf8 -NoNewline
 
 $adapterRoots = @()
@@ -590,8 +583,6 @@ framework:
   version: $FrameworkVersion
   source: $effectiveSource
   content_hash: sha256:$FrameworkHash
-workflow:
-  auto_accept_decisions: $autoAccept
 "@ | Set-Content -LiteralPath $lockPath -Encoding utf8 -NoNewline
 }
 

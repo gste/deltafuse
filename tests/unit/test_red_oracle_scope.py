@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from deltafuse.core.oracle import canon, isolation_plan
+from deltafuse.core.oracle import canon
 from tests.fixtures.oracle_freeze import FAILED, ORACLE, TEST_FILE, edit, errors, freeze, record_of
 
 CONFTEST = "tests/conftest.py"
@@ -133,69 +133,6 @@ NODES = [
 ]
 
 
-def test_the_isolated_run_keeps_configuration_options_and_drops_selection_and_plugins(tmp_path: Path):
-    record = record_of(freeze(tmp_path, {TEST_FILE: ORACLE, "tests/custom.ini": "[pytest]\n"}, FAILED))
-    py = [sys.executable, "-m", "pytest"]
-    argv = [
-        *py, "-c", "tests/custom.ini", "-o", "python_functions=check_*", "--import-mode=importlib",
-        "--asyncio-mode", "auto", "-q", "-p", "tests.cheat", "-pno:randomly", "-k", "cooldown",
-        "--deselect=tests/test_limiter.py::test_other", "--lf", "tests", "tests/test_limiter.py::test_cooldown",
-    ]
-    iso, expected = isolation_plan(argv, record, FAILED, tmp_path)
-    # `-c tests/custom.ini` goes: the oracle does not freeze that file, and its addopts can load a
-    # plugin (audit 2026-11-16, df-evidence #3).
-    assert iso == [
-        *py, "-o", "python_functions=check_*", "--import-mode=importlib",
-        "--asyncio-mode", "auto", "-q", *NODES, "-p", "no:cacheprovider",
-    ]
-    assert expected == FAILED
-
-
-def test_the_isolated_run_drops_ini_overrides_and_config_files_that_load_code(tmp_path: Path):
-    record = record_of(freeze(tmp_path, {TEST_FILE: ORACLE, "pytest.ini": "[pytest]\n"}, FAILED))
-    plan = isolation_plan(
-        ["pytest", "-o", "addopts=-p tests.flip", "--override-ini=ADDOPTS=-p x", "-oaddopts=-px",
-         "-o", "python_files=check_*.py", "--config-file=tests/ci.ini", "-c", "pytest.ini", "tests"],
-        record, FAILED, tmp_path,
-    )[0]
-    assert plan == ["pytest", "-o", "python_files=check_*.py", "-c", "pytest.ini", *NODES, "-p", "no:cacheprovider"]
-    assert isolation_plan(["pytest.exe", "tests"], record, FAILED, tmp_path)[0] == [
-        "pytest.exe", *NODES, "-p", "no:cacheprovider",
-    ]
-    # A Windows batch shim is pytest to runner_family, so the plan must read it the same way
-    # (codebase audit 2026-10-21: stripping only `.exe` raised ValueError here).
-    assert isolation_plan(["C:/venv/Scripts/pytest.CMD", "tests"], record, FAILED, tmp_path)[0] == [
-        "C:/venv/Scripts/pytest.CMD", *NODES, "-p", "no:cacheprovider",
-    ]
-
-
-def test_there_is_no_isolated_run_for_other_runners_or_without_frozen_tests(tmp_path: Path):
-    record = record_of(freeze(tmp_path, {TEST_FILE: ORACLE}, FAILED))
-    assert isolation_plan(["python", "tests/run.py"], record, FAILED, tmp_path) is None
-    assert isolation_plan(["mvn", "test"], record, FAILED, tmp_path) is None
-    assert isolation_plan(["pytest"], record, ["tests.test_other::test_x"], tmp_path) is None
-
-
-def test_the_gate_wants_the_isolated_run_when_the_runner_reported_tests(tmp_path: Path):
-    from deltafuse.core.fsm import isolation_errors
-
-    red = freeze(tmp_path, {TEST_FILE: ORACLE}, FAILED)
-    green = tmp_path / "green.yaml"
-
-    def gate(payload: dict) -> list[str]:
-        green.write_text(yaml.safe_dump(payload), encoding="utf-8")
-        return isolation_errors(red, green, "green evidence 'TASK-001.yaml'")
-
-    reported = {"exit_code": 0, "tests": {"source": "junitxml", "passed": FAILED}}
-    assert "no isolated run" in gate(reported)[0]
-    assert gate({**reported, "oracle_isolation": {"command": "x", "exit_code": 0, "not_passing": []}}) == []
-    errs = gate({**reported, "oracle_isolation": {"command": "x", "exit_code": 1, "not_passing": FAILED[:1]}})
-    assert errs and "do not pass on their own" in errs[0], errs
-    # A runner with no report cannot be narrowed, and a failed Green fails anyway.
-    assert gate({"exit_code": 0}) == []
-    assert gate({**reported, "exit_code": 1}) == []
-
-
 # --- records --------------------------------------------------------------------
 
 def test_a_pre_release_per_test_record_asks_for_red_again(tmp_path: Path):
@@ -206,8 +143,8 @@ def test_a_pre_release_per_test_record_asks_for_red_again(tmp_path: Path):
     del record["red_oracle_tests"]["version"]
     red.write_text(yaml.safe_dump(record), encoding="utf-8")
     errs = errors(tmp_path, red)
-    # Audit 3 (B-10): Red is taken again in Declare, after the human reopens the task.
-    assert errs and "pre-release build" in errs[0] and "reopens it for Declare" in errs[0], errs
+    # Audit 3 (B-10): Red is taken again in Declare, after the human returns the task there (3.4 П5).
+    assert errs and "pre-release build" in errs[0] and "returns it to Declare" in errs[0], errs
 
 
 def test_a_java_file_is_frozen_whole_by_bytes(tmp_path: Path):
