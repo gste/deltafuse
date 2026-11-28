@@ -164,7 +164,7 @@ function Get-LeashHooksDir {
         }
     }
     if (-not $Quiet) {
-        [Console]::Error.WriteLine("deltafuse: core.hooksPath points at $hooks, outside this repository; the leash pre-commit hook was not put there. Run .deltafuse/hooks/pre-commit from the pre-commit hook in that directory to have commits judged.")
+        [Console]::Error.WriteLine("deltafuse: core.hooksPath points at $hooks, outside this repository; the leash pre-commit and pre-merge-commit hooks were not put there. Run .deltafuse/hooks/pre-commit from the pre-commit and pre-merge-commit hooks in that directory to have commits and merges judged.")
     }
     return $null
 }
@@ -201,9 +201,11 @@ function Sync-LeashHook {
     $utf8 = New-Object System.Text.UTF8Encoding $false
     $managed = Join-Path $TargetRoot ".deltafuse/hooks/pre-commit"
     $hooksDir = Get-LeashHooksDir -Quiet:($Mode -eq "off")
-    $gitHook = if ($hooksDir) { Join-Path $hooksDir "pre-commit" } else { $null }
+    # The same script as pre-merge-commit: a clean `git merge` runs no pre-commit (3.4.1 D2).
+    $hookNames = @("pre-commit", "pre-merge-commit")
+    $gitHooks = if ($hooksDir) { @($hookNames | ForEach-Object { Join-Path $hooksDir $_ }) } else { @() }
     if ($Mode -eq "off") {
-        foreach ($path in @($managed, $gitHook)) {
+        foreach ($path in @($managed) + $gitHooks) {
             if ($path -and (Test-Path -LiteralPath $path)) {
                 $text = [System.IO.File]::ReadAllText($path)
                 if ($text.Contains($marker)) {
@@ -215,18 +217,19 @@ function Sync-LeashHook {
     }
     New-Item -ItemType Directory -Path (Split-Path -Parent $managed) -Force | Out-Null
     [System.IO.File]::WriteAllText($managed, $script, $utf8)
-    if (-not $gitHook) {
-        return
-    }
-    if (Test-Path -LiteralPath $gitHook) {
-        $existing = [System.IO.File]::ReadAllText($gitHook)
-        if (-not $existing.Contains($marker)) {
-            [Console]::Error.WriteLine("deltafuse: $gitHook is a pre-commit hook DeltaFuse did not write and is left as it is; run .deltafuse/hooks/pre-commit from it to have commits judged by the leash.")
-            return
+    foreach ($gitHook in $gitHooks) {
+        $name = Split-Path -Leaf $gitHook
+        $judged = if ($name -eq "pre-commit") { "commits" } else { "merges" }
+        if (Test-Path -LiteralPath $gitHook) {
+            $existing = [System.IO.File]::ReadAllText($gitHook)
+            if (-not $existing.Contains($marker)) {
+                [Console]::Error.WriteLine("deltafuse: $gitHook is a $name hook DeltaFuse did not write and is left as it is; run .deltafuse/hooks/pre-commit from it to have $judged judged by the leash.")
+                continue
+            }
         }
+        New-Item -ItemType Directory -Path (Split-Path -Parent $gitHook) -Force | Out-Null
+        [System.IO.File]::WriteAllText($gitHook, $script, $utf8)
     }
-    New-Item -ItemType Directory -Path (Split-Path -Parent $gitHook) -Force | Out-Null
-    [System.IO.File]::WriteAllText($gitHook, $script, $utf8)
 }
 
 function Get-NestedFrameworkRel {
