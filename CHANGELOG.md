@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-11-28
+
+Two leash fixes found when three services moved to 3.4.0. A branch that adopts DeltaFuse while its main
+branch has none was judged by nothing, and a clean merge was committed unjudged. Nothing to migrate: run
+`deltafuse init <product-root>` in each clone so the `pre-merge-commit` hook is installed.
+
 ### Fixed
 
 - **A branch that adopts DeltaFuse while the main branch has none is judged again** (a 3.4 regression, found on
